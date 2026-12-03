@@ -127,7 +127,7 @@ for BIN in "${BINARIES[@]}"; do
     fi
 
     # Extract DLL names - objdump -p format: "DLL Name: kernel32.dll"
-    DLL_NAMES=$(echo "$OBJDUMP_OUT" | grep "DLL Name:" | sed 's/.*DLL Name: *//')
+    DLL_NAMES=$(echo "$OBJDUMP_OUT" | grep "DLL Name:" | sed 's/.*DLL Name: *//' || true)
     echo "Imported DLLs:"
     if [ -n "$DLL_NAMES" ]; then
         echo "$DLL_NAMES" | sed 's/^/  /'
@@ -155,7 +155,8 @@ for BIN in "${BINARIES[@]}"; do
     echo "  Checking for denylisted symbols..."
     # objdump -p lists imported symbols under each DLL section
     # Format: [ordinal] name
-    SYMBOLS=$(echo "$OBJDUMP_OUT" | grep -E "^\s+\[\s*[0-9]+\]\s+" | sed 's/^\s*\[\s*[0-9]\+\]\s*//' | awk '{print $1}')
+    # Use || true to prevent set -e from exiting when grep finds no matches
+    SYMBOLS=$(echo "$OBJDUMP_OUT" | grep -E "^\s+\[\s*[0-9]+\]\s+" | sed 's/^\s*\[\s*[0-9]\+\]\s*//' | awk '{print $1}' || true)
     SYMBOL_COUNT=0
     for sym in $SYMBOLS; do
         SYMBOL_COUNT=$((SYMBOL_COUNT + 1))
