@@ -109,8 +109,10 @@ static int init(void)
         return 0;
     }
 
-    if (!map_cargar(&g_map, "assets/maps/sala_prueba.json")) {
-        fprintf(stderr, "map_cargar failed\n");
+    char ruta_mapa[256];
+    snprintf(ruta_mapa, sizeof(ruta_mapa), "%s/maps/sala_prueba.json", ASSETS_ROOT);
+    if (!map_cargar(&g_map, ruta_mapa)) {
+        fprintf(stderr, "map_cargar failed: %s\n", ruta_mapa);
         return 0;
     }
 
@@ -120,7 +122,9 @@ static int init(void)
     }
 
     /* Cargar texturas del mapa */
-    if (!texturas_cargar_mapa(&g_map, "assets/textures/")) {
+    char ruta_texturas[256];
+    snprintf(ruta_texturas, sizeof(ruta_texturas), "%s/textures/", ASSETS_ROOT);
+    if (!texturas_cargar_mapa(&g_map, ruta_texturas)) {
         fprintf(stderr, "texturas_cargar_mapa failed\n");
         return 0;
     }
@@ -132,7 +136,9 @@ static int init(void)
     }
 
     /* Cargar y reproducir un WAV de prueba */
-    void *test_wav = audio_cargar_wav("assets/sounds/test.wav");
+    char ruta_sound[256];
+    snprintf(ruta_sound, sizeof(ruta_sound), "%s/sounds/test.wav", ASSETS_ROOT);
+    void *test_wav = audio_cargar_wav(ruta_sound);
     if (test_wav) {
         audio_reproducir(test_wav);
         audio_liberar_chunk(test_wav);

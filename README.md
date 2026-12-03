@@ -4,7 +4,10 @@ Shooter táctico multijugador de código abierto que replica el feeling de CS:GO
 con gráficos entre CS 1.6 y CS:Source. Diseñado para correr en hardware de 2010
 (GeForce 310M, 4 GB RAM) sin instalación, sin cuenta y sin telemetría.
 
-- **Lenguaje:** C99
+> **Migrating to Rust.** The C99 implementation is frozen in `legacy-c/` (read-only reference).
+> Active development happens in `crates/` (Rust). See `docs/guide/` for the plan.
+
+- **Lenguaje:** Rust (C99 frozen in `legacy-c/`)
 - **Renderer:** OpenGL 2.1 (GLSL 1.20)
 - **Ventana/Input:** SDL2
 - **Licencia:** GPL v3

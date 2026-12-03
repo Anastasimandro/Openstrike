@@ -1,4 +1,4 @@
-name: Build
+name: Legacy C Build
 on:
   push:
     branches: [main]
@@ -21,14 +21,14 @@ jobs:
           sudo apt-get update -y --fix-missing
           sudo apt-get install -y libsdl2-dev libsdl2-mixer-dev libgl-dev
       - name: Descargar stb_image.h
-        run: curl -L https://raw.githubusercontent.com/nothings/stb/master/stb_image.h -o csrc/stb_image.h
+        run: curl -L https://raw.githubusercontent.com/nothings/stb/master/stb_image.h -o legacy-c/csrc/stb_image.h
       - name: Build Linux x64
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -S legacy-c
           cmake --build build
       - name: Test físico (corre la física contra sala_prueba)
         run: |
-          gcc -Wall -Wextra -O2 -Isrc tests/physics_test.c src/physics/pmove.c src/physics/collision.c src/physics/broadphase.c src/physics/phys_log.c src/map/map_load.c src/map/map_zones.c src/map/waypoints.c -lm -o build/physics_test
+          cmake --build build --target physics_test
           ./build/physics_test
       - name: Copiar assets
         run: cp -r assets build/assets
@@ -45,7 +45,7 @@ jobs:
           sudo apt-get update -y --fix-missing
           sudo apt-get install -y mingw-w64
       - name: Descargar stb_image.h
-        run: curl -L https://raw.githubusercontent.com/nothings/stb/master/stb_image.h -o csrc/stb_image.h
+        run: curl -L https://raw.githubusercontent.com/nothings/stb/master/stb_image.h -o legacy-c/csrc/stb_image.h
       - name: Descargar SDL2_mixer para Windows
         run: |
           curl -L https://github.com/libsdl-org/SDL_mixer/releases/download/release-2.8.0/SDL2_mixer-devel-2.8.0-mingw.tar.gz -o SDL2_mixer.tar.gz
@@ -61,7 +61,7 @@ jobs:
           cp mingw64/bin/libxmp.dll deps/windows/libxmp.dll
       - name: Build Windows x64
         run: |
-          cmake -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake -DCMAKE_BUILD_TYPE=Release
+          cmake -B build-win -DCMAKE_TOOLCHAIN_FILE=legacy-c/cmake/mingw-w64.cmake -DCMAKE_BUILD_TYPE=Release -S legacy-c
           cmake --build build-win
       - name: Copiar SDL2.dll, SDL2_mixer.dll, libxmp.dll y assets
         run: |
@@ -73,3 +73,33 @@ jobs:
         with:
           name: openstrike-windows-x64
           path: build-win/
+  golden-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar dependencias
+        run: |
+          sudo apt-get update -y --fix-missing
+          sudo apt-get install -y libsdl2-dev libsdl2-mixer-dev libgl-dev
+      - name: Descargar stb_image.h
+        run: curl -L https://raw.githubusercontent.com/nothings/stb/master/stb_image.h -o legacy-c/csrc/stb_image.h
+      - name: Build golden_dump (SV_STEPSIZE=18)
+        run: |
+          cmake -B build-golden18 -DCMAKE_BUILD_TYPE=Release -DSV_STEPSIZE=18 -S legacy-c
+          cmake --build build-golden18 --target golden_dump
+      - name: Build golden_dump (SV_STEPSIZE=32)
+        run: |
+          cmake -B build-golden32 -DCMAKE_BUILD_TYPE=Release -DSV_STEPSIZE=32 -S legacy-c
+          cmake --build build-golden32 --target golden_dump
+      - name: Run golden_dump (SV_STEPSIZE=18)
+        run: |
+          ./build-golden18/golden_dump
+      - name: Run golden_dump (SV_STEPSIZE=32)
+        run: |
+          ./build-golden32/golden_dump
+      - name: Compare golden traces (determinism check)
+        run: |
+          sha256sum golden/**/*.json | sort > hashes1.txt
+          ./build-golden18/golden_dump
+          sha256sum golden/**/*.json | sort > hashes2.txt
+          diff -u hashes1.txt hashes2.txt && echo "Golden traces are byte-identical across two runs."

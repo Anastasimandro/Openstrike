@@ -22,9 +22,12 @@
 #include "map/map.h"
 
 /* Altura máxima de escalón para step-up (5a-3).
- * 18 u — misma que usa el snap de rampas en pmove.c.
- * Definido aquí para evitar dependencia circular con pmove.h. */
+ * 18 u — misma que usa el snap de rampas en pmove.c (06_REFERENCIA_GAMA.md).
+ * Definido aquí para evitar dependencia circular con pmove.h.
+ * Overridable at compile time with -DSV_STEPSIZE=18 or -DSV_STEPSIZE=32. */
+#ifndef SV_STEPSIZE
 #define SV_STEPSIZE 32.0f
+#endif
 
 /* Radio del jugador (cápsula aproximada) para el bloqueo de paredes */
 #define RADIO_JUGADOR 16.0f
