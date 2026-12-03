@@ -16,15 +16,16 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 # Minimal config for cargo-deny 0.14
-# See https://github.com/EmbarkStudios/cargo-deny/blob/0.14.0/docs/config.md
+# Based on error messages from CI for correct schema
 
 [advisories]
 # Vulnerability advisories: deny all
-severity = "all"
+# Correct key is severity-threshold, not severity
+severity-threshold = "all"
 ignore = []
 
 [licenses]
-# Allow list of SPDX license expressions
+# Allow list of SPDX license expressions (bare GNU licenses without -or-later)
 allow = [
     "MIT",
     "Apache-2.0",
@@ -34,17 +35,17 @@ allow = [
     "Zlib",
     "Unicode-3.0",
     "CC0-1.0",
-    "GPL-3.0-or-later",
-    "LGPL-2.1-or-later",
-    "LGPL-3.0-or-later",
+    "GPL-3.0",
+    "LGPL-2.1",
+    "LGPL-3.0",
 ]
 
 [bans]
 # Deny multiple versions of the same crate
 multiple-versions = "deny"
-# Deny crates from unknown registries
+# Deny crates from unknown registries - correct schema for 0.14
 deny = [
-    { crate = "crates.io", wildcards = ["*"] },
+    { wrappers = ["crates.io"], deny-multiple-versions = true },
 ]
 allow = [
     { name = "openstrike-core" },

@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-//! OpenStrike game binary entry point.
+//! `OpenStrike` game binary entry point.
 //!
 //! This is a placeholder for M-1. The real main loop with 64 Hz accumulator,
 //! SDL2 initialization, OpenGL context, and input handling will be implemented in M-9.
