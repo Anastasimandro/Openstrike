@@ -29,7 +29,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
 endif()
 
 # ---- SV_STEPSIZE override (compile-time) ---------------------------------
-# Default 32.0f matches the current code; can be overridden with -DSV_STEPSIZE=18
+# Default 32.0f matches the current code; can be overridden with -DSV_STEPSIZE=18.0f
 if(NOT DEFINED SV_STEPSIZE)
     set(SV_STEPSIZE 32.0f)
 endif()

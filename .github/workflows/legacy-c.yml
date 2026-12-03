@@ -85,11 +85,11 @@ jobs:
         run: curl -L https://raw.githubusercontent.com/nothings/stb/master/stb_image.h -o legacy-c/csrc/stb_image.h
       - name: Build golden_dump (SV_STEPSIZE=18)
         run: |
-          cmake -B build-golden18 -DCMAKE_BUILD_TYPE=Release -DSV_STEPSIZE=18 -S legacy-c
+          cmake -B build-golden18 -DCMAKE_BUILD_TYPE=Release -DSV_STEPSIZE=18.0f -S legacy-c
           cmake --build build-golden18 --target golden_dump
       - name: Build golden_dump (SV_STEPSIZE=32)
         run: |
-          cmake -B build-golden32 -DCMAKE_BUILD_TYPE=Release -DSV_STEPSIZE=32 -S legacy-c
+          cmake -B build-golden32 -DCMAKE_BUILD_TYPE=Release -DSV_STEPSIZE=32.0f -S legacy-c
           cmake --build build-golden32 --target golden_dump
       - name: Run golden_dump (SV_STEPSIZE=18)
         run: |
