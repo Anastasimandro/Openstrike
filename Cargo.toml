@@ -1,0 +1,46 @@
+# Cargo workspace for OpenStrike
+# Copyright (c) 2026 OpenStrike Project
+# Cargo.toml is part of OpenStrike.
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+exclude = ["fuzz"]
+
+[workspace.package]
+version = "0.0.3"
+name = "openstrike"
+description = "OpenStrike — a tactical FPS"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/Anastasimandro/Openstrike"
+edition = "2021"
+rust-version = "1.83"
+
+[workspace.dependencies]
+sdl2 = { version = "0.38", features = ["mixer", "ttf"] }
+gl = "0.14"
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+libm = "0.2"
+rusty_enet = { version = "=0.4.0", features = [] }
+getrandom = { version = "0.2", features = ["js"] }
+log = "0.4"
+env_logger = "0.11"
+
+# Dev dependencies
+cargo-deny = "0.14"
+miri = "1.10"

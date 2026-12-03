@@ -1,0 +1,39 @@
+# openstrike binary crate
+# Copyright (c) 2026 OpenStrike Project
+# Cargo.toml is part of OpenStrike.
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+[package]
+name = "openstrike"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "OpenStrike game binary"
+
+[[bin]]
+name = "openstrike"
+path = "src/main.rs"
+
+[dependencies]
+openstrike-core = { path = "../openstrike-core" }
+sdl2 = { workspace = true }
+gl = { workspace = true }
+image = { workspace = true }
+log = { workspace = true }
+env_logger = { workspace = true }
+
+# Dev dependencies for testing
+[dev-dependencies]

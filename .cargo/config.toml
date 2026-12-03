@@ -1,0 +1,36 @@
+# Cargo configuration for OpenStrike
+# Copyright (c) 2026 OpenStrike Project
+# config.toml is part of OpenStrike.
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+[alias]
+win7 = "build -Zbuild-std=std,panic_abort --target x86_64-win7-windows-gnu --release --locked"
+
+[target.x86_64-win7-windows-gnu]
+linker = "x86_64-w64-mingw32-gcc"
+# SDL library paths are added by M-2 after verifying the vendored libraries
+# rustflags = [
+#   "-L", "deps/windows/SDL2/x86_64-w64-mingw32/lib",
+#   "-L", "deps/windows/SDL2_mixer/x86_64-w64-mingw32/lib",
+#   "-L", "deps/windows/SDL2_ttf/x86_64-w64-mingw32/lib",
+# ]
+
+[profile.release]
+panic = "abort"
+lto = "thin"
+codegen-units = 1
+opt-level = 3
+
+# Do not set target-cpu=native: the build must run on a 2010 CPU (baseline x86-64, SSE2 only)

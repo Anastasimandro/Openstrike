@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.3] — 2026-12-03
+- M-1: Cargo workspace, pinned toolchain (nightly-2026-10-14), quality-gate CI (fmt, clippy, test Linux/Windows, miri, deny), openstrike-core and openstrike crates with placeholder code.
+
 ## [0.0.2] — 2026-12-03
 - M-0: Freeze C baseline in legacy-c/, add golden_dump harness, make SV_STEPSIZE overridable.
 

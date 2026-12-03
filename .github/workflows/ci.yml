@@ -1,0 +1,264 @@
+# CI workflow for OpenStrike (Rust pipeline)
+# Copyright (c) 2026 OpenStrike Project
+# ci.yml is part of OpenStrike.
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+name: Rust CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  RUST_BACKTRACE: 1
+  RUSTFLAGS: "-D warnings"
+  CARGO_INCREMENTAL: 0
+  # Cache key includes Cargo.lock and toolchain date
+  CARGO_NET_GIT_FETCH_WITH_CLI: true
+
+jobs:
+  # ------------------------------------------------------------
+  # Format check
+  # ------------------------------------------------------------
+  fmt:
+    name: Format (fmt)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-10-14
+          components: rustfmt
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Check formatting
+        run: cargo fmt --all --check --locked
+
+  # ------------------------------------------------------------
+  # Clippy lint
+  # ------------------------------------------------------------
+  clippy:
+    name: Lint (clippy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-10-14
+          components: clippy
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  # ------------------------------------------------------------
+  # Tests on Linux
+  # ------------------------------------------------------------
+  test-linux:
+    name: Tests (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-10-14
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -y --fix-missing
+          sudo apt-get install -y libsdl2-dev libsdl2-mixer-dev libsdl2-ttf-dev libgl-dev pkg-config
+      - name: Run tests
+        run: cargo test --workspace --locked
+
+  # ------------------------------------------------------------
+  # Tests on Windows
+  # ------------------------------------------------------------
+  test-windows:
+    name: Tests (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-10-14
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~\.cargo\bin
+            ~\.cargo\registry\index
+            ~\.cargo\registry\cache
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Run tests
+        run: cargo test --workspace --locked
+
+  # ------------------------------------------------------------
+  # Miri (undefined behaviour detection in safe code)
+  # ------------------------------------------------------------
+  miri:
+    name: Miri (UB check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain with Miri
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-10-14
+          components: miri
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Run Miri on openstrike-core
+        run: cargo miri test -p openstrike-core --locked
+
+  # ------------------------------------------------------------
+  # cargo-deny (licenses, advisories, bans)
+  # ------------------------------------------------------------
+  deny:
+    name: Deny (licenses, advisories, bans)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-10-14
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install cargo-deny
+        uses: baptiste0928/cargo-install@v3
+        with:
+          crate: cargo-deny
+          version: "0.14"
+          locked: true
+      - name: Run cargo-deny
+        run: cargo deny check --locked
+
+  # ------------------------------------------------------------
+  # Version consistency check (from VER-01)
+  # ------------------------------------------------------------
+  version-check:
+    name: Version check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run version check
+        run: bash scripts/check_version.sh
+
+  # ------------------------------------------------------------
+  # Legacy C pipeline (kept until M-10)
+  # ------------------------------------------------------------
+  legacy-c:
+    name: Legacy C Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run version check
+        run: bash scripts/check_version.sh
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -y --fix-missing
+          sudo apt-get install -y libsdl2-dev libsdl2-mixer-dev libgl-dev
+      - name: Download stb_image.h
+        run: curl -L https://raw.githubusercontent.com/nothings/stb/master/stb_image.h -o legacy-c/csrc/stb_image.h
+      - name: Build Linux x64
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -S legacy-c
+          cmake --build build
+      - name: Run physics test
+        run: |
+          cmake --build build --target physics_test
+          ./build/physics_test
+      - name: Copy assets
+        run: cp -r assets build/assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openstrike-linux-x64
+          path: build/
+
+  # ------------------------------------------------------------
+  # Summary job - shows overall status
+  # ------------------------------------------------------------
+  summary:
+    name: Summary
+    runs-on: ubuntu-latest
+    needs: [fmt, clippy, test-linux, test-windows, miri, deny, version-check, legacy-c]
+    if: always()
+    steps:
+      - name: Check all jobs passed
+        run: |
+          echo "All required jobs completed."
+          echo "fmt: ${{ needs.fmt.result }}"
+          echo "clippy: ${{ needs.clippy.result }}"
+          echo "test-linux: ${{ needs.test-linux.result }}"
+          echo "test-windows: ${{ needs.test-windows.result }}"
+          echo "miri: ${{ needs.miri.result }}"
+          echo "deny: ${{ needs.deny.result }}"
+          echo "version-check: ${{ needs.version-check.result }}"
+          echo "legacy-c: ${{ needs.legacy-c.result }}"
+          if [ "${{ needs.fmt.result }}" != "success" ] || \
+             [ "${{ needs.clippy.result }}" != "success" ] || \
+             [ "${{ needs.test-linux.result }}" != "success" ] || \
+             [ "${{ needs.test-windows.result }}" != "success" ] || \
+             [ "${{ needs.miri.result }}" != "success" ] || \
+             [ "${{ needs.deny.result }}" != "success" ] || \
+             [ "${{ needs.version-check.result }}" != "success" ] || \
+             [ "${{ needs.legacy-c.result }}" != "success" ]; then
+            echo "::error::One or more required jobs failed"
+            exit 1
+          fi

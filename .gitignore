@@ -6,6 +6,9 @@ build-win/
 *.so
 *.dylib
 
+# Rust target directory
+target/
+
 # Dependencies (except committed DLLs)
 deps/windows/mingw64/
 deps/windows/zstd*

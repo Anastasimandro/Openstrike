@@ -1,0 +1,68 @@
+# cargo-deny configuration for OpenStrike
+# Copyright (c) 2026 OpenStrike Project
+# deny.toml is part of OpenStrike.
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+[advisories]
+# Vulnerability advisories: deny all
+# See https://github.com/EmbarkStudios/cargo-deny/blob/main/docs/advisories.md
+severity = "all"
+# Do not ignore any advisories
+ignore = []
+
+[licenses]
+# Allow only licenses compatible with GPL-3.0-or-later
+# See https://github.com/EmbarkStudios/cargo-deny/blob/main/docs/licenses.md
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+    "GPL-3.0-or-later",
+    "LGPL-2.1-or-later",
+    "LGPL-3.0-or-later",
+]
+# Deny everything else
+deny = []
+# Require every crate to have a license
+require-license = true
+# Allow licenses that are not in the SPDX list but are known to be compatible
+allow-osi-approved = true
+allow-fsf-libre = true
+# Exception for crates that are public domain but not CC0
+unlicensed = "deny"
+
+[bans]
+# Deny multiple versions of the same crate (semver-compatible)
+multiple-versions = "deny"
+# Deny crates from unknown registries
+deny = { crate = "crates.io", wildcards = ["*"] }
+# Allow only crates.io
+allow = [
+    # Workspace crates are always allowed
+    { name = "openstrike-core" },
+    { name = "openstrike" },
+    { name = "openstrike-net" },
+]
+
+[sources]
+# Only allow crates.io as a source
+allow-unknown-registries = false
+# Allow git dependencies only if explicitly listed (none for now)
+allow-git = false
