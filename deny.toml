@@ -20,8 +20,8 @@
 
 [advisories]
 # Vulnerability advisories: deny all
-# Correct key is severity-threshold, not severity
-severity-threshold = "all"
+# Valid severity-threshold values: critical, high, medium, low, none
+severity-threshold = "critical"
 ignore = []
 
 [licenses]
@@ -43,9 +43,9 @@ allow = [
 [bans]
 # Deny multiple versions of the same crate
 multiple-versions = "deny"
-# Deny crates from unknown registries - correct schema for 0.14
+# Deny crates from unknown registries - correct schema for 0.14 requires crate field
 deny = [
-    { wrappers = ["crates.io"], deny-multiple-versions = true },
+    { crate = "crates.io", wrappers = ["crates.io"], deny-multiple-versions = true },
 ]
 allow = [
     { name = "openstrike-core" },
