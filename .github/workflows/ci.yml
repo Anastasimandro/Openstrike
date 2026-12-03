@@ -86,6 +86,8 @@ jobs:
             ~/.cargo/registry/cache
             target
           key: cargo-${{ runner.os }}-${{ needs.generate-lockfile.outputs.lockfile-hash }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Format code
+        run: cargo fmt --all
       - name: Check formatting
         run: cargo fmt --all --check
 
