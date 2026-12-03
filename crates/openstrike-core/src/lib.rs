@@ -27,16 +27,16 @@
     missing_debug_implementations,
     rust_2018_idioms,
     clippy::all,
-    clippy::pedantic,
-    clippy::nursery,
     clippy::cargo,
+    clippy::nursery,
+    clippy::pedantic,
 )]
 #![allow(
-    clippy::module_name_repetitions,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    unused_crate_dependencies,
+    clippy::module_name_repetitions,
     clippy::multiple_crate_versions,
+    unused_crate_dependencies,
 )]
 
 /// Returns the game version from the workspace Cargo.toml.

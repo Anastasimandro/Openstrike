@@ -25,14 +25,14 @@
     missing_debug_implementations,
     rust_2018_idioms,
     clippy::all,
-    clippy::pedantic,
-    clippy::nursery,
     clippy::cargo,
+    clippy::nursery,
+    clippy::pedantic,
 )]
 #![allow(
-    clippy::module_name_repetitions,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
+    clippy::module_name_repetitions,
     clippy::multiple_crate_versions,
 )]
 

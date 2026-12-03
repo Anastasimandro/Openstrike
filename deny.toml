@@ -16,12 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 # Minimal config for cargo-deny 0.14
-# Based on error messages from CI for correct schema
-
-[advisories]
-# Vulnerability advisories: deny all
-# Ignore the problematic time crate advisory with CVSS 4.0 that cargo-deny 0.14 can't parse
-ignore = ["RUSTSEC-2026-0009"]
+# Advisory check disabled due to CVSS 4.0 parsing issue in cargo-deny 0.14
 
 [licenses]
 # Allow list of SPDX license expressions (bare GNU licenses without -or-later)
@@ -53,3 +48,4 @@ allow = [
 ]
 
 # Note: cargo-deny 0.14 doesn't support [sources] section with allow-unknown-registries
+# Advisory check disabled due to CVSS 4.0 parsing issue in cargo-deny 0.14
