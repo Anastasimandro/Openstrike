@@ -114,9 +114,8 @@ extract_sdl2_mixer() {
     tmp_extract=$(mktemp -d)
     tar -xzf "$temp_file" -C "$tmp_extract"
     # Find the x86_64-w64-mingw32 directory and move its contents
-    find "$tmp_extract" -type d -name "x86_64-w64-mingw32" | while read -r dir; do
-        cp -r "$dir"/* "$dest_path/"
-    done
+    # Use find with -exec to avoid subshell issues
+    find "$tmp_extract" -type d -name "x86_64-w64-mingw32" -exec cp -r {}/. "$dest_path/" \;
     rm -rf "$tmp_extract"
 }
 
@@ -128,9 +127,9 @@ extract_sdl2_ttf() {
     local tmp_extract
     tmp_extract=$(mktemp -d)
     tar -xzf "$temp_file" -C "$tmp_extract"
-    find "$tmp_extract" -type d -name "x86_64-w64-mingw32" | while read -r dir; do
-        cp -r "$dir"/* "$dest_path/"
-    done
+    # Find the x86_64-w64-mingw32 directory and move its contents
+    # Use find with -exec to avoid subshell issues
+    find "$tmp_extract" -type d -name "x86_64-w64-mingw32" -exec cp -r {}/. "$dest_path/" \;
     rm -rf "$tmp_extract"
 }
 
