@@ -35,12 +35,12 @@ mkdir -p "$DEST_DIR"
 source "$PINS_FILE"
 
 # Function to download and verify a file
-# Usage: fetch_verify VAR_NAME DEST_PATH [EXTRACT_CMD]
-# The EXTRACT_CMD receives the temp_file path as $1
+# Usage: fetch_verify VAR_NAME DEST_PATH EXTRACT_FUNCTION_NAME
+# The EXTRACT_FUNCTION_NAME is a function that takes the temp_file as $1
 fetch_verify() {
     local var_name="$1"
     local dest_path="$2"
-    local extract_cmd="${3:-}"
+    local extract_func="${3:-}"
 
     local value="${!var_name:-}"
     if [ -z "$value" ]; then
@@ -57,8 +57,6 @@ fetch_verify() {
         return 1
     fi
 
-    local filename
-    filename=$(basename "$url")
     local temp_file
     temp_file=$(mktemp)
 
@@ -83,11 +81,11 @@ fetch_verify() {
 
     echo "Checksum OK: $actual_sha256"
 
-    if [ -n "$extract_cmd" ]; then
+    if [ -n "$extract_func" ]; then
         echo "Extracting to $dest_path..."
         mkdir -p "$dest_path"
-        # Run extraction command with temp_file as $1
-        eval "$extract_cmd" "$temp_file"
+        # Call the extraction function with temp_file as $1
+        "$extract_func" "$temp_file" "$dest_path" "$DEST_DIR"
     else
         mkdir -p "$(dirname "$dest_path")"
         mv "$temp_file" "$dest_path"
@@ -97,23 +95,53 @@ fetch_verify() {
     return 0
 }
 
+# Extraction functions
+extract_sdl2() {
+    local temp_file="$1"
+    local dest_path="$2"
+    local root_dir="$3"
+    tar -xzf "$temp_file" -C "$dest_path" --strip-components=1
+}
+
+extract_sdl2_mixer() {
+    local temp_file="$1"
+    local dest_path="$2"
+    local root_dir="$3"
+    tar -xzf "$temp_file" -C "$dest_path" --strip-components=2 '*/x86_64-w64-mingw32/*'
+}
+
+extract_sdl2_ttf() {
+    local temp_file="$1"
+    local dest_path="$2"
+    local root_dir="$3"
+    tar -xzf "$temp_file" -C "$dest_path" --strip-components=2 '*/x86_64-w64-mingw32/*'
+}
+
+extract_libxmp() {
+    local temp_file="$1"
+    local dest_path="$2"
+    local root_dir="$3"
+    # dest_path is the file path for libxmp.dll, we need the directory
+    local dest_dir
+    dest_dir=$(dirname "$dest_path")
+    zstd -d -c "$temp_file" | tar -x -C "$dest_dir" mingw64/bin/libxmp.dll
+    mv "$dest_dir/mingw64/bin/libxmp.dll" "$dest_path"
+    rm -rf "$dest_dir/mingw64"
+}
+
 # SDL2 (MinGW x86_64)
 # We expect the archive to contain x86_64-w64-mingw32/{bin,lib,include,share}
-fetch_verify "SDL2_MINGW_URL" "$DEST_DIR/SDL2" \
-    'tar -xzf "$1" -C "$DEST_DIR/SDL2" --strip-components=1'
+fetch_verify "SDL2_MINGW_URL" "$DEST_DIR/SDL2" extract_sdl2
 
 # SDL2_mixer (MinGW x86_64)
 # Archive contains SDL2_mixer-<version>/x86_64-w64-mingw32/
-fetch_verify "SDL2_MIXER_MINGW_URL" "$DEST_DIR/SDL2_mixer" \
-    'tar -xzf "$1" -C "$DEST_DIR/SDL2_mixer" --strip-components=2 '\''*/x86_64-w64-mingw32/*'\'''
+fetch_verify "SDL2_MIXER_MINGW_URL" "$DEST_DIR/SDL2_mixer" extract_sdl2_mixer
 
 # SDL2_ttf (MinGW x86_64)
-fetch_verify "SDL2_TTF_MINGW_URL" "$DEST_DIR/SDL2_ttf" \
-    'tar -xzf "$1" -C "$DEST_DIR/SDL2_ttf" --strip-components=2 '\''*/x86_64-w64-mingw32/*'\'''
+fetch_verify "SDL2_TTF_MINGW_URL" "$DEST_DIR/SDL2_ttf" extract_sdl2_ttf
 
 # libxmp.dll (MSYS2 package, .tar.zst)
 # The package contains mingw64/bin/libxmp.dll
-fetch_verify "LIBXMP_MINGW_URL" "$DEST_DIR/libxmp.dll" \
-    'zstd -d -c "$1" | tar -x -C "$DEST_DIR" mingw64/bin/libxmp.dll && mv "$DEST_DIR/mingw64/bin/libxmp.dll" "$DEST_DIR/libxmp.dll" && rm -rf "$DEST_DIR/mingw64"'
+fetch_verify "LIBXMP_MINGW_URL" "$DEST_DIR/libxmp.dll" extract_libxmp
 
 echo "All pinned binaries fetched and verified successfully."
