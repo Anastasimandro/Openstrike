@@ -285,10 +285,11 @@ jobs:
         run: cargo win7
       - name: Run import table gate on game binary
         run: bash scripts/check_win7_imports.sh target/x86_64-win7-windows-gnu/release
-      - name: Build negative fixture (WaitOnAddress)
+      - name: Build negative fixture (WaitOnAddress) - standard MinGW target with Windows 8+ APIs
         run: |
           mkdir -p negative_fixture_test
-          x86_64-w64-mingw32-gcc -o negative_fixture_test/waitonaddress_test.exe ci/negative_fixture/waitonaddress_test.c
+          # Build with standard MinGW (not win7 target) so WaitOnAddress is available
+          x86_64-w64-mingw32-gcc -o negative_fixture_test/waitonaddress_test.exe ci/negative_fixture/waitonaddress_test.c -lkernel32
       - name: Run import table gate on negative fixture (must fail)
         run: |
           if bash scripts/check_win7_imports.sh negative_fixture_test 2>&1 | grep -q "FAIL: Denied symbol 'WaitOnAddress'"; then
