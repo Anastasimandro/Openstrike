@@ -112,6 +112,7 @@ if [ ${#BINARIES[@]} -eq 0 ]; then
     exit 1
 fi
 
+echo "Found ${#BINARIES[@]} binaries to check"
 for BIN in "${BINARIES[@]}"; do
     BASENAME=$(basename "$BIN")
     echo "--- Checking $BASENAME ---"
@@ -135,8 +136,11 @@ for BIN in "${BINARIES[@]}"; do
     fi
 
     # Check for UCRT DLLs
+    echo "  Checking for UCRT DLLs..."
+    UCRT_COUNT=0
     while IFS= read -r dll; do
         if [ -n "$dll" ]; then
+            UCRT_COUNT=$((UCRT_COUNT + 1))
             for ucrt in "${UCRT_DLLS[@]}"; do
                 if [ "$dll" = "$ucrt" ]; then
                     echo "  FAIL: UCRT DLL '$dll' imported (requires Windows 7 Universal CRT update)"
@@ -145,13 +149,16 @@ for BIN in "${BINARIES[@]}"; do
             done
         fi
     done <<< "$DLL_NAMES"
+    echo "  UCRT check complete, checked $UCRT_COUNT DLLs"
 
     # Check for denylisted symbols
+    echo "  Checking for denylisted symbols..."
     # objdump -p lists imported symbols under each DLL section
     # Format: [ordinal] name
     SYMBOLS=$(echo "$OBJDUMP_OUT" | grep -E "^\s+\[\s*[0-9]+\]\s+" | sed 's/^\s*\[\s*[0-9]\+\]\s*//' | awk '{print $1}')
-
+    SYMBOL_COUNT=0
     for sym in $SYMBOLS; do
+        SYMBOL_COUNT=$((SYMBOL_COUNT + 1))
         for denied in "${DENYLIST[@]}"; do
             if [ "$sym" = "$denied" ]; then
                 echo "  FAIL: Denied symbol '$sym' imported by $BASENAME"
@@ -159,6 +166,7 @@ for BIN in "${BINARIES[@]}"; do
             fi
         done
     done
+    echo "  Symbol check complete, checked $SYMBOL_COUNT symbols"
 
     # Collect all imports for summary
     ALL_IMPORTS="$ALL_IMPORTS$BASENAME:\n$OBJDUMP_OUT\n\n"
