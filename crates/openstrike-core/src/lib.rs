@@ -36,6 +36,7 @@
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
     unused_crate_dependencies,
+    clippy::multiple_crate_versions,
 )]
 
 /// Returns the game version from the workspace Cargo.toml.

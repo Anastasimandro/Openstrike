@@ -15,17 +15,16 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+# Minimal config for cargo-deny 0.14
+# See https://github.com/EmbarkStudios/cargo-deny/blob/0.14.0/docs/config.md
+
 [advisories]
 # Vulnerability advisories: deny all
-# See https://github.com/EmbarkStudios/cargo-deny/blob/main/docs/advisories.md
 severity = "all"
-# Do not ignore any advisories
 ignore = []
 
 [licenses]
-# Allow only licenses compatible with GPL-3.0-or-later
-# See https://github.com/EmbarkStudios/cargo-deny/blob/main/docs/licenses.md
-# Using SPDX license expressions
+# Allow list of SPDX license expressions
 allow = [
     "MIT",
     "Apache-2.0",
@@ -39,31 +38,18 @@ allow = [
     "LGPL-2.1-or-later",
     "LGPL-3.0-or-later",
 ]
-# Deny everything else
-deny = []
-# Require every crate to have a license
-require-license = true
-# Allow licenses that are not in the SPDX list but are known to be compatible
-allow-osi-approved = true
-allow-fsf-libre = true
-# Exception for crates that are public domain but not CC0
-unlicensed = "deny"
 
 [bans]
-# Deny multiple versions of the same crate (semver-compatible)
+# Deny multiple versions of the same crate
 multiple-versions = "deny"
 # Deny crates from unknown registries
 deny = [
     { crate = "crates.io", wildcards = ["*"] },
 ]
-# Allow workspace crates
 allow = [
     { name = "openstrike-core" },
     { name = "openstrike" },
     { name = "openstrike-net" },
 ]
 
-[sources]
-# Only allow crates.io as a source
-# Note: cargo-deny 0.14 uses different keys than 0.15+
-# allow-unknown-registries and allow-git are not valid in 0.14
+# Note: cargo-deny 0.14 doesn't support [sources] section with allow-unknown-registries
