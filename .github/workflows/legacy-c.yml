@@ -61,7 +61,7 @@ jobs:
           cp mingw64/bin/libxmp.dll deps/windows/libxmp.dll
       - name: Build Windows x64
         run: |
-          cmake -B build-win -DCMAKE_TOOLCHAIN_FILE=legacy-c/cmake/mingw-w64.cmake -DCMAKE_BUILD_TYPE=Release -S legacy-c
+          cmake -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake -DCMAKE_BUILD_TYPE=Release -S legacy-c
           cmake --build build-win
       - name: Copiar SDL2.dll, SDL2_mixer.dll, libxmp.dll y assets
         run: |

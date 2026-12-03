@@ -396,7 +396,7 @@ typedef struct {
 static void run_physics_case(const Map *map, const PhysicsCase *c, const char *out_dir, const char *suffix)
 {
     char filename[256];
-    snprintf(filename, sizeof(filename), "%s/physics_%s.json", out_dir, suffix);
+    snprintf(filename, sizeof(filename), "%s/physics_%s_%s.json", out_dir, suffix, c->name);
     FILE *f = fopen(filename, "w");
     if (!f) { fprintf(stderr, "Failed to open %s\n", filename); return; }
 
@@ -445,6 +445,7 @@ static void dump_physics(const Map *map, const char *out_dir, const char *suffix
         { "grazing_north_wall", {0,0,-240}, {{0.9659f,0,-0.2588f},0,0,0,0}, 256 },
         { "ramp_up_down", {170,0,0}, {{1,0,0},0,0,0,0}, 256 },
         { "step_16u_box", {0,0,0}, {{1,0,0},0,0,0,0}, 320 },
+        { "step_32u_box", {-100,0,0}, {{-1,0,0},0,0,0,0}, 320 },
         { "bhop_chain_8", {0,0,0}, {{1,0,0},1,1,0,0}, 512 },
         { "coyote_jump", {0,0,0}, {{1,0,0},1,1,0,0}, 120 },
         { "jump_buffer_landing", {0,100,0}, {{0,0,0},1,1,0,0}, 120 },
@@ -468,12 +469,24 @@ int main(void)
     ensure_dir(PHYSICS_DIR_18);
     ensure_dir(PHYSICS_DIR_32);
 
-    /* Load map */
+    /* Load map - try repo root first, then relative to build dir */
     Map map;
     char map_path[256];
-    snprintf(map_path, sizeof(map_path), "assets/maps/sala_prueba.json");
-    if (!map_cargar(&map, map_path)) {
-        fprintf(stderr, "Failed to load map: %s\n", map_path);
+    const char *candidates[] = {
+        "assets/maps/sala_prueba.json",
+        "../assets/maps/sala_prueba.json",
+        "../../assets/maps/sala_prueba.json"
+    };
+    bool loaded = false;
+    for (size_t i = 0; i < sizeof(candidates)/sizeof(candidates[0]); i++) {
+        if (map_cargar(&map, candidates[i])) {
+            loaded = true;
+            snprintf(map_path, sizeof(map_path), "%s", candidates[i]);
+            break;
+        }
+    }
+    if (!loaded) {
+        fprintf(stderr, "Failed to load map from any candidate path\n");
         return 1;
     }
     printf("Map loaded: %s (%d verts, %d faces, %d waypoints)\n",
