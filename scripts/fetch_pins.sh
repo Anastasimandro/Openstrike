@@ -36,6 +36,7 @@ source "$PINS_FILE"
 
 # Function to download and verify a file
 # Usage: fetch_verify VAR_NAME DEST_PATH [EXTRACT_CMD]
+# The EXTRACT_CMD receives the temp_file path as $1
 fetch_verify() {
     local var_name="$1"
     local dest_path="$2"
@@ -85,8 +86,8 @@ fetch_verify() {
     if [ -n "$extract_cmd" ]; then
         echo "Extracting to $dest_path..."
         mkdir -p "$dest_path"
-        # Run extraction command with temp_file as input
-        eval "$extract_cmd"
+        # Run extraction command with temp_file as $1
+        eval "$extract_cmd" "$temp_file"
     else
         mkdir -p "$(dirname "$dest_path")"
         mv "$temp_file" "$dest_path"
@@ -99,20 +100,20 @@ fetch_verify() {
 # SDL2 (MinGW x86_64)
 # We expect the archive to contain x86_64-w64-mingw32/{bin,lib,include,share}
 fetch_verify "SDL2_MINGW_URL" "$DEST_DIR/SDL2" \
-    "tar -xzf \"$temp_file\" -C \"$DEST_DIR/SDL2\" --strip-components=1"
+    'tar -xzf "$1" -C "$DEST_DIR/SDL2" --strip-components=1'
 
 # SDL2_mixer (MinGW x86_64)
 # Archive contains SDL2_mixer-<version>/x86_64-w64-mingw32/
 fetch_verify "SDL2_MIXER_MINGW_URL" "$DEST_DIR/SDL2_mixer" \
-    "tar -xzf \"$temp_file\" -C \"$DEST_DIR/SDL2_mixer\" --strip-components=2 '*/x86_64-w64-mingw32/*'"
+    'tar -xzf "$1" -C "$DEST_DIR/SDL2_mixer" --strip-components=2 '\''*/x86_64-w64-mingw32/*'\'''
 
 # SDL2_ttf (MinGW x86_64)
 fetch_verify "SDL2_TTF_MINGW_URL" "$DEST_DIR/SDL2_ttf" \
-    "tar -xzf \"$temp_file\" -C \"$DEST_DIR/SDL2_ttf\" --strip-components=2 '*/x86_64-w64-mingw32/*'"
+    'tar -xzf "$1" -C "$DEST_DIR/SDL2_ttf" --strip-components=2 '\''*/x86_64-w64-mingw32/*'\'''
 
 # libxmp.dll (MSYS2 package, .tar.zst)
 # The package contains mingw64/bin/libxmp.dll
 fetch_verify "LIBXMP_MINGW_URL" "$DEST_DIR/libxmp.dll" \
-    "zstd -d -c \"$temp_file\" | tar -x -C \"$DEST_DIR\" mingw64/bin/libxmp.dll && mv \"$DEST_DIR/mingw64/bin/libxmp.dll\" \"$DEST_DIR/libxmp.dll\" && rm -rf \"$DEST_DIR/mingw64\""
+    'zstd -d -c "$1" | tar -x -C "$DEST_DIR" mingw64/bin/libxmp.dll && mv "$DEST_DIR/mingw64/bin/libxmp.dll" "$DEST_DIR/libxmp.dll" && rm -rf "$DEST_DIR/mingw64"'
 
 echo "All pinned binaries fetched and verified successfully."
