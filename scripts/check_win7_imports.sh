@@ -116,13 +116,23 @@ for BIN in "${BINARIES[@]}"; do
     BASENAME=$(basename "$BIN")
     echo "--- Checking $BASENAME ---"
 
-    # Get import table
-    IMPORTS=$("$OBJDUMP" -p "$BIN" 2>/dev/null | grep -E "^ *DLL Name:|^ *\[.*\].*" | head -200)
+    # Get full objdump output for debugging
+    OBJDUMP_OUT=$("$OBJDUMP" -p "$BIN" 2>&1)
+    OBJDUMP_EXIT=$?
+    if [ $OBJDUMP_EXIT -ne 0 ]; then
+        echo "  WARNING: objdump exited with code $OBJDUMP_EXIT"
+        echo "  objdump output:"
+        echo "$OBJDUMP_OUT" | sed 's/^/    /'
+    fi
 
-    # Extract DLL names
-    DLL_NAMES=$(echo "$IMPORTS" | grep "DLL Name:" | sed 's/.*DLL Name: *//')
+    # Extract DLL names - objdump -p format: "DLL Name: kernel32.dll"
+    DLL_NAMES=$(echo "$OBJDUMP_OUT" | grep "DLL Name:" | sed 's/.*DLL Name: *//')
     echo "Imported DLLs:"
-    echo "$DLL_NAMES" | sed 's/^/  /'
+    if [ -n "$DLL_NAMES" ]; then
+        echo "$DLL_NAMES" | sed 's/^/  /'
+    else
+        echo "  (none found)"
+    fi
 
     # Check for UCRT DLLs
     while IFS= read -r dll; do
@@ -137,8 +147,9 @@ for BIN in "${BINARIES[@]}"; do
     done <<< "$DLL_NAMES"
 
     # Check for denylisted symbols
-    # objdump -p output format varies; we look for the symbol names in the import section
-    SYMBOLS=$("$OBJDUMP" -p "$BIN" 2>/dev/null | grep -A 1000 "\[.*\]" | grep -v "DLL Name:" | grep -v "^\[" | sed 's/^ *//' | cut -d' ' -f1)
+    # objdump -p lists imported symbols under each DLL section
+    # Format: [ordinal] name
+    SYMBOLS=$(echo "$OBJDUMP_OUT" | grep -E "^\s+\[\s*[0-9]+\]\s+" | sed 's/^\s*\[\s*[0-9]\+\]\s*//' | awk '{print $1}')
 
     for sym in $SYMBOLS; do
         for denied in "${DENYLIST[@]}"; do
@@ -150,7 +161,7 @@ for BIN in "${BINARIES[@]}"; do
     done
 
     # Collect all imports for summary
-    ALL_IMPORTS="$ALL_IMPORTS$BASENAME:\n$IMPORTS\n\n"
+    ALL_IMPORTS="$ALL_IMPORTS$BASENAME:\n$OBJDUMP_OUT\n\n"
 done
 
 echo
