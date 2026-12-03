@@ -23,18 +23,19 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::disallowed_methods)]
 #![warn(
+    missing_docs,
+    missing_debug_implementations,
+    rust_2018_idioms,
     clippy::all,
     clippy::pedantic,
     clippy::nursery,
     clippy::cargo,
-    missing_docs,
-    missing_debug_implementations,
-    rust_2018_idioms,
 )]
 #![allow(
     clippy::module_name_repetitions,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
+    unused_crate_dependencies,
 )]
 
 /// Returns the game version from the workspace Cargo.toml.
@@ -51,7 +52,7 @@ mod tests {
     fn version_matches_workspace() {
         // The version should be a valid semver string
         let v = version();
-        assert!(!v.is_empty());
+        assert_ne!(v, "");
         // Basic semver pattern: major.minor.patch
         let parts: Vec<&str> = v.split('.').collect();
         assert_eq!(parts.len(), 3);

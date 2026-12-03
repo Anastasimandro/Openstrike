@@ -21,13 +21,13 @@
 
 #![deny(unsafe_code)]
 #![warn(
+    missing_docs,
+    missing_debug_implementations,
+    rust_2018_idioms,
     clippy::all,
     clippy::pedantic,
     clippy::nursery,
     clippy::cargo,
-    missing_docs,
-    missing_debug_implementations,
-    rust_2018_idioms,
 )]
 #![allow(
     clippy::module_name_repetitions,

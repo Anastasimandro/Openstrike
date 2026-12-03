@@ -25,6 +25,7 @@ ignore = []
 [licenses]
 # Allow only licenses compatible with GPL-3.0-or-later
 # See https://github.com/EmbarkStudios/cargo-deny/blob/main/docs/licenses.md
+# Using SPDX license expressions
 allow = [
     "MIT",
     "Apache-2.0",
@@ -55,9 +56,8 @@ multiple-versions = "deny"
 deny = [
     { crate = "crates.io", wildcards = ["*"] },
 ]
-# Allow only crates.io
+# Allow workspace crates
 allow = [
-    # Workspace crates are always allowed
     { name = "openstrike-core" },
     { name = "openstrike" },
     { name = "openstrike-net" },
@@ -65,6 +65,5 @@ allow = [
 
 [sources]
 # Only allow crates.io as a source
-allow-unknown-registries = false
-# Allow git dependencies only if explicitly listed (none for now)
-allow-git = false
+# Note: cargo-deny 0.14 uses different keys than 0.15+
+# allow-unknown-registries and allow-git are not valid in 0.14
