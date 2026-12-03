@@ -2,8 +2,16 @@ name: Build
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 jobs:
+  version-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run version check
+        run: bash scripts/check_version.sh
   linux:
     runs-on: ubuntu-latest
     steps:
