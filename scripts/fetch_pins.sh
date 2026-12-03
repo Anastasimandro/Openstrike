@@ -100,6 +100,7 @@ extract_sdl2() {
     local temp_file="$1"
     local dest_path="$2"
     local root_dir="$3"
+    # SDL2 archive: SDL2-2.28.5/x86_64-w64-mingw32/{bin,lib,include,share}
     tar -xzf "$temp_file" -C "$dest_path" --strip-components=1
 }
 
@@ -107,26 +108,50 @@ extract_sdl2_mixer() {
     local temp_file="$1"
     local dest_path="$2"
     local root_dir="$3"
-    tar -xzf "$temp_file" -C "$dest_path" --strip-components=2 '*/x86_64-w64-mingw32/*'
+    # SDL2_mixer archive: SDL2_mixer-2.8.0/x86_64-w64-mingw32/{bin,lib,include,share}
+    # Extract to a temp location first, then move
+    local tmp_extract
+    tmp_extract=$(mktemp -d)
+    tar -xzf "$temp_file" -C "$tmp_extract"
+    # Find the x86_64-w64-mingw32 directory and move its contents
+    find "$tmp_extract" -type d -name "x86_64-w64-mingw32" | while read -r dir; do
+        cp -r "$dir"/* "$dest_path/"
+    done
+    rm -rf "$tmp_extract"
 }
 
 extract_sdl2_ttf() {
     local temp_file="$1"
     local dest_path="$2"
     local root_dir="$3"
-    tar -xzf "$temp_file" -C "$dest_path" --strip-components=2 '*/x86_64-w64-mingw32/*'
+    # SDL2_ttf archive: SDL2_ttf-2.22.0/x86_64-w64-mingw32/{bin,lib,include,share}
+    local tmp_extract
+    tmp_extract=$(mktemp -d)
+    tar -xzf "$temp_file" -C "$tmp_extract"
+    find "$tmp_extract" -type d -name "x86_64-w64-mingw32" | while read -r dir; do
+        cp -r "$dir"/* "$dest_path/"
+    done
+    rm -rf "$tmp_extract"
 }
 
 extract_libxmp() {
     local temp_file="$1"
     local dest_path="$2"
     local root_dir="$3"
-    # dest_path is the file path for libxmp.dll, we need the directory
+    # MSYS2 package: mingw64/bin/libxmp.dll
     local dest_dir
     dest_dir=$(dirname "$dest_path")
-    zstd -d -c "$temp_file" | tar -x -C "$dest_dir" mingw64/bin/libxmp.dll
-    mv "$dest_dir/mingw64/bin/libxmp.dll" "$dest_path"
-    rm -rf "$dest_dir/mingw64"
+    local tmp_extract
+    tmp_extract=$(mktemp -d)
+    zstd -d -c "$temp_file" | tar -x -C "$tmp_extract"
+    if [ -f "$tmp_extract/mingw64/bin/libxmp.dll" ]; then
+        cp "$tmp_extract/mingw64/bin/libxmp.dll" "$dest_path"
+    else
+        echo "ERROR: libxmp.dll not found in package"
+        rm -rf "$tmp_extract"
+        return 1
+    fi
+    rm -rf "$tmp_extract"
 }
 
 # SDL2 (MinGW x86_64)
