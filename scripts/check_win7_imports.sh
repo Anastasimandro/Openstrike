@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+# Windows 7 import table gate for OpenStrike
+# Checks that the built binaries do not import Windows 8+/10+ APIs.
+# Runs in CI after the win7 build.
+# Copyright (c) 2026 OpenStrike Project
+# check_win7_imports.sh is part of OpenStrike.
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+set -euo pipefail
+
+# Denylist of Windows 8/10+ only APIs (symbol names)
+# Extend this list in the same commit if a new offending import is found.
+DENYLIST=(
+    "ProcessPrng"
+    "GetSystemTimePreciseAsFileTime"
+    "WaitOnAddress"
+    "WakeByAddressSingle"
+    "WakeByAddressAll"
+    "SetThreadDescription"
+    "CreateFile2"
+    "GetOverlappedResultEx"
+    "InitializeCriticalSectionEx"
+    "CreateThreadpoolTimer"
+    "SetThreadpoolTimer"
+    "WaitForThreadpoolTimerCallbacks"
+    "CloseThreadpoolTimer"
+    "CreateThreadpoolWait"
+    "SetThreadpoolWait"
+    "CloseThreadpoolWait"
+    "CreateThreadpoolWork"
+    "SubmitThreadpoolWork"
+    "CloseThreadpoolWork"
+    "CreateThreadpoolIo"
+    "StartThreadpoolIo"
+    "CancelThreadpoolIo"
+    "CloseThreadpoolIo"
+    "GetTickCount64"
+    "GetSystemTimePreciseAsFileTime"
+    "InitializeConditionVariable"
+    "SleepConditionVariableCS"
+    "WakeConditionVariable"
+    "WakeAllConditionVariable"
+    "InitializeSRWLock"
+    "AcquireSRWLockExclusive"
+    "ReleaseSRWLockExclusive"
+    "AcquireSRWLockShared"
+    "ReleaseSRWLockShared"
+)
+
+# Denylist of DLLs that indicate Windows 8+ dependency
+# api-ms-win-crt-*.dll and ucrtbase.dll require the Universal CRT update on Windows 7.
+# If these appear, we fail unless a documented exception exists.
+UCRT_DLLS=(
+    "api-ms-win-crt-runtime-l1-1-0.dll"
+    "api-ms-win-crt-heap-l1-1-0.dll"
+    "api-ms-win-crt-stdio-l1-1-0.dll"
+    "api-ms-win-crt-string-l1-1-0.dll"
+    "api-ms-win-crt-math-l1-1-0.dll"
+    "api-ms-win-crt-time-l1-1-0.dll"
+    "api-ms-win-crt-convert-l1-1-0.dll"
+    "api-ms-win-crt-locale-l1-1-0.dll"
+    "api-ms-win-crt-filesystem-l1-1-0.dll"
+    "api-ms-win-crt-environment-l1-1-0.dll"
+    "api-ms-win-crt-utility-l1-1-0.dll"
+    "ucrtbase.dll"
+)
+
+OBJDUMP="${OBJDUMP:-x86_64-w64-mingw32-objdump}"
+ARTIFACT_DIR="${1:-}"
+
+if [ -z "$ARTIFACT_DIR" ]; then
+    echo "Usage: $0 <artifact-directory>"
+    echo "  artifact-directory must contain openstrike.exe and the shipped DLLs"
+    exit 1
+fi
+
+if [ ! -d "$ARTIFACT_DIR" ]; then
+    echo "ERROR: Artifact directory '$ARTIFACT_DIR' does not exist"
+    exit 1
+fi
+
+if ! command -v "$OBJDUMP" >/dev/null 2>&1; then
+    echo "ERROR: $OBJDUMP not found in PATH"
+    exit 1
+fi
+
+FAILED=0
+ALL_IMPORTS=""
+
+echo "=== Windows 7 Import Table Gate ==="
+echo "Checking binaries in: $ARTIFACT_DIR"
+echo "Using objdump: $OBJDUMP"
+echo
+
+# Find all .exe and .dll files in the artifact directory
+mapfile -t BINARIES < <(find "$ARTIFACT_DIR" -maxdepth 1 -type f \( -name "*.exe" -o -name "*.dll" \) | sort)
+
+if [ ${#BINARIES[@]} -eq 0 ]; then
+    echo "ERROR: No .exe or .dll files found in $ARTIFACT_DIR"
+    exit 1
+fi
+
+for BIN in "${BINARIES[@]}"; do
+    BASENAME=$(basename "$BIN")
+    echo "--- Checking $BASENAME ---"
+
+    # Get import table
+    IMPORTS=$("$OBJDUMP" -p "$BIN" 2>/dev/null | grep -E "^ *DLL Name:|^ *\[.*\].*" | head -200)
+
+    # Extract DLL names
+    DLL_NAMES=$(echo "$IMPORTS" | grep "DLL Name:" | sed 's/.*DLL Name: *//')
+    echo "Imported DLLs:"
+    echo "$DLL_NAMES" | sed 's/^/  /'
+
+    # Check for UCRT DLLs
+    while IFS= read -r dll; do
+        if [ -n "$dll" ]; then
+            for ucrt in "${UCRT_DLLS[@]}"; do
+                if [ "$dll" = "$ucrt" ]; then
+                    echo "  FAIL: UCRT DLL '$dll' imported (requires Windows 7 Universal CRT update)"
+                    FAILED=1
+                fi
+            done
+        fi
+    done <<< "$DLL_NAMES"
+
+    # Check for denylisted symbols
+    # objdump -p output format varies; we look for the symbol names in the import section
+    SYMBOLS=$("$OBJDUMP" -p "$BIN" 2>/dev/null | grep -A 1000 "\[.*\]" | grep -v "DLL Name:" | grep -v "^\[" | sed 's/^ *//' | cut -d' ' -f1)
+
+    for sym in $SYMBOLS; do
+        for denied in "${DENYLIST[@]}"; do
+            if [ "$sym" = "$denied" ]; then
+                echo "  FAIL: Denied symbol '$sym' imported by $BASENAME"
+                FAILED=1
+            fi
+        done
+    done
+
+    # Collect all imports for summary
+    ALL_IMPORTS="$ALL_IMPORTS$BASENAME:\n$IMPORTS\n\n"
+done
+
+echo
+echo "=== Summary ==="
+if [ $FAILED -eq 1 ]; then
+    echo "FAIL: Import table gate failed. See details above."
+    echo
+    echo "All imports:"
+    echo -e "$ALL_IMPORTS"
+    exit 1
+else
+    echo "PASS: All binaries pass the Windows 7 import table gate."
+    echo
+    echo "All imports:"
+    echo -e "$ALL_IMPORTS"
+    exit 0
+fi

@@ -20,12 +20,14 @@ win7 = "build -Zbuild-std=std,panic_abort --target x86_64-win7-windows-gnu --rel
 
 [target.x86_64-win7-windows-gnu]
 linker = "x86_64-w64-mingw32-gcc"
-# SDL library paths are added by M-2 after verifying the vendored libraries
-# rustflags = [
-#   "-L", "deps/windows/SDL2/x86_64-w64-mingw32/lib",
-#   "-L", "deps/windows/SDL2_mixer/x86_64-w64-mingw32/lib",
-#   "-L", "deps/windows/SDL2_ttf/x86_64-w64-mingw32/lib",
-# ]
+# SDL library paths for cross-compilation (populated by fetch_pins.sh in CI)
+rustflags = [
+  "-L", "deps/windows/SDL2/x86_64-w64-mingw32/lib",
+  "-L", "deps/windows/SDL2_mixer/x86_64-w64-mingw32/lib",
+  "-L", "deps/windows/SDL2_ttf/x86_64-w64-mingw32/lib",
+  # Static linking of GNU runtime to avoid shipping libgcc_s_seh-1.dll and libwinpthread-1.dll
+  "-C", "target-feature=+crt-static",
+]
 
 [profile.release]
 panic = "abort"
