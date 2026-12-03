@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.4] — 2026-12-03
+- M-2: Windows 7 build pipeline (win7 target, import gate, Wine smoke, artifact), nightly-2026-10-14 confirmed (D-46).
+
 ## [0.0.3] — 2026-12-03
 - M-1: Cargo workspace, pinned toolchain (nightly-2026-10-14), quality-gate CI (fmt, clippy, test Linux/Windows, miri, deny), openstrike-core and openstrike crates with placeholder code.
 
