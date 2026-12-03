@@ -35,12 +35,14 @@ mkdir -p "$DEST_DIR"
 source "$PINS_FILE"
 
 # Function to download and verify a file
-# Usage: fetch_verify VAR_NAME DEST_PATH EXTRACT_FUNCTION_NAME
+# Usage: fetch_verify VAR_NAME DEST_PATH EXTRACT_FUNCTION_NAME [IS_FILE]
 # The EXTRACT_FUNCTION_NAME is a function that takes the temp_file as $1
+# IS_FILE: if "true", dest_path is a file path; if "false" or empty, dest_path is a directory
 fetch_verify() {
     local var_name="$1"
     local dest_path="$2"
     local extract_func="${3:-}"
+    local is_file="${4:-}"
 
     local value="${!var_name:-}"
     if [ -z "$value" ]; then
@@ -83,7 +85,13 @@ fetch_verify() {
 
     if [ -n "$extract_func" ]; then
         echo "Extracting to $dest_path..."
-        mkdir -p "$dest_path"
+        if [ "$is_file" = "true" ]; then
+            # dest_path is a file, create parent directory only
+            mkdir -p "$(dirname "$dest_path")"
+        else
+            # dest_path is a directory
+            mkdir -p "$dest_path"
+        fi
         # Call the extraction function with temp_file as $1
         "$extract_func" "$temp_file" "$dest_path" "$DEST_DIR"
     else
@@ -195,6 +203,6 @@ fetch_verify "SDL2_TTF_MINGW_URL" "$DEST_DIR/SDL2_ttf" extract_sdl2_ttf
 
 # libxmp.dll (MSYS2 package, .tar.zst)
 # The package contains mingw64/bin/libxmp.dll
-fetch_verify "LIBXMP_MINGW_URL" "$DEST_DIR/libxmp.dll" extract_libxmp
+fetch_verify "LIBXMP_MINGW_URL" "$DEST_DIR/libxmp.dll" extract_libxmp true
 
 echo "All pinned binaries fetched and verified successfully."
