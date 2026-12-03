@@ -291,8 +291,8 @@ jobs:
           mkdir -p artifact
           cp "$ARTIFACT_DIR/openstrike.exe" artifact/
           cp deps/windows/SDL2/x86_64-w64-mingw32/bin/SDL2.dll artifact/
-          cp deps/windows/SDL2_mixer/x86_64-w64-mingw32/bin/SDL2_mixer.dll artifact/
-          cp deps/windows/SDL2_ttf/x86_64-w64-mingw32/bin/SDL2_ttf.dll artifact/
+          cp deps/windows/SDL2_mixer/bin/SDL2_mixer.dll artifact/
+          cp deps/windows/SDL2_ttf/bin/SDL2_ttf.dll artifact/
           cp deps/windows/libxmp.dll artifact/
           cp -r assets artifact/
       - uses: actions/upload-artifact@v4
