@@ -17,7 +17,7 @@
 
 # Disallow platform-dependent trigonometric functions in the core crate
 # These must use `libm` for deterministic cross-platform results.
-# The lint is scoped to the core crate via `#![warn(clippy::disallowed_method)]` in lib.rs
+# The lint is scoped to the core crate via `#![deny(clippy::disallowed_methods)]` in lib.rs
 disallowed-methods = [
     "f32::sin", "f32::cos", "f32::tan", "f32::asin", "f32::acos", "f32::atan", "f32::atan2",
     "f32::sin_cos", "f32::exp", "f32::ln", "f32::log", "f32::log2", "f32::log10",
@@ -29,7 +29,6 @@ disallowed-methods = [
     "std::vec::Vec::push",
     "std::vec::Vec::insert",
     "std::string::String::push_str",
-    "std::format",
     "std::boxed::Box::new",
     "std::rc::Rc::new",
     "std::sync::Arc::new",

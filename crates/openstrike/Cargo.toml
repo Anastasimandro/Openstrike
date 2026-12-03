@@ -22,6 +22,8 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "OpenStrike game binary"
+keywords = ["game", "fps", "sdl2", "opengl"]
+categories = ["game-engines", "command-line-utilities"]
 
 [[bin]]
 name = "openstrike"

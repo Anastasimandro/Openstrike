@@ -22,6 +22,8 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Safe, deterministic game logic for OpenStrike"
+keywords = ["game", "fps", "simulation", "deterministic"]
+categories = ["game-engines", "simulation"]
 
 [dependencies]
 libm = { workspace = true }

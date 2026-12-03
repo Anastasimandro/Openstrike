@@ -52,7 +52,9 @@ unlicensed = "deny"
 # Deny multiple versions of the same crate (semver-compatible)
 multiple-versions = "deny"
 # Deny crates from unknown registries
-deny = { crate = "crates.io", wildcards = ["*"] }
+deny = [
+    { crate = "crates.io", wildcards = ["*"] },
+]
 # Allow only crates.io
 allow = [
     # Workspace crates are always allowed
