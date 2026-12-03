@@ -20,8 +20,8 @@
 
 [advisories]
 # Vulnerability advisories: deny all
-# severity-threshold is deprecated, use default
-ignore = []
+# Ignore the problematic time crate advisory with CVSS 4.0 that cargo-deny 0.14 can't parse
+ignore = ["RUSTSEC-2026-0009"]
 
 [licenses]
 # Allow list of SPDX license expressions (bare GNU licenses without -or-later)
