@@ -265,7 +265,7 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: nightly-2026-10-14
-          components: [rust-src]
+          components: rust-src
       - name: Cache cargo
         uses: actions/cache@v4
         with:
