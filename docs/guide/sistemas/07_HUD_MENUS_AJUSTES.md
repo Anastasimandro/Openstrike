@@ -1,0 +1,106 @@
+# 07_HUD_MENUS_AJUSTES — Interface, menus and settings
+
+> Systems 7, 11 and 12. Tasks: `7a-1`, `7a-2`, `7b`, `7c-1`, `7c-2`, `11`,
+> `12a`, `12b`, `12c`. Everything here is in `C:\Users\A\Proyectos\Openstrike\crates\openstrike` except the settings parser
+> and the HUD data model (`C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`).
+
+---
+
+## 1. Principles
+
+- Interface readable at 1280×720 and lower resolutions.
+- Warm game palette; black/grey/orange; Rajdhani font or similar (licence
+  compatible with GPLv3).
+- No heavy dependencies; SDL2_ttf + GL textures.
+- No per-frame heap allocation; fixed buffers and lists.
+- All UI must be cheap for the 310M.
+
+## 2. Text and shapes (7a-1, 7a-2)
+
+- `7a-1`: load TTF, render text to a GL texture, draw a 2D quad with an
+  orthographic projection; disable depth test and restore state.
+- `7a-2`: solid and bordered rectangles; bars, panels, backgrounds.
+- Cache text textures that do not change; do not regenerate every frame.
+- Limit the number of glyphs/textures to avoid saturating VRAM.
+- Number formatting uses a stack buffer (`write!` into a fixed `FixedStr`), not
+  `format!`.
+
+## 3. Basic HUD (7b)
+
+Elements:
+
+- HP and armor.
+- Money.
+- Current ammo/reserve.
+- Active weapon.
+- Dynamic crosshair (opens when moving/shooting).
+- Damage flash.
+- Bomb indicator when applicable.
+
+Design:
+
+- Bottom bar in CS:GO style.
+- `HudState` decoupled from `PhysPlayer` so systems are not coupled.
+- The HUD reads confirmed state; on the network, it does not invent values.
+
+## 4. Radar and kill feed (7c-1)
+
+- Radar: team positions on a mini-map; uses map bounds and zones.
+- Kill feed: fixed circular array (max. 5 entries), 5 s fade.
+- Do not show enemies that should not be visible.
+- On the network, the host decides what information is shared.
+
+## 5. Timer and scoreboard (7c-2)
+
+- Round and bomb timer.
+- CT/T score.
+- Current phase.
+- It may use stubs of the rounds module before `10a` exists; do not duplicate
+  state.
+
+## 6. Main menu (12a, 12b)
+
+- `12a`: 3D background scene with an orbital camera; same renderer, another camera.
+- `12b`: side panel, buttons Play/Settings/Credits/Quit.
+- Global state machine MENU ↔ GAME.
+- Do not load the full game map if unnecessary; use a light scene.
+
+## 7. Multiplayer menu (12c)
+
+- Create match (host) and join by IP/port.
+- Player name.
+- Number of players and connection state.
+- Invite code if it exists; remember that it identifies, it does not authenticate.
+- Show clear errors: port in use, incompatible version, timeout, host full.
+- Do not implement a server browser or NAT punch in v1.
+
+## 8. Settings (11)
+
+- Video: resolution, fullscreen, vsync.
+- Audio: master/effects volume.
+- Mouse: sensitivity, inversion, raw input if feasible.
+- Keyboard: rebinding.
+- Crosshair: size, color, style.
+- Network: name, port, last IP.
+- Save/load `config/settings.cfg` with an own `key=value` parser (in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`,
+  fuzzed, returns defaults on any error).
+- Accessible from the menu and with ESC in game.
+- Validate values on load; if the file is missing, use defaults.
+- The fixed 1280×720 projection must become a function of the chosen
+  resolution (see `03_CODIGO_MAP.md` A.3).
+
+## 9. Tests
+
+- Text readable and without flicker.
+- HUD updated with HP, money, ammo and weapon.
+- Radar/kill feed/timer with real data or stubs.
+- Menu navigable with keyboard and mouse.
+- Settings persist after restart.
+- Multiplayer menu connects to a test host and shows errors.
+- No leaks of GL or TTF textures.
+- The settings parser and `HudState` logic are unit-tested in CI.
+
+## 10. Related documents
+
+- `05_REFERENCIA_LIBS.md` — SDL2_ttf, GL 2.1.
+- the task files `tareas/fase2/7a-1_texto_ttf.md`, `tareas/fase2/7a-2_formas_2d.md`, `tareas/fase2/7b_hud_basico.md`, `tareas/fase2/7c-1_radar_killfeed.md`, `tareas/fase2/7c-2_timer_marcador.md`, `tareas/fase2/11_ajustes.md`, `tareas/fase2/12a_menu_escena.md`, `tareas/fase2/12b_menu_ui.md`, `tareas/fase2/12c_menu_multiplayer.md`.

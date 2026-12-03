@@ -1,0 +1,162 @@
+# 01_RENDER_Y_RECURSOS — Render, shaders, textures and assets
+
+> System 2. Real code: `crates/openstrike/src/renderer/` and `main.rs`
+> (legacy: `src/renderer/`, `src/main.c`). Hardware values in `00_CONTEXTO.md`;
+> code map in `03_CODIGO_MAP.md`.
+
+---
+
+## 1. Current state
+
+- OpenGL 2.1 with GLSL 1.20.
+- One static VBO for the map geometry.
+- One shader `world.vert` / `world.frag`: diffuse × vertex-baked lightmap.
+- **Real textures:** max 64 materials, RGBA, `GL_NEAREST`, wrap `REPEAT`,
+  vertical flip, checkerboard 64×64 fallback at index 0. PNG decoded with the
+  `image` crate in Rust (legacy C used `stb_image`).
+- No VAOs, no UBOs, no normal maps, no TBN.
+- `draw_frame(alpha)` draws the map in **material batches**; `alpha` is not used yet.
+- **Draw calls = number of distinct materials in the map.** The earlier version of
+  this guide said both "1" and "9" in different places; the truth depends on the
+  commit: the audited checkout draws the test room with **1** (every face uses the
+  texture `checker`), `origin/main` draws it with up to **9** once the 9 PNGs
+  are present. The budget is ≤ 10 for the test room and 150 for any map.
+
+The current renderer is a base, not the final visual target. The map tasks
+(`19-*`) produce the content with real textures.
+
+> **Status of the Rust port:** pending (`M-7`). Until it is ✅, the rest of this
+> document describes the behaviour that `M-7` must reproduce.
+
+---
+
+## 2. Hard constraints
+
+- GL 2.1: no `GenVertexArrays`, `texture()`, `in/out`, UBOs or
+  `layout(location=...)`.
+- GLSL 1.20: `attribute`, `varying`, `texture2D()`, `gl_FragColor`.
+- Textures ≤ 512×512; `GL_NEAREST` filter; no costly mipmaps unless measured.
+- At most 150 draw calls per frame.
+- No heap allocation in the game loop; asset loading happens at start.
+- Target VRAM: 512 MB. Do not load giant atlases or duplicate textures.
+- Windows (7+) and Linux must build from the same code.
+- All GL calls are `unsafe` and live only in `platform/gl.rs` (`04` §3).
+
+---
+
+## 3. Map pipeline
+
+```text
+map::load (serde_json) → Map { vertices, faces, texture[64] }
+           → Renderer::load_map() → builds batches per material
+           → Textures::load_map() → loads GL textures (image crate)
+           → static VBO
+           → Renderer::draw_frame() → loop: Textures::bind() + DrawArrays per batch
+```
+
+- `MapVertex` is the exact VBO layout: position 3f, UV 2f, light 3f, stride 32
+  (`#[repr(C)]`, compile-time `size_of`/`offset_of!` asserts).
+- If a field is added, update at once: struct, stride, `offset_of!`, shader
+  attributes and the JSON loader.
+- `MapFace.texture` → `Textures::index_by_name()` → material index → GL texture.
+- **Material batches:** consecutive faces with the same texture merge into one
+  `DrawArrays`.
+- CCW winding seen from the inside; an inverted face breaks floor collision.
+- The map lives in a `Box<Map>` allocated once, never on the stack.
+
+---
+
+## 4. Real textures (task `2b` legacy ✅; Rust port in `M-7`)
+
+Verified design:
+
+1. `Textures::new()` right after the GL context → fallback checkerboard 64×64 (index 0).
+2. `Textures::load_map(map, "assets/textures/")`: two passes — register the unique
+   names of `MapFace.texture` + try to load `<name>.png` with the `image` crate.
+3. RGBA conversion, vertical flip, `GL_NEAREST`, wrap `REPEAT`.
+4. **Maximum 64 materials** (`MAX_MATERIALS`). Reject with a warning if > 512×512.
+5. Draw loop: `Textures::bind(idx)` + `DrawArrays`.
+6. **Batched drawing**: `load_map` groups consecutive faces by material;
+   `draw_frame` iterates the batches.
+7. Visible fallback (checkerboard) if the material is missing or fails to load — **never crashes**.
+
+Verification recorded for the legacy build (CI run #44595612549, on
+`origin/main`): 9 distinct textures in the test room (floor, ceiling, 4 walls,
+box_top, box_side, ramp), 9 draw calls (≤ 10 target), textures ≤ 256×256, no
+leaks, fallback proven by deleting a texture, relative paths OK on Linux and
+Windows. **The Rust port must re-prove each point** (`M-7` acceptance
+criteria) because the guide previously recorded them for code that is not in
+the audited checkout.
+
+Future (outside v1): texture atlases, compression, mipmaps, anisotropic
+filtering only if measurements on the 310M allow it (V-12).
+
+---
+
+## 5. Lighting
+
+- Current light is vertex-baked per face (`MapVertex.light`).
+- No dynamic lights or real-time shadows.
+- The shader multiplies diffuse × per-vertex light.
+- Any improvement (per-texel lightmap, shadows, fog) must measure its cost and
+  respect GL 2.1.
+- No normal maps or TBN in v1.
+
+---
+
+## 6. Sky, fog and details
+
+- Sky: can be a textured quad/box or a background colour; not a priority for the
+  first playable version.
+- Fog: useful to hide the end of the map and reduce overdraw; decided by
+  measurement.
+- Decals (impacts): fixed array and limited budget; future if performance allows.
+- Muzzle flash and weapon effects: solved in the HUD/effects render, with fixed
+  arrays and no per-frame allocation.
+
+---
+
+## 7. Player models
+
+- Task `14b-2` introduces an own MD2 loader and fixed arrays (parsing is safe code
+  in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`, drawing in `C:\Users\A\Proyectos\Openstrike\crates\openstrike`).
+- While it does not exist, remote players may be shown with a capsule/placeholder
+  to validate the network.
+- An MD2 model must fit the vertex budget and must not recompile shaders per player.
+- No complex animations in v1; a basic walk/shoot cycle if time allows.
+
+---
+
+## 8. Tests and performance
+
+- Build on CI Linux and Windows.
+- Verify that the game starts and draws the map on both.
+- Measure FPS, draw calls and VRAM on the 310M (V-12).
+- If a texture or a model is added, check the budget is not exceeded.
+- A renderer change must include a screenshot or visual description in the task
+  report.
+- Pure parts (batch building, `Textures` name→index table, fallback selection)
+  are unit-tested in `C:\Users\A\Proyectos\Openstrike\crates\openstrike` without a GL context.
+
+---
+
+## 9. Typical mistakes
+
+| Mistake | Cause | Fix |
+|---|---|---|
+| A GL call crashes/returns null | `gl::load_with` was not called or ran before the context | call it once, right after `gl_create_context` |
+| Shader does not compile | GLSL 1.30+ syntax | use attribute/varying/texture2D |
+| Invisible faces | inverted winding | check CCW from the inside |
+| Black texture | wrong UV or path | check `MapFace.texture` and the PNG decode error |
+| FPS drop | too many textures/draw calls | group by material and measure |
+| Texture upside down | missing vertical flip | `flipv()` before upload |
+
+---
+
+## 10. Related documents
+
+- `03_CODIGO_MAP.md` — renderer, shader and map sections.
+- `05_REFERENCIA_LIBS.md` — OpenGL 2.1 and the `image` crate.
+- `tareas/fase0/M-7_plataforma_renderer.md` — Rust port.
+- `tareas/fase2/2b_texturas.md` — legacy textures task.
+- `tareas/fase3/14b-2_modelos_md2.md` — player models.

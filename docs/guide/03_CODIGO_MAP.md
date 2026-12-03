@@ -1,0 +1,445 @@
+# 03_CODIGO_MAP — Verified map of the real code
+
+> **Last audit against the real repository: 2026-12-03 (after M-0).**
+> Repo: `C:\Users\A\Proyectos\Openstrike` — branch `main` at commit `992f51a` (includes M-0).
+> The C code is frozen in `legacy-c/` (moved by M-0). The audited checkout was at
+> commit `020517a` (2026-11-22) and was **0 ahead / 4 behind `origin/main`**
+> (`b8202dc`, `6ed4d42`, `fb05b03`, `0daae5b`). The previous version of this map
+> described commit `a78135c` (2026-11-20).
+>
+> This document has **two parts**:
+> - **Part A — Legacy C code (frozen reference).** What exists today, verified
+>   by reading the real files. It stays valid until `M-10` retires the C code.
+> - **Part B — Rust target layout.** Where each legacy module goes, and the
+>   status of every Rust file. Every task that creates or changes a Rust file
+>   must update the table of Part B.
+>
+> The real code always wins over this map: if they differ, update the map.
+
+---
+
+# PART B — Rust target layout (the new source of truth)
+
+```text
+Openstrike/
+├── VERSION                     ← repo version (0.M.P) — created by VER-01
+├── GUIDE_VERSION               ← guide version the repo last followed
+├── CHANGELOG.md                ← repo changelog (top entry = VERSION)
+├── scripts/{check_version,download_build}.sh   ← versioning scripts (VER-01)
+├── Cargo.toml                  ← workspace (members: crates/*), resolver = "2"; workspace version = VERSION
+├── Cargo.lock                  ← COMMITTED; CI always uses --locked
+├── rust-toolchain.toml         ← pinned nightly (PD-2), components, targets
+├── deny.toml                   ← cargo-deny: licences (GPLv3-compatible), advisories
+├── .cargo/config.toml          ← aliases (e.g. `cargo win7`), linker for mingw
+├── .github/workflows/
+│   ├── ci.yml                  ← fmt, clippy, test (Linux+Windows), miri, deny, win7-build, wine-smoke, linux-build
+│   ├── fuzz.yml                ← scheduled long fuzz runs
+│   └── legacy-c.yml            ← the old C pipeline (until M-10)
+├── crates/
+│   ├── openstrike-core/        ← SAFE, deterministic game logic. #![forbid(unsafe_code)]
+│   │   └── src/
+│   │       ├── lib.rs
+│   │       ├── math.rs                 ← Vec3, Mat4, helpers; trig via `libm`
+│   │       ├── types.rs                ← shared aliases/constants
+│   │       ├── fixed.rs                ← FixedVec<T, N>, ring buffers (no heap)
+│   │       ├── map/{mod,load,zones,waypoints}.rs
+│   │       ├── physics/{mod,pmove,collision,broadphase,log}.rs
+│   │       ├── weapons/{table,raycast,damage,recoil,reload,inventory}.rs   (phase 2)
+│   │       ├── game/{health,rounds,economy,bomb,grenades}.rs               (phase 2)
+│   │       ├── net/{protocol,session,input_queue,snapshot,events,predict,reconcile}.rs (phase 3)
+│   │       ├── bots/…                                                       (phase 4)
+│   │       └── settings.rs, stats.rs
+│   ├── openstrike-net/         ← transport over `rusty_enet` (no SDL); created by 13a-1
+│   │   └── src/{lib,transport,handshake,session_glue,stats}.rs
+│   └── openstrike/             ← binary: SDL2 + OpenGL + audio glue
+│       └── src/
+│           ├── main.rs                 ← 64 Hz accumulator, input, glue
+│           ├── platform/{window,gl,audio}.rs  ← the ONLY `unsafe` lives here (gl.rs and FFI)
+│           ├── renderer/{mod,textures,draw2d,hud,md2}.rs
+│           └── ui/…                    ← menus, settings screens
+├── fuzz/                       ← cargo-fuzz targets (map loader, packet parsers); not a workspace member
+├── assets/                     ← maps/, shaders/, textures/*.png, sounds/, fonts/
+├── deps/windows/               ← vendored SDL2/SDL2_mixer/SDL2_ttf MinGW libs (DO NOT TOUCH)
+├── docs/                       ← BUILD.md (I-2), guide copy recommended in docs/guide/
+├── legacy-c/                   ← FROZEN C code + CMake (moved by M-0; removed by M-10)
+└── tests data: crates/openstrike-core/tests/golden/*.json  ← traces recorded from the C build (M-0)
+```
+
+### Legacy module → Rust module map
+
+| Legacy C | Rust target | Crate | Ported by |
+|---|---|---|---|
+| `src/types.h` | `types.rs` | core | `M-3` |
+| `src/renderer/math.h` | `math.rs` | core | `M-3` |
+| `src/map/map.h`, `map_load.c` | `map/mod.rs`, `map/load.rs` (serde_json) | core | `M-4` |
+| `src/map/map_zones.*` | `map/zones.rs` | core | `M-4` |
+| `src/map/waypoints.*` | `map/waypoints.rs` | core | `M-4` |
+| `src/physics/collision.*` | `physics/collision.rs` | core | `M-5` |
+| `src/physics/broadphase.*` (unused in C) | `physics/broadphase.rs` (**integrated**) | core | `M-5` |
+| `src/physics/pmove.*` | `physics/pmove.rs` | core | `M-6` |
+| `src/physics/phys_log.*` | `physics/log.rs` (feature `phys-log`, buffered) | core | `M-6` |
+| `src/renderer/gl.*` | `platform/gl.rs` (`gl` crate bindings) | app | `M-7` |
+| `src/renderer/renderer.*` | `renderer/mod.rs` | app | `M-7` |
+| `src/renderer/textures.*`, `csrc/stb_image.*` | `renderer/textures.rs` (`image` crate, PNG) | app | `M-7` |
+| `assets/shaders/*` | unchanged (GLSL 1.20) | app | `M-7` |
+| `src/audio/audio.*` | `platform/audio.rs` | app | `M-8` |
+| `src/main.c` | `main.rs` | app | `M-9` |
+| `tests/physics_test.c` | `crates/openstrike-core/tests/physics.rs` + golden traces | core | `M-6` |
+
+### Rust file status table (updated by every task)
+
+| File | Status | Task |
+|---|---|---|
+| `Cargo.toml`, `rust-toolchain.toml`, `deny.toml`, `rustfmt.toml`, `clippy.toml`, `.cargo/config.toml` | ✅ created | `M-1` |
+| `.github/workflows/ci.yml` | ✅ created | `M-1` / `M-2` |
+| `core/src/lib.rs` | ✅ created | `M-1` |
+| `app/src/main.rs` | ✅ created | `M-1` |
+| `core/src/{math,types,fixed}.rs` | ⬜ not created | `M-3` |
+| `core/src/map/*` | ⬜ | `M-4` |
+| `core/src/physics/collision.rs`, `broadphase.rs` | ⬜ | `M-5` |
+| `core/src/physics/{pmove,log}.rs` | ⬜ | `M-6` |
+| `app/src/platform/gl.rs`, `renderer/*` | ⬜ | `M-7` |
+| `app/src/platform/audio.rs` | ⬜ | `M-8` |
+| `app/src/main.rs` (real loop) | ⬜ | `M-9` |
+| `net/src/*` (`openstrike-net`) | ⬜ | `13a-1`+ |
+
+---
+
+# PART A — Legacy C code (frozen reference, commit `020517a`)
+
+> The C code is moved to `legacy-c/` by `M-0` and is only read, never extended.
+> The Rust port must reproduce its **behaviour**, not its structure. Where this
+> part says "Rust note", that is the instruction for the port.
+
+## A.1 Real structure of the repository (audited — after M-0, C code frozen in `legacy-c/`)
+
+```text
+Openstrike/                          (repo root)
+├── .github/workflows/
+│   ├── ci.yml                       ← Rust pipeline (M-1/M-2) — not yet created
+│   └── legacy-c.yml                 ← Frozen C pipeline (moved from build.yml by M-0)
+├── assets/                          ← Shared by C and Rust (maps, shaders, textures, sounds)
+│   ├── maps/sala_prueba.json        ← 512×512×192 room, 19 faces (all "checker" texture)
+│   ├── shaders/world.vert/.frag     ← GLSL 1.20: diffuse × vertex-baked lightmap
+│   ├── textures/                    ← 9 PNGs (box_side, box_top, ceiling, floor, ramp, wall_*)
+│   └── sounds/                      ← test WAV
+├── cmake/                           ← (empty at root; moved to legacy-c/cmake/)
+├── csrc/                            ← (empty at root; moved to legacy-c/csrc/)
+├── deps/windows/                    ← Vendored SDL2/SDL2_mixer (DO NOT TOUCH)
+├── docs/                            ← Guide copy recommended in docs/guide/
+├── legacy-c/                        ← FROZEN C baseline (moved by M-0; read-only)
+│   ├── .github/workflows/legacy-c.yml
+│   ├── src/                         ← All C sources (audio, main, map, physics, renderer)
+│   ├── tests/physics_test.c         ← Headless physics regression
+│   ├── tests/golden_dump.c          ← Golden trace generator (added by M-0)
+│   ├── csrc/stb_image.h/.c
+│   ├── cmake/mingw-w64.cmake
+│   ├── CMakeLists.txt               ← Targets: openstrike, physics_test, golden_dump
+│   └── README.md                    ← "Frozen reference — read, never extend"
+├── golden/                          ← Golden traces (generated by CI, gitignored except MANIFEST.md)
+│   ├── MANIFEST.md                  ← One line per trace file (committed)
+│   ├── math.json, map_sala_prueba.json, astar.json, collision.json
+│   ├── physics_step18/*.json        ← SV_STEPSIZE=18 traces
+│   └── physics_step32/*.json        ← SV_STEPSIZE=32 traces
+├── scripts/check_version.sh         ← Version consistency check (VER-01)
+├── scripts/download_build.sh        ← Versioned build download (VER-01)
+├── VERSION                          ← 0.0.2 (after M-0)
+├── GUIDE_VERSION                    ← 3.1.0
+├── CHANGELOG.md                     ← Repo changelog
+└── .gitignore                       ← Excludes golden/, build-*, etc.
+```
+
+**Note:** The C sources previously at `src/`, `tests/`, `csrc/`, `cmake/`, `CMakeLists.txt` are now in `legacy-c/`. The root-level `src/`, `tests/`, `csrc/`, `cmake/` directories no longer exist.
+
+Compiled sources: `file(GLOB_RECURSE src/*.c)` + `csrc/stb_image.c`.
+~4,270 lines in `src/` and `tests/`.
+
+## A.2 `src/types.h` and `src/renderer/math.h`
+
+- `types.h`: `u8..u64, i8..i64, f32, f64`. **Rust note:** use the primitive
+  types directly (`u8`, `f32`, …).
+- `math.h` (all `static inline`): `Vec3` (`add, sub, scale, dot, cross, norm,
+  len`), column-major `Mat4` (`identity, mul, perspective` right-handed with
+  −Z forward, `look_at`, `fps_view(pos, yaw_deg, pitch_deg)`).
+- `vec3_norm` does not check for zero. **Rust note:** the port returns
+  `Vec3::ZERO` for a zero vector (documented, tested), never NaN.
+- **Angle convention (critical, same across the project):** yaw=0, pitch=0
+  looks at **−Z**; yaw+ turns right; pitch+ looks up. Forward is
+  `{ sin(yaw), 0, −cos(yaw) }`.
+
+## A.3 Renderer (`gl.*`, `renderer.*`, `textures.*`)
+
+- `gl.c`: 26 GL function pointers loaded after `SDL_GL_CreateContext`
+  (GenBuffers … ActiveTexture). **Rust note:** the `gl` crate (generated
+  bindings for GL 2.1 + required extensions) replaces the manual loader;
+  `gl::load_with(|s| video.gl_get_proc_address(s))` is called once, after the
+  context exists.
+- `renderer_init()` → GL + shaders (no VBO/textures); `renderer_cargar_mapa()`
+  → uploads `map->vertices` directly (the `MapVertex` layout is the VBO
+  layout) + batches per material; `renderer_draw_frame(alpha)` →
+  clear → fps_view → uniforms → one `glDrawArrays` per material batch.
+  `alpha` is ignored today (finding F-22).
+- **Fixed projection:** `perspective(90, 1280/720, 4, 4096)` — must be updated
+  if the resolution changes (settings task `11`).
+- Material batches: up to 64 materials, batches built by walking
+  `MapFace.textura`. Draw calls = number of materials used (target ≤ 10 for the
+  test room; hard budget 150).
+- `textures.c`: fallback checkerboard 64×64 at index 0; loads
+  `assets/textures/<name>.{png,tga,bmp,jpg}` with `stb_image`, RGBA, vertical
+  flip, `GL_NEAREST`, wrap `REPEAT`; > 512×512 or missing → warning + fallback.
+  **Rust note:** PNG only (`image` crate with only the `png` feature), same
+  behaviour; the decoded pixel buffer is freed right after upload.
+- Shaders (GLSL 1.20, `attribute/varying`, `texture2D`, `gl_FragColor`):
+  vertex `a_position, a_texcoord, a_lightcolor`, uniforms `u_view, u_proj`,
+  world space (no `u_model`); fragment `texture2D(u_diffuse, uv).rgb *
+  v_lightcolor`. No normal maps / TBN in v1.
+- No VAOs: enable/bind/draw/disable each frame (correct in GL 2.1).
+
+## A.4 Audio (`audio.*`) — task 6a
+
+- `audio_init()`: `Mix_OpenAudio(44100, MIX_DEFAULT_FORMAT, 2, 2048)` +
+  `Mix_AllocateChannels(32)`. `audio_cargar_wav`, `audio_reproducir`
+  (`Mix_PlayChannel(-1, …)`), `audio_liberar_chunk`, `audio_shutdown`.
+- **BUG F-25:** `main.c` treats a failed `audio_init()` as fatal and exits.
+  The 6a text promised graceful degradation only for a missing WAV. **Rust
+  port (`M-8`):** audio initialisation failure must never abort the game; all
+  audio calls become no-ops when no device is open.
+- CI: `libsdl2-mixer-dev` on Linux; on Windows SDL2_mixer 2.8.0 + `libxmp.dll`
+  are downloaded (unpinned, no checksum: F-27).
+
+## A.5 Physics (`pmove.*`, `collision.*`, `broadphase.*`, `phys_log.*`)
+
+### Constants (pmove.h / collision.h) — protected values live in `06`
+```text
+SV_GRAVITY 800  SV_MAXVELOCITY 3500  SV_FRICTION 5.5  SV_STOPSPEED 80
+SV_ACCELERATE 5.5  SV_AIRACCELERATE 12  AIR_WISH_SPEED 30  BHOP_MAX_SPEED 320
+BHOP_GRACE_TICKS 6  SV_STEPSIZE 18 (06) / 32 (origin/main, PD-1 open)
+SPEED_RUN 250  SPEED_WALK 130  SPEED_DUCK 85  JUMP_IMPULSE 301.993012
+VIEW_HEIGHT_STAND 64  VIEW_HEIGHT_DUCK 28
+JUMP_CUT_VEL 120  COYOTE_TICKS 2  JUMP_BUFFER_TICKS 3
+CROUCH_TRANSITION_TICKS 8  CROUCH_HEIGHT_STAND 72  CROUCH_HEIGHT_DUCK 36
+```
+**Note:** `SV_STEPSIZE` is defined in `legacy-c/src/physics/collision.h` with an
+`#ifndef` guard, overridable at compile time (`-DSV_STEPSIZE=18.0f` or `32.0f`).
+Golden traces were generated for both values by `M-0`.
+
+### API
+`phys_player_init(p, spawn)` · `phys_tick(p, input, map, dt)` (exactly 64 Hz) ·
+`phys_view_height(p)`.
+`PhysInput { wish_dir, saltar (edge), saltar_held, agacharse, caminar }` ·
+`PhysPlayer { pos, vel, en_suelo, agachado, caminando, ticks_en_suelo (u8),
+coyote_ticks (u8), jump_buffer_ticks (u8), crouch_height, crouch_target,
+crouch_transition }`.
+
+### Order of `phys_tick` at commit `020517a` (verified by reading the file)
+1. `en_suelo_antes = p.en_suelo`; `caminando = input.caminar`.
+2. **Crouch update** (5c): transition over 8 ticks between heights 72 ↔ 36,
+   with a **ceiling check** before standing up (stay crouched if blocked).
+3. **Jump buffer:** `saltar && !en_suelo` → `jump_buffer = 3`; else decrement.
+4. **Jump cut:** `!saltar_held && vel.y > JUMP_CUT_VEL` → `vel.y = 120`.
+5. `puede_saltar = en_suelo || coyote > 0`; `debe_saltar = saltar || buffer > 0`.
+6. If `debe_saltar && puede_saltar`: `vel.y = JUMP_IMPULSE`, leave ground,
+   clear buffer, immediate air-accel with `AIR_WISH_SPEED`, cap XZ 320.
+   Else if on ground: friction **only if `ticks_en_suelo > BHOP_GRACE_TICKS`**;
+   accelerate with 250/130/85 by state. Else (air): gravity (clamp −3500) +
+   air strafing (`SV_AIRACCELERATE`, wish speed clamped to 30) + cap XZ 320.
+7. Integrate `pos += vel * dt`.
+8. **Wall block** (`collision_bloquear_pared`, with crouch height).
+9. **Step-up only if a wall blocked this tick** (so it does not trigger when
+   walking near an edge). `origin/main` additionally skips step-up on the jump
+   tick (`b8202dc`).
+10. **Floor detection** with crouch height; snap distance 0.5 u on flat floor,
+    `SV_STEPSIZE` on a ramp (`normal.y < 0.95`); landing needs
+    `pos.y <= floor.y + snap && vel.y <= 0`; **jump buffer on landing** jumps in
+    the same tick.
+11. **Coyote:** reset on ground; set to 2 when leaving ground without a jump;
+    else decrement.
+12. `ticks_en_suelo` ++ (cap 255) on ground, 0 in the air.
+
+> The previous map described step-up as unconditional and without crouch; that
+> description was out of date. Also: ramp handling projects `wish_dir` and
+> velocity onto the ramp plane, **removes tangential gravity** on ground, and
+> applies friction when standing still on a ramp (5b).
+
+**Skilled bhop (3-b):** `saltar` is an *edge* produced by `main.c` (holding
+SPACE does not auto-jump). Air strafing gains speed only if the projection of
+velocity on `wish_dir` is < 30 u/s (`sv_air_max_wishspeed` style). Landing
+opens a 6-tick (~94 ms) frictionless window. XZ cap 320 every air tick.
+
+### Collision (`collision.*`) — normative design (do not re-invent)
+- `FloorHit { hit, y, normal }`; floor ray `(0,−1,0)` from `(x, y+36, z)`;
+  accepts only triangles with `normal.y > 0`; nearest hit with `t <= 108`
+  (`SUELO_MAX_DIST 72 + RAY_ORIG_OFFSET 36`). The filter lives in the **call**,
+  not in `ray_triangle`.
+- `ray_triangle` is Möller–Trumbore without orientation filter, returning `t`
+  and an optional normalised normal. Reused by the bullet raycast (`8b-1`).
+- `bloquear_pared` (final design `0fe3a16`): for every triangle with
+  `|n.y| < 0.3`, cast a ray from `(x, y+36, z)` along **−n** → `t` is the real
+  perpendicular distance; if `t < 16` and `dot(vel, n) < 0`, push the position
+  by `n * (16 − t)` and slide `vel −= n * dot(vel, n)`. Each wall is corrected
+  separately → correct corners. **Failure history, do not repeat:** (a) a ray
+  along the velocity direction with a `t < advance + radius` band leaked
+  through near-parallel walls; (b) clamped trimming leaked head-on at ~0.34
+  u/tick. The perpendicular design has neither problem.
+- `intentar_step_up`: only if `en_suelo_antes` and a non-zero `wish_dir`; ray
+  down from `pos + wish_dir*20 + (0, STEP, 0)`; if the floor delta is between
+  0.5 and `SV_STEPSIZE` → `pos.y = floor`, `vel.y = 0`.
+- `SV_STEPSIZE` is overridable at compile time (`#ifndef SV_STEPSIZE` guard in
+  `collision.h`); golden traces generated for both 18.0f and 32.0f by `M-0`.
+- `collision_*` take the crouch height (72/36) to size the player box.
+- Tolerates a null/empty map. No malloc. **O(all map triangles) per query,
+  with 3 rays per wall triangle.**
+- **FINDING F-24:** `broadphase.c/h` (a spatial grid, 292 + 92 lines) exists
+  and is compiled by the CI test, but **nothing in the game calls it**, and it
+  is hard-coded to a 512×512×192 world with `u16` indices. It cannot serve
+  Inferno-sized maps as it is. **Rust port (`M-5`):** make it generic over the
+  map bounds (computed at load), integrate it into collision queries, and test
+  equivalence against the brute-force path.
+
+### Physics log (`phys_log.*`)
+- **FINDING F-26:** it opens `physics_log.txt` in the working directory on every
+  run (level EVENTS) and, with F1, writes per tick → file I/O inside the
+  simulation. **Rust port:** behind the cargo feature `phys-log` (off in
+  release), buffered, never in the tick of a release build (`D-40`).
+
+### Physics test (`legacy-c/tests/physics_test.c`)
+- 11 cases (10 wall cases + ramp) at the audited commit, plus the later
+  step-size cases on `origin/main`. It detects limit crossing; it does **not**
+  check the final distance to the wall radius. The ramp case ends back on the
+  floor after walking past the ramp.
+- **FINDING F-21:** `PhysInput.saltar_held` was not initialised in the test
+  (assigned to `I-1`; fixed by Rust's mandatory initialisation).
+- **FINDING F-30:** the low-ceiling crouch case (5c) is reported as SKIPPED;
+  `5c` was marked ✅ without that criterion being executed. **Rust port
+  (`M-6`) must execute it.**
+
+### Golden trace generator (`legacy-c/tests/golden_dump.c`) — added by `M-0`
+- Produces JSON traces with `%.9g` float formatting (round-trip exact `f32`),
+  built with `-O0`, no `-ffast-math`.
+- Outputs: `math.json`, `map_sala_prueba.json`, `astar.json`, `collision.json`,
+  `physics_step18/*.json`, `physics_step32/*.json`.
+- 15 physics cases × 2 step sizes (256–512 ticks each at 64 Hz).
+- CI job `golden-check` regenerates traces twice and verifies byte-identity.
+- `golden/MANIFEST.md` documents every file, input script, step size, build flags.
+
+## A.6 Maps (`map.h`, `map_load.c`, `map_zones.*`, `waypoints.*`)
+
+- Limits: `MAP_MAX_VERTICES 65536 · MAP_MAX_FACES 4096 · MAP_MAX_TEX_NAME 64 ·
+  MAP_FORMAT_VERSION 1 · MAP_MAX_SPAWNS_CT/T 10`.
+- `MapVertex { pos[3], uv[2], light[3] }` = **32 bytes exactly** = VBO layout.
+  `MapFace { vertex_start, vertex_count (multiple of 3), textura[64] }`.
+  `Map` ≈ 2.3 MB. **Rust note:** `Box<Map>` allocated once at load, never on
+  the stack; the app keeps the vertex data as `#[repr(C)]` plain-old-data for
+  the VBO upload.
+- **Winding is CCW seen from the inside** (critical: floor collision ignores
+  `normal.y <= 0`).
+- JSON keys: `nombre · version · faces · spawns_ct · spawns_t · bomb_site_a ·
+  bomb_site_b · buy_zone_ct · buy_zone_t · waypoints`; **unknown keys are
+  skipped** (forward compatibility). `light` is guaranteed even if it comes
+  later in the file (default white). The C version had a hand-written parser;
+  **Rust port uses `serde_json` with `#[serde(default)]` and ignores unknown
+  keys**; hard limits are checked after parsing and violating them is an
+  error (never a silent truncation).
+- Zones (`map_zones`): O(1) AABB tests (inclusive borders), bomb sites A/B, buy
+  zones CT/T, spawn lookup (zero vector if out of range).
+- Waypoints: `WP_MAX_NODES 256 · WP_MAX_CONNECTIONS 8`; `wp_mas_cercano` O(n)
+  on squared distance; `wp_buscar_camino` = A* (not re-entrant in C because of
+  a static work area; **Rust: no statics, the work area is a caller-owned
+  struct**). The JSON must list connections **in both directions**.
+  Call A* only when the target changes.
+- `sala_prueba.json`: 512×512×192 room; spawns 5+5 at z=−180; bomb site A NE,
+  B SW; buy zones = north and south thirds; 9 waypoints in a 3×3 grid (y=36),
+  all connected; one ramp x∈[180,220], z∈[−40,40], y 0→18 (≈24°).
+
+## A.7 `main.c` — loop and glue
+
+- `TICK_RATE 64 · TICK_MS 15.625 · SENSITIVITY 0.15 · PITCH_MAX 89`.
+- `init()`: SDL (video, events, audio) → GL 2.1 attributes, double buffer,
+  depth 24 → window 1280×720 → context → vsync → viewport/clear/depth/cull
+  back → renderer → map load → renderer map upload → textures → audio →
+  player init → relative mouse mode.
+- Events: quit/ESC; mouse motion accumulates; keyboard polling
+  (W/S/A/D/LCTRL/LSHIFT); **SPACE rising edge** (`jump = now && !before`) —
+  the bhop nerf lives here, not in `pmove`.
+- `update(dt)`: yaw/pitch (clamp ±89) → forward/right from yaw → normalised
+  wish → `phys_tick` → **consume the jump edge** (avoids a double jump if the
+  accumulator runs two ticks) → camera.
+- Accumulator at 64 Hz with a **250 ms frame clamp** (anti spiral of death).
+- Shutdown order: audio → textures → renderer → context/window → SDL quit.
+- `-mwindows` (Windows release) means **no console**: `printf`/`stderr` are
+  invisible → log to a file or build a console variant for startup debugging.
+
+## A.8 CI and build (legacy — `legacy-c.yml` after M-0)
+
+- `legacy-c.yml`: triggers on push to `main` + `workflow_dispatch`. Jobs:
+  - `version-check`: runs `scripts/check_version.sh`.
+  - `linux`: apt `libsdl2-dev libsdl2-mixer-dev libgl-dev` → downloads
+    `stb_image.h` to `legacy-c/csrc/` → CMake Release in `legacy-c/` → builds
+    `openstrike`, `physics_test`, `golden_dump` → runs `physics_test` →
+    artifact `openstrike-linux-x64`.
+  - `windows`: mingw-w64 → downloads SDL2_mixer 2.8.0 + `libxmp.dll` →
+    CMake with MinGW toolchain in `legacy-c/` → builds `openstrike` → copies
+    DLLs and assets → artifact `openstrike-windows-x64`.
+  - `golden-check`: builds `golden_dump` for `SV_STEPSIZE=18.0f` and `32.0f`,
+    runs both, verifies byte-identical output across two runs (determinism).
+- CMake flags: `-Wall -Wextra -O0` for `golden_dump`; `-O2` for `physics_test`;
+  Debug adds `-fsanitize=address`.
+- **SV_STEPSIZE** is overridable at CMake configure time (`-DSV_STEPSIZE=18.0f`).
+- **ASSETS_ROOT** compile definition points to repo root `assets/` for portability.
+- **FINDING F-27:** the CI downloads `stb_image.h` from `master` **overwriting
+  the vendored copy**, and downloads SDL2_mixer/`libxmp.dll` without version
+  pinning or checksum. Non-reproducible build. **Rust pipeline rule `D-43`:**
+  pinned URL + SHA-256 for every external file, or vendored.
+
+---
+
+## Critical notes (accumulated — verify before touching)
+
+1. **The map is one large block** — never on the stack (2.3 MB).
+2. **`MapVertex` = VBO layout** — if a field is added, update stride, offsets,
+   locations and the shader together.
+3. **CCW inner winding** — an inverted floor face has a −Y normal and collision
+   ignores it (the player falls through).
+4. **`phys_tick` needs the map** — `phys_tick(player, input, &map, dt)`.
+5. **Load GL functions after the context exists**, before any GL call.
+6. **Run the binary from the repo root** — relative `assets/...` paths.
+7. **No-console Windows release** hides logs (see A.7).
+8. **SPACE is an edge in `main`**, and the jump flag is cleared after `phys_tick`.
+9. **250 ms frame clamp** — the accumulator never explodes after a breakpoint.
+10. **Extensible map parser** — unknown keys are skipped.
+11. **Hard map limits** — 65,536 vertices / 4,096 faces / 256 waypoints / 8
+    connections / 10+10 spawns. Enlarging means touching constants and
+    measuring RAM.
+12. **A\* work area is not shared** — one call per tick per caller.
+13. **Collision tolerates an empty map**, but do not call it before loading.
+14. **No VAOs** (GL 2.1).
+15. **Fixed projection 1280×720** until the settings task.
+16. **CI is the only build verification** (see `01_FLUJO_AGENTE.md`).
+17. **`SV_STEPSIZE` lives in `collision.h`** in C to avoid a circular include;
+    in Rust it is one `pub const` in `physics/mod.rs`.
+18. **Step-up order:** after the wall block, before floor detection; uses the
+    `en_suelo_antes` saved at the start of the tick.
+19. **One `stb_image` implementation unit** (C only; irrelevant for Rust).
+20. **GL ≥ 1.3 functions via loaded pointers** (the `gl` crate does it in Rust).
+
+---
+
+## Findings log (audit 2026-11-30 + earlier)
+
+| # | Finding | Status / owner |
+|---|---|---|
+| F-21 | `physics_test` left `saltar_held` uninitialised | Closed by Rust (struct init is mandatory) — checked in `M-6` |
+| F-22 | `renderer_draw_frame(alpha)` ignores `alpha`; remote interpolation (14b-1) needs its own render time | Open — task `14b-1` |
+| F-23 | The map does not replace the code | Rule kept |
+| F-24 | `broadphase` unused and hard-coded to 512×512×192 | `M-5` |
+| F-25 | Failed `audio_init()` aborts the game | `M-8` |
+| F-26 | `phys_log` writes files inside the tick | `M-6` (feature-gated) |
+| F-27 | CI overwrites vendored `stb_image.h` from `master`; unpinned SDL2_mixer/`libxmp` downloads | `M-1`/`M-2` (`D-43`) |
+| F-28 | Checkout 4 commits behind `origin/main`; board said textures ✅ | `M-0` |
+| F-29 | `assets/textures/*.png` exist only on `origin/main`; map uses only `checker` in the audited checkout | `M-0` (sync) + `M-7` |
+| F-30 | 5c marked ✅ with its ceiling test skipped | `M-6` |
+| F-31 | `SV_STEPSIZE` 18 → 32 on `origin/main` contradicts `06` | **PD-1** (user) |
+| F-32 | README stale (walls/step-up/ramps listed as pending; SDL2_mixer/libxmp steps missing) | `M-9` (rewrites README) |
+| F-33 | Guide used absolute user paths and had BOM/mojibake in `01_FLUJO_AGENTE.md` | Fixed in this rewrite |
+| F-34 | Board counted 12 completed while 3 more were ✅ inside the executable count | Fixed in `02_TAREAS.md` |
+| F-35 | `06` says defuse progress is kept if released, task `10c` says it is lost | `D-42` (resolved: lost) |
