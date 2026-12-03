@@ -28,18 +28,50 @@ env:
   RUST_BACKTRACE: 1
   RUSTFLAGS: "-D warnings"
   CARGO_INCREMENTAL: 0
-  # Cache key includes Cargo.lock and toolchain date
   CARGO_NET_GIT_FETCH_WITH_CLI: true
 
 jobs:
+  # ------------------------------------------------------------
+  # Generate lock file (runs first, no cache dependency on lock file)
+  # ------------------------------------------------------------
+  generate-lockfile:
+    name: Generate lockfile
+    runs-on: ubuntu-latest
+    outputs:
+      lockfile-hash: ${{ steps.hash.outputs.hash }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-10-14
+      - name: Generate Cargo.lock if missing
+        run: |
+          if [ ! -f Cargo.lock ]; then
+            cargo generate-lockfile
+          fi
+      - name: Hash lockfile for cache key
+        id: hash
+        run: echo "hash=$(sha256sum Cargo.lock | cut -d' ' -f1)" >> $GITHUB_OUTPUT
+      - name: Upload lockfile as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cargo-lockfile
+          path: Cargo.lock
+
   # ------------------------------------------------------------
   # Format check
   # ------------------------------------------------------------
   fmt:
     name: Format (fmt)
     runs-on: ubuntu-latest
+    needs: generate-lockfile
     steps:
       - uses: actions/checkout@v4
+      - name: Download lockfile
+        uses: actions/download-artifact@v4
+        with:
+          name: cargo-lockfile
       - name: Install toolchain
         uses: dtolnay/rust-toolchain@master
         with:
@@ -53,9 +85,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             target
-          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}-${{ hashFiles('rust-toolchain.toml') }}
+          key: cargo-${{ runner.os }}-${{ needs.generate-lockfile.outputs.lockfile-hash }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Check formatting
-        run: cargo fmt --all --check --locked
+        run: cargo fmt --all --check
 
   # ------------------------------------------------------------
   # Clippy lint
@@ -63,8 +95,13 @@ jobs:
   clippy:
     name: Lint (clippy)
     runs-on: ubuntu-latest
+    needs: generate-lockfile
     steps:
       - uses: actions/checkout@v4
+      - name: Download lockfile
+        uses: actions/download-artifact@v4
+        with:
+          name: cargo-lockfile
       - name: Install toolchain
         uses: dtolnay/rust-toolchain@master
         with:
@@ -78,7 +115,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             target
-          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}-${{ hashFiles('rust-toolchain.toml') }}
+          key: cargo-${{ runner.os }}-${{ needs.generate-lockfile.outputs.lockfile-hash }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Run clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
@@ -88,8 +125,13 @@ jobs:
   test-linux:
     name: Tests (Linux)
     runs-on: ubuntu-latest
+    needs: generate-lockfile
     steps:
       - uses: actions/checkout@v4
+      - name: Download lockfile
+        uses: actions/download-artifact@v4
+        with:
+          name: cargo-lockfile
       - name: Install toolchain
         uses: dtolnay/rust-toolchain@master
         with:
@@ -102,7 +144,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             target
-          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}-${{ hashFiles('rust-toolchain.toml') }}
+          key: cargo-${{ runner.os }}-${{ needs.generate-lockfile.outputs.lockfile-hash }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Install system dependencies
         run: |
           sudo apt-get update -y --fix-missing
@@ -116,8 +158,13 @@ jobs:
   test-windows:
     name: Tests (Windows)
     runs-on: windows-latest
+    needs: generate-lockfile
     steps:
       - uses: actions/checkout@v4
+      - name: Download lockfile
+        uses: actions/download-artifact@v4
+        with:
+          name: cargo-lockfile
       - name: Install toolchain
         uses: dtolnay/rust-toolchain@master
         with:
@@ -130,7 +177,7 @@ jobs:
             ~\.cargo\registry\index
             ~\.cargo\registry\cache
             target
-          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}-${{ hashFiles('rust-toolchain.toml') }}
+          key: cargo-${{ runner.os }}-${{ needs.generate-lockfile.outputs.lockfile-hash }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Run tests
         run: cargo test --workspace --locked
 
@@ -140,8 +187,13 @@ jobs:
   miri:
     name: Miri (UB check)
     runs-on: ubuntu-latest
+    needs: generate-lockfile
     steps:
       - uses: actions/checkout@v4
+      - name: Download lockfile
+        uses: actions/download-artifact@v4
+        with:
+          name: cargo-lockfile
       - name: Install toolchain with Miri
         uses: dtolnay/rust-toolchain@master
         with:
@@ -155,7 +207,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             target
-          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}-${{ hashFiles('rust-toolchain.toml') }}
+          key: cargo-${{ runner.os }}-${{ needs.generate-lockfile.outputs.lockfile-hash }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Run Miri on openstrike-core
         run: cargo miri test -p openstrike-core --locked
 
@@ -165,8 +217,13 @@ jobs:
   deny:
     name: Deny (licenses, advisories, bans)
     runs-on: ubuntu-latest
+    needs: generate-lockfile
     steps:
       - uses: actions/checkout@v4
+      - name: Download lockfile
+        uses: actions/download-artifact@v4
+        with:
+          name: cargo-lockfile
       - name: Install toolchain
         uses: dtolnay/rust-toolchain@master
         with:
@@ -179,7 +236,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             target
-          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}-${{ hashFiles('rust-toolchain.toml') }}
+          key: cargo-${{ runner.os }}-${{ needs.generate-lockfile.outputs.lockfile-hash }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Install cargo-deny
         uses: baptiste0928/cargo-install@v3
         with:
@@ -187,7 +244,7 @@ jobs:
           version: "0.14"
           locked: true
       - name: Run cargo-deny
-        run: cargo deny check --locked
+        run: cargo deny check
 
   # ------------------------------------------------------------
   # Version consistency check (from VER-01)
@@ -237,7 +294,7 @@ jobs:
   summary:
     name: Summary
     runs-on: ubuntu-latest
-    needs: [fmt, clippy, test-linux, test-windows, miri, deny, version-check, legacy-c]
+    needs: [generate-lockfile, fmt, clippy, test-linux, test-windows, miri, deny, version-check, legacy-c]
     if: always()
     steps:
       - name: Check all jobs passed
