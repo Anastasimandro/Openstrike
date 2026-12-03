@@ -102,6 +102,8 @@ extract_sdl2() {
     local root_dir="$3"
     # SDL2 archive: SDL2-2.28.5/x86_64-w64-mingw32/{bin,lib,include,share}
     tar -xzf "$temp_file" -C "$dest_path" --strip-components=1
+    echo "SDL2 extraction complete, listing contents:"
+    ls -la "$dest_path/" || true
 }
 
 extract_sdl2_mixer() {
@@ -113,10 +115,22 @@ extract_sdl2_mixer() {
     local tmp_extract
     tmp_extract=$(mktemp -d)
     tar -xzf "$temp_file" -C "$tmp_extract"
+    echo "SDL2_mixer archive contents:"
+    find "$tmp_extract" -type f | head -30 || true
     # Find the x86_64-w64-mingw32 directory and move its contents
-    # Use find with -exec to avoid subshell issues
-    find "$tmp_extract" -type d -name "x86_64-w64-mingw32" -exec cp -r {}/. "$dest_path/" \;
+    local mingw_dir
+    mingw_dir=$(find "$tmp_extract" -type d -name "x86_64-w64-mingw32" | head -1)
+    if [ -n "$mingw_dir" ] && [ -d "$mingw_dir" ]; then
+        echo "Found mingw dir: $mingw_dir"
+        cp -r "$mingw_dir"/* "$dest_path/"
+    else
+        echo "ERROR: x86_64-w64-mingw32 directory not found in SDL2_mixer archive"
+        rm -rf "$tmp_extract"
+        return 1
+    fi
     rm -rf "$tmp_extract"
+    echo "SDL2_mixer extraction complete, listing contents:"
+    ls -la "$dest_path/" || true
 }
 
 extract_sdl2_ttf() {
@@ -127,10 +141,22 @@ extract_sdl2_ttf() {
     local tmp_extract
     tmp_extract=$(mktemp -d)
     tar -xzf "$temp_file" -C "$tmp_extract"
+    echo "SDL2_ttf archive contents:"
+    find "$tmp_extract" -type f | head -30 || true
     # Find the x86_64-w64-mingw32 directory and move its contents
-    # Use find with -exec to avoid subshell issues
-    find "$tmp_extract" -type d -name "x86_64-w64-mingw32" -exec cp -r {}/. "$dest_path/" \;
+    local mingw_dir
+    mingw_dir=$(find "$tmp_extract" -type d -name "x86_64-w64-mingw32" | head -1)
+    if [ -n "$mingw_dir" ] && [ -d "$mingw_dir" ]; then
+        echo "Found mingw dir: $mingw_dir"
+        cp -r "$mingw_dir"/* "$dest_path/"
+    else
+        echo "ERROR: x86_64-w64-mingw32 directory not found in SDL2_ttf archive"
+        rm -rf "$tmp_extract"
+        return 1
+    fi
     rm -rf "$tmp_extract"
+    echo "SDL2_ttf extraction complete, listing contents:"
+    ls -la "$dest_path/" || true
 }
 
 extract_libxmp() {
@@ -143,6 +169,8 @@ extract_libxmp() {
     local tmp_extract
     tmp_extract=$(mktemp -d)
     zstd -d -c "$temp_file" | tar -x -C "$tmp_extract"
+    echo "libxmp package contents:"
+    find "$tmp_extract" -type f | head -30 || true
     if [ -f "$tmp_extract/mingw64/bin/libxmp.dll" ]; then
         cp "$tmp_extract/mingw64/bin/libxmp.dll" "$dest_path"
     else
@@ -151,6 +179,7 @@ extract_libxmp() {
         return 1
     fi
     rm -rf "$tmp_extract"
+    echo "libxmp.dll extraction complete"
 }
 
 # SDL2 (MinGW x86_64)
