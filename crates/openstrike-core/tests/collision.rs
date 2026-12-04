@@ -253,6 +253,8 @@ fn the_grid_finds_the_same_ray_hits_as_the_brute_force_path() {
 }
 
 #[test]
+// A test body may grow a vector: the `no_alloc` rule is about the tick.
+#[allow(clippy::disallowed_methods)]
 fn the_grid_returns_a_superset_of_the_brute_force_candidates() {
     let map = load();
     let broadphase = Broadphase::build(&map);
@@ -416,6 +418,8 @@ fn a_corner_push_agrees_with_the_brute_force_path() {
 }
 
 #[test]
+// The soup is built once, outside the tick, so it may grow a vector.
+#[allow(clippy::disallowed_methods)]
 fn a_large_map_query_examines_at_most_five_percent() {
     // 25,000 quads over a 512 × 512-unit floor: 50,000 triangles, far more
     // than `MAP_MAX_VERTICES` allows in a file, so it is built from a soup.
