@@ -94,6 +94,10 @@ jobs:
       - name: Run golden_dump (SV_STEPSIZE=18)
         run: |
           ./build-golden18/golden_dump
+      - name: Keep the SV_STEPSIZE=18 traces
+        run: |
+          mkdir -p golden/step18
+          cp golden/*.json golden/step18/
       - name: Run golden_dump (SV_STEPSIZE=32)
         run: |
           ./build-golden32/golden_dump
