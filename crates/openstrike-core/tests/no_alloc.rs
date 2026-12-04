@@ -174,9 +174,11 @@ fn collision_queries_do_not_allocate() {
             },
         );
         let mut on_segment = 0_usize;
+        // Along the floor, so the segment crosses the cells of the step box: a
+        // segment in mid-air would cross empty cells and prove nothing.
         broadphase.for_each_on_segment(
-            Vec3::new(0.0, 36.0, 0.0),
-            Vec3::new(100.0, 36.0, 100.0),
+            Vec3::new(0.0, 4.0, 0.0),
+            Vec3::new(100.0, 4.0, 0.0),
             |_index, _triangle| {
                 on_segment += 1;
                 true
@@ -184,7 +186,10 @@ fn collision_queries_do_not_allocate() {
         );
 
         // The results stay observable, so nothing above is optimised away.
-        assert!(in_aabb > 0 && on_ray > 0 && on_segment > 0 && hit.is_some());
+        assert!(in_aabb > 0, "the AABB query must reach the floor cells");
+        assert!(on_ray > 0, "the ray query must reach the far wall");
+        assert!(on_segment > 0, "the segment query must cross the step box");
+        assert!(hit.is_some(), "the ray must hit the far wall");
         // Nothing blocks at the centre, so the position is unchanged and the
         // step-up finds no step above the floor.
         assert!(!blocked && !stepped && !ceiling);
