@@ -27,6 +27,10 @@ use openstrike_core::fixed::{FixedStr, FixedVec, Ring};
 use openstrike_core::map::waypoints::{AStarWork, WP_MAX_NODES};
 use openstrike_core::map::Map;
 use openstrike_core::math::{atan2_deg, cos_deg, sin_deg, sqrt, Mat4, Vec3};
+use openstrike_core::physics::broadphase::Broadphase;
+use openstrike_core::physics::{
+    block_walls, ceiling_blocked, closest_hit, detect_floor, try_step_up,
+};
 
 /// The test room, embedded so the test needs no working directory.
 const MAP_JSON: &str = include_str!("../../../assets/maps/sala_prueba.json");
@@ -120,6 +124,70 @@ fn map_zone_queries_and_pathfinding_do_not_allocate() {
             }
         }
         assert!(nodes_reached >= 81);
+    });
+}
+
+#[test]
+fn collision_queries_do_not_allocate() {
+    // The grid is built at load time, which allocates by design; the queries
+    // below must not (`M-5`, `04_REFERENCIA_C99.md` §4).
+    let map = Map::from_json_bytes(MAP_JSON.as_bytes()).expect("the test room must load");
+    let broadphase = Broadphase::build(&map);
+    let mut candidates = [0_u32; 64];
+
+    assert_no_alloc(|| {
+        let floor = detect_floor(&broadphase, Vec3::new(0.0, 0.0, 0.0), 72.0);
+        assert!(floor.hit);
+
+        let mut pos = Vec3::new(0.0, 0.0, 0.0);
+        let mut vel = Vec3::new(250.0, 0.0, 250.0);
+        let blocked = block_walls(&broadphase, &mut pos, &mut vel, 1.0 / 64.0, 72.0);
+        let stepped = try_step_up(&broadphase, &mut pos, Vec3::new(1.0, 0.0, 0.0), true, 72.0);
+        let ceiling = ceiling_blocked(&broadphase, pos, 36.0);
+        let hit = closest_hit(
+            &broadphase,
+            Vec3::new(0.0, 36.0, 0.0),
+            Vec3::new(0.0, 0.0, 1.0),
+            300.0,
+        );
+
+        let mut in_aabb = 0_usize;
+        broadphase.for_each_in_aabb(
+            Vec3::new(-16.0, 0.0, -16.0),
+            Vec3::new(16.0, 72.0, 16.0),
+            |index, _triangle| {
+                if let Some(slot) = candidates.get_mut(in_aabb) {
+                    *slot = index;
+                }
+                in_aabb += 1;
+                true
+            },
+        );
+        let mut on_ray = 0_usize;
+        broadphase.for_each_on_ray(
+            Vec3::new(0.0, 36.0, 0.0),
+            Vec3::new(0.0, 0.0, 1.0),
+            300.0,
+            |_index, _triangle| {
+                on_ray += 1;
+                true
+            },
+        );
+        let mut on_segment = 0_usize;
+        broadphase.for_each_on_segment(
+            Vec3::new(0.0, 36.0, 0.0),
+            Vec3::new(100.0, 36.0, 100.0),
+            |_index, _triangle| {
+                on_segment += 1;
+                true
+            },
+        );
+
+        // The results stay observable, so nothing above is optimised away.
+        assert!(in_aabb > 0 && on_ray > 0 && on_segment > 0 && hit.is_some());
+        // Nothing blocks at the centre, so the position is unchanged and the
+        // step-up finds no step above the floor.
+        assert!(!blocked && !stepped && !ceiling);
     });
 }
 

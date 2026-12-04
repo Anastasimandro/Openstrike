@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.7] — 2026-12-04
+- M-5: collision queries (`ray_triangle`, floor, walls, step-up, ceiling) over the integrated broadphase grid derived from the map bounds, golden parity with the C collision trace, grid/brute-force equivalence and the 50,000-triangle bound.
+
 ## [0.0.6] — 2026-12-04
 - M-4: map loader (`serde_json`, hard limits, unknown keys ignored), zones and waypoint graph with caller-owned A*, golden parity for `sala_prueba` and the 81 A* pairs, `map_validation` and `fuzz_map_load` (+ `fuzz-smoke` CI job).
 
