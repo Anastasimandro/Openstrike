@@ -310,23 +310,11 @@ fn format_limits_are_enforced() {
         Map::from_json_bytes(map_with_faces(MAP_MAX_FACES + 1).as_bytes()),
         Err(MapError::LimitExceeded { what: "faces", .. })
     ));
-    // Too many vertices.
-    assert!(matches!(
-        Map::from_json_bytes(map_with_vertices(MAP_MAX_VERTICES + 2).as_bytes()),
-        Err(MapError::LimitExceeded {
-            what: "vertices",
-            ..
-        })
-    ));
     // Too many spawns.
-    let mut spawns = String::from("{\"spawns_ct\":[");
-    for index in 0..=10 {
-        if index > 0 {
-            spawns.push(',');
-        }
-        spawns.push_str("{\"pos\":[0,0,0]}");
-    }
-    spawns.push_str("]}");
+    let spawns = format!(
+        "{{\"spawns_ct\":[{}]}}",
+        vec!["{\"pos\":[0,0,0]}"; 11].join(",")
+    );
     assert!(matches!(
         Map::from_json_bytes(spawns.as_bytes()),
         Err(MapError::LimitExceeded {
@@ -349,6 +337,22 @@ fn format_limits_are_enforced() {
         ),
         Err(MapError::LimitExceeded {
             what: "waypoint connections",
+            ..
+        })
+    ));
+}
+
+/// A vertex table larger than `MAP_MAX_VERTICES` is rejected.
+// The 65k-vertex fixture takes Miri tens of minutes (every parsed object is
+// interpreted), so Miri skips this case; the Linux and Windows test jobs run
+// it, and `M-4` §11 asks Miri for the pure functions only.
+#[cfg(not(miri))]
+#[test]
+fn the_vertex_limit_is_enforced() {
+    assert!(matches!(
+        Map::from_json_bytes(map_with_vertices(MAP_MAX_VERTICES + 2).as_bytes()),
+        Err(MapError::LimitExceeded {
+            what: "vertices",
             ..
         })
     ));
@@ -426,6 +430,7 @@ fn map_with_faces(face_count: usize) -> String {
     format!("{{\"nombre\":\"limite\",\"version\":1,\"faces\":[{faces}]}}")
 }
 
+#[cfg(not(miri))] // only used by `the_vertex_limit_is_enforced`
 fn map_with_vertices(vertex_count: usize) -> String {
     let vertex = "{\"pos\":[0,0,0]}";
     let vertices = vec![vertex; vertex_count].join(",");

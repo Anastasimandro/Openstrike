@@ -26,6 +26,10 @@
 //! Parsing allocates, so it happens at load time only; the resulting [`Map`]
 //! owns its fixed tables and the game loop never touches the heap again.
 
+// Helpers stay plain functions: whether they are `const` is not part of the
+// `M-4` contract and the answer differs between nightlies.
+#![allow(clippy::missing_const_for_fn)]
+
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
