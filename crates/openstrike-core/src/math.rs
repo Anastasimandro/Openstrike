@@ -55,10 +55,16 @@ pub fn atan2_deg(y: f32, x: f32) -> f32 {
 }
 
 /// Deterministic square root.
+///
+/// Square root is IEEE-exact (correctly rounded) on every target, so the
+/// `std` method is deterministic here (`04_REFERENCIA_C99.md` §6). It is used
+/// instead of `libm::sqrtf` because that one is implemented with `sqrtss`
+/// inline assembly on x86, which Miri cannot execute.
+#[allow(clippy::disallowed_methods)] // see above: IEEE-exact, no platform libm
 #[inline]
 #[must_use]
 pub fn sqrt(v: f32) -> f32 {
-    libm::sqrtf(v)
+    v.sqrt()
 }
 
 /// A three-component vector (`Vec3` in the C code).
