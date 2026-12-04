@@ -103,3 +103,8 @@ jobs:
           ./build-golden18/golden_dump
           sha256sum golden/**/*.json | sort > hashes2.txt
           diff -u hashes1.txt hashes2.txt && echo "Golden traces are byte-identical across two runs."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: golden-traces
+          path: golden/
+          retention-days: 7
