@@ -276,7 +276,11 @@ fn the_grid_finds_the_same_ray_hits_as_the_brute_force_path() {
         }
     }
     // The test room is closed, so almost every ray from inside must hit it.
-    assert!(hits > 9_000, "the random rays must hit the room: {hits}");
+    // Stated as a share of the sweep, so the Miri count keeps the same bar.
+    assert!(
+        hits.saturating_mul(10) > RANDOM_QUERIES.saturating_mul(9),
+        "the random rays must hit the room: {hits} of {RANDOM_QUERIES}"
+    );
 }
 
 #[test]
