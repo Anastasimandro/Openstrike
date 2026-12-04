@@ -14,7 +14,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-//! Collision queries and the spatial grid they go through (task `M-5`).
+//! Collision queries and the spatial grid they go through (task `M-5`), and the
+//! player movement tick that uses them (task `M-6`).
 //!
 //! This module is the Rust port of `legacy-c/src/physics/collision.c` and
 //! `legacy-c/src/physics/broadphase.c`. The C queries walked every triangle of
@@ -40,20 +41,24 @@
 
 pub mod broadphase;
 pub mod collision;
+pub mod log;
+pub mod pmove;
 
 pub use broadphase::{Broadphase, Tri};
 pub use collision::{
     block_walls, ceiling_blocked, closest_hit, detect_floor, ray_triangle, try_step_up, ClosestHit,
     FloorHit, RayHit,
 };
+pub use pmove::{PhysInput, PhysPlayer};
 
 /// Maximum step height in units (`SV_STEPSIZE`).
 ///
 /// One `pub const`, as `03_CODIGO_MAP.md` note 17 requires: in C it lives in
-/// `collision.h` to avoid a circular include. The value is the frozen default
-/// of `legacy-c/src/physics/collision.h`, which the golden traces were
-/// recorded with; PD-1 (`18` or `32`) is still open and `M-6` settles it.
-pub const SV_STEPSIZE: f32 = 32.0;
+/// `collision.h` to avoid a circular include. The value is the one of
+/// `06_REFERENCIA_GAME.md`; `PD-1` was resolved in its favour by the user
+/// (decision `D-47`), so the `32` that `origin/main` introduced in the C code is
+/// not ported and the step-up golden trace is `physics_step18`.
+pub const SV_STEPSIZE: f32 = 18.0;
 
 /// Player radius in units (`RADIO_JUGADOR`): the wall push-out distance.
 pub const PLAYER_RADIUS: f32 = 16.0;
@@ -114,7 +119,7 @@ mod tests {
     // Pinning the constants to the C baseline is the purpose of this test.
     #[allow(clippy::assertions_on_constants)]
     fn constants_match_the_frozen_c_values() {
-        assert_eq!(SV_STEPSIZE, 32.0);
+        assert_eq!(SV_STEPSIZE, 18.0);
         assert_eq!(PLAYER_RADIUS, 16.0);
         assert_eq!(WALL_NORMAL_Y_MAX, 0.3);
         assert_eq!(STEP_UP_AHEAD_DIST, 20.0);

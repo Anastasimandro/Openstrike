@@ -29,8 +29,9 @@ use openstrike_core::map::Map;
 use openstrike_core::math::{atan2_deg, cos_deg, sin_deg, sqrt, Mat4, Vec3};
 use openstrike_core::physics::broadphase::Broadphase;
 use openstrike_core::physics::{
-    block_walls, ceiling_blocked, closest_hit, detect_floor, try_step_up,
+    block_walls, ceiling_blocked, closest_hit, detect_floor, try_step_up, PhysInput, PhysPlayer,
 };
+use openstrike_core::types::TICK_DT;
 
 /// The test room, embedded so the test needs no working directory.
 const MAP_JSON: &str = include_str!("../../../assets/maps/sala_prueba.json");
@@ -194,6 +195,42 @@ fn collision_queries_do_not_allocate() {
         // step-up finds no step above the floor.
         assert!(!blocked && !stepped && !ceiling);
     });
+}
+
+/// The movement tick allocates nothing over 10,000 ticks (`M-6`, `D-38`).
+#[test]
+fn the_physics_tick_does_not_allocate() {
+    // Loading and the grid belong to init time, which allocates by design.
+    let map = Map::from_json_bytes(MAP_JSON.as_bytes()).expect("the test room must load");
+    let broadphase = Broadphase::build(&map);
+    let mut player = PhysPlayer::at(Vec3::ZERO);
+    player.on_ground = true;
+
+    let mut jump_tick = 0_u32;
+    assert_no_alloc(|| {
+        for tick in 0..10_000_u32 {
+            // A full mix of states: running, walking, crouching and jumping.
+            let input = PhysInput {
+                wish_dir: if tick % 300 < 150 {
+                    Vec3::new(1.0, 0.0, 0.0)
+                } else {
+                    Vec3::new(0.0, 0.0, -1.0)
+                },
+                jump: tick % 137 == 0,
+                jump_held: tick % 137 < 20,
+                crouch: tick % 900 > 600,
+                walk: tick % 500 < 100,
+            };
+            player.tick(&input, &map, &broadphase, TICK_DT);
+            if player.vel.y > 0.0 {
+                jump_tick += 1;
+            }
+        }
+    });
+
+    // The result stays observable, so the loop above is not optimised away.
+    assert!(jump_tick > 0, "the scenario must include jumps");
+    assert!(player.pos.x.is_finite() && player.pos.y.is_finite());
 }
 
 #[test]

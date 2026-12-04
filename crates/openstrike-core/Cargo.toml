@@ -31,6 +31,11 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
 
+[features]
+# Buffered physics event log for development only (`D-40`, finding F-26).
+# Off in every release build: the tick then cannot allocate or write files.
+phys-log = []
+
 # Dev dependencies for testing
 [dev-dependencies]
 pretty_assertions = "1.4"

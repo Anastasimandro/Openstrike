@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.8] — 2026-12-04
+- M-6: `pmove` port with the twelve-step tick, ramps, step-up, bhop window, coyote time, jump buffer, jump cut and the real crouch; `SV_STEPSIZE` kept at the 18 of `06` (PD-1 resolved, D-47); golden parity against the real C `physics_step18` trace, low-ceiling case executed, `phys-log` feature and the 10,000-tick no-alloc check.
+
 ## [0.0.7] — 2026-12-04
 - M-5: collision queries (`ray_triangle`, floor, walls, step-up, ceiling) over the integrated broadphase grid derived from the map bounds, golden parity with the C collision trace, grid/brute-force equivalence and the 50,000-triangle bound.
 
