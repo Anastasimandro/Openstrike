@@ -33,7 +33,7 @@ use super::pmove::PhysPlayer;
 use crate::math::Vec3;
 
 /// One logged movement event.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventKind {
     /// The crouch target changed (value 1.0 entering, 0.0 leaving).
     Crouch,
@@ -187,6 +187,7 @@ mod enabled {
     }
 
     /// Empties the ring and returns how many entries had been dropped.
+    #[must_use]
     pub fn clear() -> u32 {
         RING.with(|ring| {
             let mut ring = ring.borrow_mut();
@@ -228,6 +229,7 @@ pub fn snapshot(_out: &mut [LogEntry]) -> usize {
 
 /// Empties the buffer when the feature is on; always zero when off.
 #[cfg(not(feature = "phys-log"))]
+#[must_use]
 pub fn clear() -> u32 {
     0
 }

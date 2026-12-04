@@ -205,8 +205,9 @@ fn golden_physics_step18_matches_the_c_trace() {
 
 /// The constants are the values of `06_REFERENCIA_GAME.md`, nothing else.
 #[test]
-// Comparing constants with literals is the purpose of this test.
-#[allow(clippy::assertions_on_constants)]
+// Comparing constants with literals is the purpose of this test, and the jump
+// impulse keeps the full literal of `06` (see `pmove`).
+#[allow(clippy::assertions_on_constants, clippy::excessive_precision)]
 fn constants_match_the_game_reference() {
     use openstrike_core::physics::pmove::{
         AIR_WISH_SPEED, BHOP_MAX_SPEED, JUMP_CUT_VEL, SPEED_WALK, SV_ACCELERATE, SV_AIRACCELERATE,

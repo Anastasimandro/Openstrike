@@ -86,6 +86,10 @@ pub const SPEED_WALK: f32 = 130.0;
 pub const SPEED_DUCK: f32 = 85.0;
 
 /// Vertical impulse of a jump, in units per second (`JUMP_IMPULSE`).
+// The literal of `06` has more digits than an `f32` keeps; it is kept verbatim
+// so the value stays diff-able against the C header, and it rounds to the same
+// `f32` as the shorter form clippy suggests.
+#[allow(clippy::excessive_precision)]
 pub const JUMP_IMPULSE: f32 = 301.993_012;
 
 /// Eye height standing, in units above the feet (`VIEW_HEIGHT_STAND`).
@@ -125,6 +129,9 @@ const RAMP_NORMAL_Y_MIN: f32 = 0.001;
 ///
 /// `jump` is the rising edge of SPACE for this tick (the caller owns the edge,
 /// `M-9`); `jump_held` is the key state, used only by the jump cut.
+// The four flags mirror the C `PhysInput` one to one; turning them into enums
+// would change the ported interface and the input of the golden cases.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PhysInput {
     /// Desired movement direction, normalised on the XZ plane by the caller.
@@ -204,13 +211,8 @@ impl PhysPlayer {
     #[must_use]
     pub fn view_height(&self) -> f32 {
         let span = CROUCH_HEIGHT_STAND - CROUCH_HEIGHT_DUCK;
-        let mut ratio = (self.crouch_height - CROUCH_HEIGHT_DUCK) / span;
-        if ratio < 0.0 {
-            ratio = 0.0;
-        }
-        if ratio > 1.0 {
-            ratio = 1.0;
-        }
+        // `clamp` keeps a NaN a NaN, exactly like the two C comparisons.
+        let ratio = ((self.crouch_height - CROUCH_HEIGHT_DUCK) / span).clamp(0.0, 1.0);
         VIEW_HEIGHT_DUCK + (VIEW_HEIGHT_STAND - VIEW_HEIGHT_DUCK) * ratio
     }
 
