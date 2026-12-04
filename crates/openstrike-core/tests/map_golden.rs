@@ -313,7 +313,7 @@ fn format_limits_are_enforced() {
     // Too many spawns.
     let spawns = format!(
         "{{\"spawns_ct\":[{}]}}",
-        vec!["{\"pos\":[0,0,0]}"; 11].join(",")
+        ["{\"pos\":[0,0,0]}"; 11].join(",")
     );
     assert!(matches!(
         Map::from_json_bytes(spawns.as_bytes()),
