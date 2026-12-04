@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.5] — 2026-12-04
+- M-3: core foundations: `Vec3`/`Mat4` ported from `math.h`, `libm` trig helpers, `TICK_RATE`/`TICK_DT`, fixed containers (`FixedVec`, `Ring`, `FixedStr`), no-alloc harness with negative control, golden math parity and the cross-platform determinism hash (H-19).
+
 ## [0.0.4] — 2026-12-03
 - M-2: Windows 7 build pipeline (win7 target, import gate, Wine smoke, artifact), nightly-2026-10-14 confirmed (D-46).
 

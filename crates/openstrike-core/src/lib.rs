@@ -39,6 +39,10 @@
     unused_crate_dependencies,
 )]
 
+pub mod fixed;
+pub mod math;
+pub mod types;
+
 /// Returns the game version from the workspace Cargo.toml.
 #[must_use]
 pub const fn version() -> &'static str {
