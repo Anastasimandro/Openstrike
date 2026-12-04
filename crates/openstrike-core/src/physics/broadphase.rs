@@ -35,6 +35,9 @@
 //! ([`Broadphase::build_brute_force`]).
 
 #![allow(clippy::missing_const_for_fn)]
+// The cell maths mirrors the frozen C operation by operation so that the golden
+// traces stay bit-identical: FMA (`mul_add`) rounds differently (see `math`).
+#![allow(clippy::suboptimal_flops)]
 
 use core::fmt;
 
@@ -466,7 +469,7 @@ impl Broadphase {
     /// Calls `visit` for every triangle of every cell a segment crosses.
     ///
     /// A segment of zero length queries the single cell of its point.
-    pub fn for_each_on_segment(&self, a: Vec3, b: Vec3, mut visit: impl FnMut(u32, &Tri) -> bool) {
+    pub fn for_each_on_segment(&self, a: Vec3, b: Vec3, visit: impl FnMut(u32, &Tri) -> bool) {
         let delta = b.sub(a);
         let length = delta.length();
         if length <= 0.0 || !length.is_finite() {

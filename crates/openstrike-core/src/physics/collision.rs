@@ -39,6 +39,9 @@
 //! [`crate::math::sqrt`], so Windows and Linux give bit-identical results.
 
 #![allow(clippy::missing_const_for_fn)]
+// The ray maths mirrors the frozen C operation by operation so that the golden
+// traces stay bit-identical: FMA (`mul_add`) rounds differently (see `math`).
+#![allow(clippy::suboptimal_flops)]
 
 use super::broadphase::Broadphase;
 use super::{
