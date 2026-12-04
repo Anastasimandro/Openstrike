@@ -261,10 +261,17 @@ fn unknown_keys_are_ignored() {
         {"pos":[0,0,0]},{"pos":[1,0,0]},{"pos":[0,0,1]}]}]}"#;
     let plain = Map::from_json_bytes(plain.as_bytes()).expect("light defaults to white");
     assert_eq!(plain.vertices()[0].light, [1.0, 1.0, 1.0]);
+
+    // A repeated key inside a face keeps its first value, as the C prescan did;
+    // `assets/maps/sala_prueba.json` repeats `light` in one face.
+    let repeated = r#"{"faces":[{"textura":"c","light":[0.5,0.5,0.5],"vertices":[
+        {"pos":[0,0,0]},{"pos":[1,0,0]},{"pos":[0,0,1]}],"light":[1,1,1]}]}"#;
+    let repeated = Map::from_json_bytes(repeated.as_bytes()).expect("repeated keys are tolerated");
+    assert_eq!(repeated.vertices()[0].light, [0.5, 0.5, 0.5]);
 }
 
 #[test]
-fn limits_and_malformed_input_are_errors() {
+fn malformed_input_is_rejected() {
     // A BOM is tolerated, as in C.
     let mut with_bom = vec![0xEF, 0xBB, 0xBF];
     with_bom.extend_from_slice(MAP_JSON.as_bytes());
@@ -294,6 +301,10 @@ fn limits_and_malformed_input_are_errors() {
         Err(MapError::FaceNotTriangulated { face: 0, .. })
     ));
 
+}
+
+#[test]
+fn format_limits_are_enforced() {
     // Too many faces.
     assert!(matches!(
         Map::from_json_bytes(map_with_faces(MAP_MAX_FACES + 1).as_bytes()),
@@ -341,6 +352,10 @@ fn limits_and_malformed_input_are_errors() {
             ..
         })
     ));
+}
+
+#[test]
+fn connection_targets_and_finite_numbers_are_checked() {
     // A connection to a node that does not exist.
     assert!(matches!(
         Map::from_json_bytes(br#"{"waypoints":[{"pos":[0,0,0],"conn":[3]}]}"#),

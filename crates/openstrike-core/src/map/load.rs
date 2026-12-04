@@ -26,10 +26,11 @@
 //! Parsing allocates, so it happens at load time only; the resulting [`Map`]
 //! owns its fixed tables and the game loop never touches the heap again.
 
-use serde::Deserialize;
+use serde::de::{IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 
 use crate::fixed::FixedStr;
-use crate::map::waypoints::{WaypointNode, WP_MAX_NODES};
+use crate::map::waypoints::{Graph, WaypointNode, WP_MAX_NODES};
 use crate::map::{
     Map, MapFace, MapVertex, SpawnPoint, ZoneAabb, MAP_MAX_CONNECTIONS, MAP_MAX_FACES,
     MAP_MAX_NAME, MAP_MAX_SPAWNS_CT, MAP_MAX_SPAWNS_T, MAP_MAX_TEX_NAME, MAP_MAX_VERTICES,
@@ -207,17 +208,68 @@ struct RawMap {
 }
 
 /// One face of the file.
-#[derive(Debug, Deserialize)]
+///
+/// Deserialised by hand instead of with the derive: `assets/maps/sala_prueba.json`
+/// repeats the `light` key in one face, which the C parser tolerated (its
+/// prescan stops at the first `light`) and the derived `Deserialize` rejects as
+/// a duplicate field. Changing an asset is out of scope for `M-4`, so the loader
+/// keeps the C behaviour: the first `light` wins and a repeated key is ignored.
+#[derive(Debug)]
 struct RawFace {
     /// `textura`.
-    #[serde(default, rename = "textura")]
     texture: String,
     /// `light`, white when absent.
-    #[serde(default = "white")]
     light: [f32; 3],
     /// `vertices`.
-    #[serde(default)]
     vertices: Vec<RawVertex>,
+}
+
+impl<'de> Deserialize<'de> for RawFace {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct FaceVisitor;
+
+        impl<'de> Visitor<'de> for FaceVisitor {
+            type Value = RawFace;
+
+            fn expecting(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                formatter.write_str("a map face object")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<RawFace, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                let mut face = RawFace {
+                    texture: String::new(),
+                    light: WHITE,
+                    vertices: Vec::new(),
+                };
+                let mut light_seen = false;
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "textura" => face.texture = map.next_value()?,
+                        "light" => {
+                            let value: [f32; 3] = map.next_value()?;
+                            if !light_seen {
+                                face.light = value;
+                                light_seen = true;
+                            }
+                        }
+                        "vertices" => face.vertices = map.next_value()?,
+                        _ => {
+                            let _ignored: IgnoredAny = map.next_value()?;
+                        }
+                    }
+                }
+                Ok(face)
+            }
+        }
+
+        deserializer.deserialize_map(FaceVisitor)
+    }
 }
 
 /// One vertex of the file.
@@ -259,11 +311,6 @@ struct RawWaypoint {
     /// `conn`, neighbour indices.
     #[serde(default)]
     conn: Vec<i32>,
-}
-
-/// The default face light: white.
-fn white() -> [f32; 3] {
-    WHITE
 }
 
 /// Narrows a validated length to `u32`.
@@ -308,268 +355,290 @@ fn zone_from_raw(zone: &RawZone) -> ZoneAabb {
     ZoneAabb::new(vec3(zone.mins), vec3(zone.maxs))
 }
 
+/// Checks the name, the faces and their vertices.
+fn validate_faces(raw: &RawMap) -> Result<(), MapError> {
+    if raw.name.len() > MAP_MAX_NAME {
+        return Err(MapError::LimitExceeded {
+            what: "map name bytes",
+            value: raw.name.len(),
+            max: MAP_MAX_NAME,
+        });
+    }
+    if raw.faces.len() > MAP_MAX_FACES {
+        return Err(MapError::LimitExceeded {
+            what: "faces",
+            value: raw.faces.len(),
+            max: MAP_MAX_FACES,
+        });
+    }
+
+    let mut vertex_count = 0_usize;
+    for (face_index, face) in raw.faces.iter().enumerate() {
+        let count = face.vertices.len();
+        if count == 0 {
+            return Err(MapError::EmptyFace { face: face_index });
+        }
+        if count % 3 != 0 {
+            return Err(MapError::FaceNotTriangulated {
+                face: face_index,
+                vertex_count: count,
+            });
+        }
+        if face.texture.len() > MAP_MAX_TEX_NAME {
+            return Err(MapError::LimitExceeded {
+                what: "texture name bytes",
+                value: face.texture.len(),
+                max: MAP_MAX_TEX_NAME,
+            });
+        }
+        if !face.light.iter().all(|channel| channel.is_finite()) {
+            return Err(MapError::NonFinite {
+                what: "face light",
+                index: face_index,
+            });
+        }
+        for vertex in &face.vertices {
+            if !vertex.pos.iter().all(|channel| channel.is_finite()) {
+                return Err(MapError::NonFinite {
+                    what: "vertex position",
+                    index: vertex_count,
+                });
+            }
+            if !vertex.uv.iter().all(|channel| channel.is_finite()) {
+                return Err(MapError::NonFinite {
+                    what: "vertex uv",
+                    index: vertex_count,
+                });
+            }
+            vertex_count += 1;
+        }
+        if vertex_count > MAP_MAX_VERTICES {
+            return Err(MapError::LimitExceeded {
+                what: "vertices",
+                value: vertex_count,
+                max: MAP_MAX_VERTICES,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Checks the spawn points and the zones.
+fn validate_spawns_and_zones(raw: &RawMap) -> Result<(), MapError> {
+    if raw.spawns_ct.len() > MAP_MAX_SPAWNS_CT {
+        return Err(MapError::LimitExceeded {
+            what: "spawns_ct",
+            value: raw.spawns_ct.len(),
+            max: MAP_MAX_SPAWNS_CT,
+        });
+    }
+    if raw.spawns_t.len() > MAP_MAX_SPAWNS_T {
+        return Err(MapError::LimitExceeded {
+            what: "spawns_t",
+            value: raw.spawns_t.len(),
+            max: MAP_MAX_SPAWNS_T,
+        });
+    }
+    for (index, spawn) in raw.spawns_ct.iter().chain(raw.spawns_t.iter()).enumerate() {
+        if !spawn.pos.iter().all(|channel| channel.is_finite()) {
+            return Err(MapError::NonFinite {
+                what: "spawn position",
+                index,
+            });
+        }
+    }
+
+    for zone in [
+        raw.bomb_site_a.as_ref(),
+        raw.bomb_site_b.as_ref(),
+        raw.buy_zone_ct.as_ref(),
+        raw.buy_zone_t.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let finite = zone
+            .mins
+            .iter()
+            .chain(zone.maxs.iter())
+            .all(|corner| corner.is_finite());
+        if !finite {
+            return Err(MapError::NonFinite {
+                what: "zone bounds",
+                index: 0,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Checks the waypoint graph: limits, finite positions and connection targets.
+fn validate_waypoints(raw: &RawMap) -> Result<(), MapError> {
+    if raw.waypoints.len() > MAP_MAX_WAYPOINTS {
+        return Err(MapError::LimitExceeded {
+            what: "waypoints",
+            value: raw.waypoints.len(),
+            max: MAP_MAX_WAYPOINTS,
+        });
+    }
+    for (index, waypoint) in raw.waypoints.iter().enumerate() {
+        if !waypoint.pos.iter().all(|channel| channel.is_finite()) {
+            return Err(MapError::NonFinite {
+                what: "waypoint position",
+                index,
+            });
+        }
+        if waypoint.conn.len() > MAP_MAX_CONNECTIONS {
+            return Err(MapError::LimitExceeded {
+                what: "waypoint connections",
+                value: waypoint.conn.len(),
+                max: MAP_MAX_CONNECTIONS,
+            });
+        }
+        for &target in &waypoint.conn {
+            let target_index = usize::try_from(target).unwrap_or(usize::MAX);
+            if target_index >= raw.waypoints.len() {
+                return Err(MapError::ConnectionOutOfRange {
+                    waypoint: index,
+                    target,
+                    nodes: narrow_u16(raw.waypoints.len()),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Allocates the tables of a validated [`RawMap`] and fills them.
+// All the allocation here happens once, at load time, which `04` §4 allows;
+// the map is then immutable inside the loop.
+#[allow(clippy::disallowed_methods)]
+fn build_map(raw: &RawMap) -> Result<Box<Map>, MapError> {
+    let mut map = Box::new(Map {
+        name: FixedStr::from_text(&raw.name),
+        version: raw.version,
+        vertices: fixed_array(MapVertex::default(), "vertex")?,
+        vertex_count: 0,
+        faces: fixed_array(MapFace::default(), "face")?,
+        face_count: 0,
+        spawns_ct: [SpawnPoint::default(); MAP_MAX_SPAWNS_CT],
+        spawn_ct_count: narrow_u8(raw.spawns_ct.len()),
+        spawns_t: [SpawnPoint::default(); MAP_MAX_SPAWNS_T],
+        spawn_t_count: narrow_u8(raw.spawns_t.len()),
+        bomb_site_a: raw.bomb_site_a.as_ref().map(zone_from_raw),
+        bomb_site_b: raw.bomb_site_b.as_ref().map(zone_from_raw),
+        buy_zone_ct: raw.buy_zone_ct.as_ref().map(zone_from_raw),
+        buy_zone_t: raw.buy_zone_t.as_ref().map(zone_from_raw),
+        bounds_min: Vec3::ZERO,
+        bounds_max: Vec3::ZERO,
+        waypoints: Graph::new(),
+    });
+
+    let mut cursor = 0_usize;
+    for (face_index, face) in raw.faces.iter().enumerate() {
+        let start = cursor;
+        for vertex in &face.vertices {
+            let Some(slot) = map.vertices.get_mut(cursor) else {
+                return Err(MapError::InternalBuffer { what: "vertex" });
+            };
+            *slot = MapVertex {
+                pos: vertex.pos,
+                uv: vertex.uv,
+                light: face.light,
+            };
+            cursor += 1;
+        }
+        let Some(slot) = map.faces.get_mut(face_index) else {
+            return Err(MapError::InternalBuffer { what: "face" });
+        };
+        *slot = MapFace {
+            vertex_start: narrow_u32(start),
+            vertex_count: narrow_u32(face.vertices.len()),
+            texture: FixedStr::from_text(&face.texture),
+        };
+    }
+    map.vertex_count = narrow_u32(cursor);
+    map.face_count = narrow_u32(raw.faces.len());
+
+    for (index, spawn) in raw.spawns_ct.iter().enumerate() {
+        let Some(slot) = map.spawns_ct.get_mut(index) else {
+            return Err(MapError::InternalBuffer { what: "spawns_ct" });
+        };
+        slot.pos = vec3(spawn.pos);
+    }
+    for (index, spawn) in raw.spawns_t.iter().enumerate() {
+        let Some(slot) = map.spawns_t.get_mut(index) else {
+            return Err(MapError::InternalBuffer { what: "spawns_t" });
+        };
+        slot.pos = vec3(spawn.pos);
+    }
+
+    for waypoint in &raw.waypoints {
+        let mut node = WaypointNode {
+            pos: vec3(waypoint.pos),
+            ..WaypointNode::default()
+        };
+        for (slot_index, &target) in waypoint.conn.iter().enumerate() {
+            let Some(slot) = node.conn.get_mut(slot_index) else {
+                return Err(MapError::InternalBuffer {
+                    what: "waypoint connection",
+                });
+            };
+            *slot = narrow_u16(usize::try_from(target).unwrap_or(0));
+            node.conn_count = narrow_u8(slot_index + 1);
+        }
+        map.waypoints.push_node(node).map_err(|_| MapError::LimitExceeded {
+            what: "waypoints",
+            value: raw.waypoints.len(),
+            max: WP_MAX_NODES,
+        })?;
+    }
+
+    // Bounds over every vertex, as `dump_map` computes them: the first three
+    // slots hold the minimum per axis, the last three the maximum.
+    if map.vertex_count > 0 {
+        let mut bounds = [
+            f32::MAX,
+            f32::MAX,
+            f32::MAX,
+            f32::MIN,
+            f32::MIN,
+            f32::MIN,
+        ];
+        for vertex in map.vertices() {
+            bounds[0] = bounds[0].min(vertex.pos[0]);
+            bounds[1] = bounds[1].min(vertex.pos[1]);
+            bounds[2] = bounds[2].min(vertex.pos[2]);
+            bounds[3] = bounds[3].max(vertex.pos[0]);
+            bounds[4] = bounds[4].max(vertex.pos[1]);
+            bounds[5] = bounds[5].max(vertex.pos[2]);
+        }
+        map.bounds_min = Vec3::new(bounds[0], bounds[1], bounds[2]);
+        map.bounds_max = Vec3::new(bounds[3], bounds[4], bounds[5]);
+    }
+
+    Ok(map)
+}
+
 impl Map {
     /// Parses a map from JSON bytes.
     ///
     /// The whole file is validated before anything is accepted: limits
     /// (`sistemas/03` §2), face triangulation, finite coordinates and waypoint
-    /// connection targets. Unknown keys are ignored and a UTF-8 BOM is
-    /// tolerated.
+    /// connection targets. Unknown keys are ignored, a UTF-8 BOM is tolerated
+    /// and a repeated key inside a face object keeps its first value (the C
+    /// parser behaved the same way).
     ///
     /// # Errors
     ///
     /// Returns [`MapError`] for unreadable bytes, a limit violation or a broken
     /// invariant; never truncates and never panics.
-    // All the allocation below happens once, at load time, which `04` §4
-    // allows; the map is then immutable inside the loop.
-    #[allow(clippy::disallowed_methods)]
     pub fn from_json_bytes(bytes: &[u8]) -> Result<Box<Self>, MapError> {
         let raw: RawMap = serde_json::from_slice(without_utf8_bom(bytes))?;
-
-        if raw.name.len() > MAP_MAX_NAME {
-            return Err(MapError::LimitExceeded {
-                what: "map name bytes",
-                value: raw.name.len(),
-                max: MAP_MAX_NAME,
-            });
-        }
-        if raw.faces.len() > MAP_MAX_FACES {
-            return Err(MapError::LimitExceeded {
-                what: "faces",
-                value: raw.faces.len(),
-                max: MAP_MAX_FACES,
-            });
-        }
-
-        // ── Faces and vertices ──────────────────────────────────────────────
-        let mut vertex_count = 0_usize;
-        for (face_index, face) in raw.faces.iter().enumerate() {
-            let count = face.vertices.len();
-            if count == 0 {
-                return Err(MapError::EmptyFace { face: face_index });
-            }
-            if count % 3 != 0 {
-                return Err(MapError::FaceNotTriangulated {
-                    face: face_index,
-                    vertex_count: count,
-                });
-            }
-            if face.texture.len() > MAP_MAX_TEX_NAME {
-                return Err(MapError::LimitExceeded {
-                    what: "texture name bytes",
-                    value: face.texture.len(),
-                    max: MAP_MAX_TEX_NAME,
-                });
-            }
-            if !face.light.iter().all(|channel| channel.is_finite()) {
-                return Err(MapError::NonFinite {
-                    what: "face light",
-                    index: face_index,
-                });
-            }
-            for vertex in &face.vertices {
-                if !vertex.pos.iter().all(|channel| channel.is_finite()) {
-                    return Err(MapError::NonFinite {
-                        what: "vertex position",
-                        index: vertex_count,
-                    });
-                }
-                if !vertex.uv.iter().all(|channel| channel.is_finite()) {
-                    return Err(MapError::NonFinite {
-                        what: "vertex uv",
-                        index: vertex_count,
-                    });
-                }
-                vertex_count += 1;
-            }
-            if vertex_count > MAP_MAX_VERTICES {
-                return Err(MapError::LimitExceeded {
-                    what: "vertices",
-                    value: vertex_count,
-                    max: MAP_MAX_VERTICES,
-                });
-            }
-        }
-
-        // ── Spawns ──────────────────────────────────────────────────────────
-        if raw.spawns_ct.len() > MAP_MAX_SPAWNS_CT {
-            return Err(MapError::LimitExceeded {
-                what: "spawns_ct",
-                value: raw.spawns_ct.len(),
-                max: MAP_MAX_SPAWNS_CT,
-            });
-        }
-        if raw.spawns_t.len() > MAP_MAX_SPAWNS_T {
-            return Err(MapError::LimitExceeded {
-                what: "spawns_t",
-                value: raw.spawns_t.len(),
-                max: MAP_MAX_SPAWNS_T,
-            });
-        }
-        for (index, spawn) in raw.spawns_ct.iter().chain(raw.spawns_t.iter()).enumerate() {
-            if !spawn.pos.iter().all(|channel| channel.is_finite()) {
-                return Err(MapError::NonFinite {
-                    what: "spawn position",
-                    index,
-                });
-            }
-        }
-
-        // ── Zones ───────────────────────────────────────────────────────────
-        let zones = [
-            raw.bomb_site_a.as_ref(),
-            raw.bomb_site_b.as_ref(),
-            raw.buy_zone_ct.as_ref(),
-            raw.buy_zone_t.as_ref(),
-        ];
-        for zone in zones.into_iter().flatten() {
-            let finite = zone
-                .mins
-                .iter()
-                .chain(zone.maxs.iter())
-                .all(|corner| corner.is_finite());
-            if !finite {
-                return Err(MapError::NonFinite {
-                    what: "zone bounds",
-                    index: 0,
-                });
-            }
-        }
-
-        // ── Waypoints ───────────────────────────────────────────────────────
-        if raw.waypoints.len() > MAP_MAX_WAYPOINTS {
-            return Err(MapError::LimitExceeded {
-                what: "waypoints",
-                value: raw.waypoints.len(),
-                max: MAP_MAX_WAYPOINTS,
-            });
-        }
-        for (index, waypoint) in raw.waypoints.iter().enumerate() {
-            if !waypoint.pos.iter().all(|channel| channel.is_finite()) {
-                return Err(MapError::NonFinite {
-                    what: "waypoint position",
-                    index,
-                });
-            }
-            if waypoint.conn.len() > MAP_MAX_CONNECTIONS {
-                return Err(MapError::LimitExceeded {
-                    what: "waypoint connections",
-                    value: waypoint.conn.len(),
-                    max: MAP_MAX_CONNECTIONS,
-                });
-            }
-            for &target in &waypoint.conn {
-                let target_index = usize::try_from(target).unwrap_or(usize::MAX);
-                if target_index >= raw.waypoints.len() {
-                    return Err(MapError::ConnectionOutOfRange {
-                        waypoint: index,
-                        target,
-                        nodes: narrow_u16(raw.waypoints.len()),
-                    });
-                }
-            }
-        }
-
-        // ── Build the map ───────────────────────────────────────────────────
-        let mut map = Box::new(Self {
-            name: FixedStr::from_text(&raw.name),
-            version: raw.version,
-            vertices: fixed_array(MapVertex::default(), "vertex")?,
-            vertex_count: 0,
-            faces: fixed_array(MapFace::default(), "face")?,
-            face_count: 0,
-            spawns_ct: [SpawnPoint::default(); MAP_MAX_SPAWNS_CT],
-            spawn_ct_count: narrow_u8(raw.spawns_ct.len()),
-            spawns_t: [SpawnPoint::default(); MAP_MAX_SPAWNS_T],
-            spawn_t_count: narrow_u8(raw.spawns_t.len()),
-            bomb_site_a: raw.bomb_site_a.as_ref().map(zone_from_raw),
-            bomb_site_b: raw.bomb_site_b.as_ref().map(zone_from_raw),
-            buy_zone_ct: raw.buy_zone_ct.as_ref().map(zone_from_raw),
-            buy_zone_t: raw.buy_zone_t.as_ref().map(zone_from_raw),
-            bounds_min: Vec3::ZERO,
-            bounds_max: Vec3::ZERO,
-            waypoints: crate::map::waypoints::Graph::new(),
-        });
-
-        let mut cursor = 0_usize;
-        for (face_index, face) in raw.faces.iter().enumerate() {
-            let start = cursor;
-            for vertex in &face.vertices {
-                let Some(slot) = map.vertices.get_mut(cursor) else {
-                    return Err(MapError::InternalBuffer {
-                        what: "vertex",
-                    });
-                };
-                *slot = MapVertex {
-                    pos: vertex.pos,
-                    uv: vertex.uv,
-                    light: face.light,
-                };
-                cursor += 1;
-            }
-            let Some(slot) = map.faces.get_mut(face_index) else {
-                return Err(MapError::InternalBuffer { what: "face" });
-            };
-            *slot = MapFace {
-                vertex_start: narrow_u32(start),
-                vertex_count: narrow_u32(face.vertices.len()),
-                texture: FixedStr::from_text(&face.texture),
-            };
-        }
-        map.vertex_count = narrow_u32(cursor);
-        map.face_count = narrow_u32(raw.faces.len());
-
-        for (index, spawn) in raw.spawns_ct.iter().enumerate() {
-            let Some(slot) = map.spawns_ct.get_mut(index) else {
-                return Err(MapError::InternalBuffer { what: "spawns_ct" });
-            };
-            slot.pos = vec3(spawn.pos);
-        }
-        for (index, spawn) in raw.spawns_t.iter().enumerate() {
-            let Some(slot) = map.spawns_t.get_mut(index) else {
-                return Err(MapError::InternalBuffer { what: "spawns_t" });
-            };
-            slot.pos = vec3(spawn.pos);
-        }
-
-        for waypoint in &raw.waypoints {
-            let mut node = WaypointNode {
-                pos: vec3(waypoint.pos),
-                ..WaypointNode::default()
-            };
-            for (slot_index, &target) in waypoint.conn.iter().enumerate() {
-                let Some(slot) = node.conn.get_mut(slot_index) else {
-                    return Err(MapError::InternalBuffer {
-                        what: "waypoint connection",
-                    });
-                };
-                *slot = narrow_u16(usize::try_from(target).unwrap_or(0));
-                node.conn_count = narrow_u8(slot_index + 1);
-            }
-            map.waypoints.push_node(node).map_err(|_| {
-                MapError::LimitExceeded {
-                    what: "waypoints",
-                    value: raw.waypoints.len(),
-                    max: WP_MAX_NODES,
-                }
-            })?;
-        }
-        if map.vertex_count > 0 {
-            let mut bounds_min = Vec3::new(f32::MAX, f32::MAX, f32::MAX);
-            let mut bounds_max = Vec3::new(f32::MIN, f32::MIN, f32::MIN);
-            for vertex in map.vertices() {
-                bounds_min.x = bounds_min.x.min(vertex.pos[0]);
-                bounds_min.y = bounds_min.y.min(vertex.pos[1]);
-                bounds_min.z = bounds_min.z.min(vertex.pos[2]);
-                bounds_max.x = bounds_max.x.max(vertex.pos[0]);
-                bounds_max.y = bounds_max.y.max(vertex.pos[1]);
-                bounds_max.z = bounds_max.z.max(vertex.pos[2]);
-            }
-            map.bounds_min = bounds_min;
-            map.bounds_max = bounds_max;
-        }
-
-        Ok(map)
+        validate_faces(&raw)?;
+        validate_spawns_and_zones(&raw)?;
+        validate_waypoints(&raw)?;
+        build_map(&raw)
     }
 
     /// Reads a map file from disk.
