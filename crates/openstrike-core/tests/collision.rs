@@ -54,11 +54,38 @@ const DUCK_HEIGHT: f32 = 36.0;
 /// `tick_dt` of the C dump; the wall query ignores it.
 const TICK_DT: f32 = 1.0 / 64.0;
 
+// Miri interprets every instruction, so the randomised sweeps that the Linux
+// and Windows jobs run in milliseconds are cut down to a handful of cases
+// there; the grid equivalence itself is still checked (`M-4` §11 does the
+// same for its limits fixture).
+
 /// Random queries of the equivalence tests.
+#[cfg(not(miri))]
 const RANDOM_QUERIES: usize = 10_000;
+/// Random queries of the equivalence tests, cut down for Miri.
+#[cfg(miri)]
+const RANDOM_QUERIES: usize = 8;
 
 /// Random box queries of the equivalence test.
+#[cfg(not(miri))]
 const RANDOM_BOXES: usize = 1_000;
+/// Random box queries of the equivalence test, cut down for Miri.
+#[cfg(miri)]
+const RANDOM_BOXES: usize = 4;
+
+/// Random positions of the floor/walls/step-up equivalence test.
+#[cfg(not(miri))]
+const EQUIVALENCE_CASES: usize = 1_000;
+/// Random positions of the floor/walls/step-up equivalence test, for Miri.
+#[cfg(miri)]
+const EQUIVALENCE_CASES: usize = 4;
+
+/// Random pushes into a corner of the equivalence test.
+#[cfg(not(miri))]
+const CORNER_CASES: usize = 2_000;
+/// Random pushes into a corner of the equivalence test, for Miri.
+#[cfg(miri)]
+const CORNER_CASES: usize = 4;
 
 fn load() -> Box<Map> {
     Map::from_json_bytes(MAP_JSON.as_bytes()).expect("the test room must load")
@@ -336,7 +363,7 @@ fn floor_walls_and_step_up_agree_with_the_brute_force_path() {
     assert_eq!(fine.cell_size(), 16.0);
 
     let mut rng = Rng::new(0x5EED_0003);
-    for _ in 0..1_000 {
+    for _ in 0..EQUIVALENCE_CASES {
         let pos = Vec3::new(
             rng.range(-240.0, 240.0),
             rng.range(0.0, 150.0),
@@ -381,7 +408,7 @@ fn a_corner_push_agrees_with_the_brute_force_path() {
     // Near a corner the player is pushed by two walls; the sorted candidates
     // must reproduce the map order of the C loop.
     let mut rng = Rng::new(0x5EED_0004);
-    for _ in 0..2_000 {
+    for _ in 0..CORNER_CASES {
         let pos = Vec3::new(
             rng.range(-255.0, 255.0),
             rng.range(0.0, 100.0),
@@ -417,6 +444,10 @@ fn a_corner_push_agrees_with_the_brute_force_path() {
     }
 }
 
+// 50,000 interpreted triangles take Miri far too long, so only the Linux and
+// Windows jobs run this one; the equivalence tests already cover the grid on
+// the real room under Miri.
+#[cfg(not(miri))]
 #[test]
 // The soup is built once, outside the tick, so it may grow a vector.
 #[allow(clippy::disallowed_methods)]
