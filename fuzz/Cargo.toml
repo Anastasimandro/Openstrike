@@ -1,0 +1,43 @@
+# Fuzz targets of OpenStrike (task M-4)
+# Copyright (c) 2026 OpenStrike Project
+# Cargo.toml is part of OpenStrike.
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+#
+# This crate is excluded from the workspace (`Cargo.toml` `exclude`): it needs
+# a nightly toolchain and `libfuzzer-sys`, which the game does not depend on.
+# Run it with `cargo fuzz run fuzz_map_load` (04_REFERENCIA_C99.md §12).
+
+[package]
+name = "openstrike-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+openstrike-core = { path = "../crates/openstrike-core" }
+
+[[bin]]
+name = "fuzz_map_load"
+path = "fuzz_targets/fuzz_map_load.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1

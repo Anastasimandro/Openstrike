@@ -24,7 +24,12 @@ mod counting_alloc;
 
 use counting_alloc::{assert_no_alloc, measure_allocations, CountingAlloc};
 use openstrike_core::fixed::{FixedStr, FixedVec, Ring};
+use openstrike_core::map::waypoints::{AStarWork, WP_MAX_NODES};
+use openstrike_core::map::Map;
 use openstrike_core::math::{atan2_deg, cos_deg, sin_deg, sqrt, Mat4, Vec3};
+
+/// The test room, embedded so the test needs no working directory.
+const MAP_JSON: &str = include_str!("../../../assets/maps/sala_prueba.json");
 
 #[global_allocator]
 static GLOBAL: CountingAlloc = CountingAlloc;
@@ -84,6 +89,37 @@ fn core_maths_and_fixed_containers_do_not_allocate() {
         assert_eq!(tiny.as_str(), "");
         text.clear();
         assert!(text.is_empty());
+    });
+}
+
+#[test]
+fn map_zone_queries_and_pathfinding_do_not_allocate() {
+    // Loading allocates by design (init time only); the queries must not.
+    let map = Map::from_json_bytes(MAP_JSON.as_bytes()).expect("the test room must load");
+    let mut work = AStarWork::new();
+    let mut path = [0_u16; WP_MAX_NODES];
+
+    assert_no_alloc(|| {
+        // Zones: inclusive AABB tests and the spawn lookups, in and out of range.
+        let inside_a = map.is_bomb_site_a(Vec3::new(100.0, 0.0, -200.0));
+        let inside_b = map.is_bomb_site_b(Vec3::new(-200.0, 0.0, 200.0));
+        let buy_ct = map.can_buy_ct(Vec3::new(0.0, 0.0, -180.0));
+        let buy_t = map.can_buy_t(Vec3::new(0.0, 0.0, 180.0));
+        let missing = map.spawn_ct(99) == Vec3::ZERO && map.spawn_t(99) == Vec3::ZERO;
+        let first_spawn = map.spawn_ct(0);
+        assert!(inside_a && inside_b && buy_ct && buy_t && missing);
+        assert!(first_spawn.x.is_finite());
+
+        // Waypoints: nearest + A* for every ordered pair, reusing one work area.
+        let nearest = map.waypoints.nearest(Vec3::new(-170.0, 36.0, -170.0));
+        assert_eq!(nearest, Some(0));
+        let mut nodes_reached = 0_usize;
+        for from in 0..map.waypoints.count() {
+            for to in 0..map.waypoints.count() {
+                nodes_reached += map.waypoints.find_path(&mut work, from, to, &mut path);
+            }
+        }
+        assert!(nodes_reached >= 81);
     });
 }
 

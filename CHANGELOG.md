@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.6] — 2026-12-04
+- M-4: map loader (`serde_json`, hard limits, unknown keys ignored), zones and waypoint graph with caller-owned A*, golden parity for `sala_prueba` and the 81 A* pairs, `map_validation` and `fuzz_map_load` (+ `fuzz-smoke` CI job).
+
 ## [0.0.5] — 2026-12-04
 - M-3: core foundations: `Vec3`/`Mat4` ported from `math.h`, `libm` trig helpers, `TICK_RATE`/`TICK_DT`, fixed containers (`FixedVec`, `Ring`, `FixedStr`), no-alloc harness with negative control, golden math parity and the cross-platform determinism hash (H-19).
 

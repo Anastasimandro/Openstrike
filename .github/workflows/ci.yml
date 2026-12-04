@@ -353,6 +353,37 @@ jobs:
         # Note: Full test execution under Wine is best-effort; the critical check is that the binary starts.
 
   # ------------------------------------------------------------
+  # Fuzz smoke test (M-4): the map loader must never panic
+  # ------------------------------------------------------------
+  fuzz-smoke:
+    name: Fuzz smoke (map loader)
+    runs-on: ubuntu-latest
+    needs: generate-lockfile
+    env:
+      # The workflow-wide `-D warnings` breaks `cargo install` and the libFuzzer
+      # dependencies; the fuzz crate is not part of the clippy gate.
+      RUSTFLAGS: ""
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-10-14
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-${{ runner.os }}-${{ needs.generate-lockfile.outputs.lockfile-hash }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: Fuzz the map loader for 60 s
+        run: cargo fuzz run fuzz_map_load -- -max_total_time=60 -rss_limit_mb=2048
+
+  # ------------------------------------------------------------
   # Version consistency check (from VER-01)
   # ------------------------------------------------------------
   version-check:
@@ -400,7 +431,7 @@ jobs:
   summary:
     name: Summary
     runs-on: ubuntu-latest
-    needs: [generate-lockfile, fmt, clippy, test-linux, test-windows, miri, deny, version-check, legacy-c, win7-build, wine-smoke]
+    needs: [generate-lockfile, fmt, clippy, test-linux, test-windows, miri, deny, fuzz-smoke, version-check, legacy-c, win7-build, wine-smoke]
     if: always()
     steps:
       - name: Check all jobs passed
@@ -412,6 +443,7 @@ jobs:
           echo "test-windows: ${{ needs.test-windows.result }}"
           echo "miri: ${{ needs.miri.result }}"
           echo "deny: ${{ needs.deny.result }}"
+          echo "fuzz-smoke: ${{ needs.fuzz-smoke.result }}"
           echo "version-check: ${{ needs.version-check.result }}"
           echo "legacy-c: ${{ needs.legacy-c.result }}"
           echo "win7-build: ${{ needs.win7-build.result }}"
@@ -422,6 +454,7 @@ jobs:
              [ "${{ needs.test-windows.result }}" != "success" ] || \
              [ "${{ needs.miri.result }}" != "success" ] || \
              [ "${{ needs.deny.result }}" != "success" ] || \
+             [ "${{ needs.fuzz-smoke.result }}" != "success" ] || \
              [ "${{ needs.version-check.result }}" != "success" ] || \
              [ "${{ needs.legacy-c.result }}" != "success" ] || \
              [ "${{ needs.win7-build.result }}" != "success" ] || \
