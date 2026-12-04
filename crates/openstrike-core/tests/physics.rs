@@ -210,7 +210,8 @@ fn golden_physics_step18_matches_the_c_trace() {
 #[allow(clippy::assertions_on_constants, clippy::excessive_precision)]
 fn constants_match_the_game_reference() {
     use openstrike_core::physics::pmove::{
-        AIR_WISH_SPEED, BHOP_MAX_SPEED, JUMP_CUT_VEL, SPEED_WALK, SV_ACCELERATE, SV_AIRACCELERATE,
+        AIR_WISH_SPEED, BHOP_GRACE_TICKS, BHOP_MAX_SPEED, COYOTE_TICKS, JUMP_BUFFER_TICKS,
+        JUMP_CUT_VEL, JUMP_IMPULSE, SPEED_RUN, SPEED_WALK, SV_ACCELERATE, SV_AIRACCELERATE,
         SV_FRICTION, SV_GRAVITY, SV_MAXVELOCITY, SV_STOPSPEED,
     };
 
