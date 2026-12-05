@@ -35,12 +35,16 @@ use openstrike_core::physics::pmove::{
 };
 use openstrike_core::physics::{Broadphase, PLAYER_RADIUS, SV_STEPSIZE};
 use openstrike_core::types::TICK_DT;
+// The golden replay and the hash are too large for the interpreter, so both
+// read the trace only on a native target.
+#[cfg(not(miri))]
 use serde_json::Value;
 
 /// The test room, embedded at compile time.
 const MAP_JSON: &str = include_str!("../../../assets/maps/sala_prueba.json");
 
 /// The C physics trace for `SV_STEPSIZE = 18`.
+#[cfg(not(miri))]
 const GOLDEN: &str = include_str!("data/physics_step18_golden.json");
 
 /// Tolerance required by the task, per component and per tick.
@@ -50,13 +54,19 @@ const TOLERANCE: f32 = 1e-3;
 const ROOM_HALF_EXTENT: f32 = 256.0;
 
 /// FNV-1a offset basis (64 bit), as in `determinism.rs`.
+#[cfg(not(miri))]
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 
 /// FNV-1a prime (64 bit).
+#[cfg(not(miri))]
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 /// Hash of the fourteen cases; it must be identical on Windows and Linux (H-19).
-const EXPECTED_TRACE_HASH: u64 = 0;
+///
+/// Recorded from the Linux and the Windows job of run `47369341729`; both
+/// printed the same value, which is what H-19 needs.
+#[cfg(not(miri))]
+const EXPECTED_TRACE_HASH: u64 = 0x7f51_4f29_08f2_62b8;
 
 /// A loaded map and the grid every query goes through.
 struct World {
@@ -93,10 +103,12 @@ fn moving(x: f32, z: f32) -> PhysInput {
     }
 }
 
+#[cfg(not(miri))]
 fn number(value: &Value) -> f32 {
     value.as_f64().expect("a golden number") as f32
 }
 
+#[cfg(not(miri))]
 fn counter(value: &Value, field: &str, context: &str) -> u8 {
     let raw = value
         .as_u64()
@@ -104,6 +116,7 @@ fn counter(value: &Value, field: &str, context: &str) -> u8 {
     u8::try_from(raw).unwrap_or_else(|_| panic!("{context} {field} is not a byte: {raw}"))
 }
 
+#[cfg(not(miri))]
 fn vector(value: &Value) -> Vec3 {
     let values = value.as_array().expect("a golden vector");
     assert_eq!(values.len(), 3, "a vector has three components");
