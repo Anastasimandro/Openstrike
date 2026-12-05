@@ -29,7 +29,8 @@ use openstrike_core::map::Map;
 use openstrike_core::math::{atan2_deg, cos_deg, sin_deg, sqrt, Mat4, Vec3};
 use openstrike_core::physics::broadphase::Broadphase;
 use openstrike_core::physics::{
-    block_walls, ceiling_blocked, closest_hit, detect_floor, try_step_up, PhysInput, PhysPlayer,
+    block_walls, ceiling_blocked, closest_hit, detect_floor, resolve_penetration, try_step_up,
+    PhysInput, PhysPlayer,
 };
 use openstrike_core::types::TICK_DT;
 
@@ -152,6 +153,11 @@ fn collision_queries_do_not_allocate() {
             300.0,
         );
 
+        // Positional resolution (`M-6d`): a spawn inside the 32-unit box and an
+        // open one, which must report `None`.
+        let inside = resolve_penetration(Vec3::new(-210.0, 0.0, 0.0), 72.0, &broadphase);
+        let open = resolve_penetration(Vec3::new(0.0, 0.0, 0.0), 72.0, &broadphase);
+
         let mut in_aabb = 0_usize;
         broadphase.for_each_in_aabb(
             Vec3::new(-16.0, 0.0, -16.0),
@@ -191,6 +197,8 @@ fn collision_queries_do_not_allocate() {
         assert!(on_ray > 0, "the ray query must reach the far wall");
         assert!(on_segment > 0, "the segment query must cross the step box");
         assert!(hit.is_some(), "the ray must hit the far wall");
+        assert!(inside.is_some(), "the box must resolve the buried spawn");
+        assert!(open.is_none(), "an open spawn must need no correction");
         // Nothing blocks at the centre, so the position is unchanged and the
         // step-up finds no step above the floor.
         assert!(!blocked && !stepped && !ceiling);

@@ -100,7 +100,8 @@ Openstrike/
 | `core/tests/{map_golden,map_validation}.rs`, `tests/data/{map_golden,astar_golden}.json` | ✅ created | `M-4` |
 | `fuzz/{Cargo.toml,fuzz_targets/fuzz_map_load.rs,corpus/fuzz_map_load/*}` (outside the workspace) | ✅ created | `M-4` |
 | `core/src/physics/{mod,collision,broadphase}.rs` | ✅ created | `M-5` |
-| `core/src/physics/{pmove,log}.rs` | ⬜ | `M-6` |
+| `core/src/physics/{pmove,log}.rs` | ✅ created | `M-6` |
+| `core/tests/penetration.rs` | ✅ created | `M-6d` |
 | `app/src/platform/gl.rs`, `renderer/*` | ⬜ | `M-7` |
 | `app/src/platform/audio.rs` | ⬜ | `M-8` |
 | `app/src/main.rs` (real loop) | ⬜ | `M-9` |
@@ -187,6 +188,20 @@ Openstrike/
 | Constraint kept | frozen `legacy-c/tests/physics_test.c` climbs the box walking west from the origin with its own `SV_STEPSIZE = 32`, so the box stays on the `z = 0` line |
 | Guard test | `crates/openstrike-core/tests/collision.rs` → `every_waypoint_edge_is_walkable_at_floor_level`: for each of the 36 edges a standing player walks from node to node with the real `pmove` tick (`GUARD_MAX_TICKS = 320`) and must come within one radius; it failed on the box in the corridor (`47507721846`) and passes after the move |
 | Fixtures | `tests/data/physics_step18_golden.json` re-distilled from the `golden-traces` artifact of run `47508892215`: only `step_32u_box` changed (the player no longer starts on the box top; it stops at `x = −172`); `collision_golden`, `map_golden` and `astar_golden` re-compared against the same dump and identical |
+
+### M-6d — positional resolution (implemented, repo `0.0.10`, 2026-12-05)
+
+| Item | Real API / value |
+|---|---|
+| `collision::resolve_penetration(pos, crouch_height, &Broadphase) -> Option<Penetration>` | The "am I inside something?" query of finding `F-32`. **The tick never calls it**: the 14 `physics_step18` traces keep the frozen behaviour; `M-9` calls it on spawn and on every teleport, and the map tasks on a loaded spawn list |
+| `collision::Penetration` | `push: Vec3` (total displacement), `corrections: u8`, `triangles: u32` (examined; the test bounds it) |
+| Box model | `x ± PLAYER_RADIUS`, `y .. y + crouch_height`, `z ± PLAYER_RADIUS` — the same box every other query uses |
+| Depth per face | wall (`\|n.y\| < 0.3`): `PLAYER_RADIUS − signed_distance`, so a box whose axis sits on the face needs exactly one radius; floor (`n.y ≥ 0.3`): the feet below the plane; ceiling (`n.y ≤ −0.3`): the top above the plane. The probes start just behind the box face, so a touching box reports 0 instead of being lost to the `t < 1e-6` rule of `ray_triangle` |
+| Direction | Along the face normal, i.e. to the side the normal points to. The smallest depth wins; the lowest triangle index breaks a tie (map order, like every other query) |
+| Bounds | `PENETRATION_MAX_DIST` 104 (one box height plus its diameter: deeper is a map error and is left alone), `PENETRATION_MAX_ITERATIONS` 4 (a corner needs one push per face), query box `PLAYER_RADIUS + PENETRATION_MAX_DIST + 1` |
+| `PhysPlayer::resolve_penetration(&mut self, &Broadphase) -> bool` | Applies the push, removes the velocity component into the face, and takes `on_ground` from a fresh floor probe (`rest_on_floor`: step 10 of the tick without the movement), clearing the jump buffer and the coyote window so a press made before a spawn cannot fire |
+| Tests | `tests/penetration.rs`: both `x` faces and both `z` faces of the 32 u box, an open spawn untouched, a box whose axis is on a wall face pushed exactly one radius, the velocity filter, floors and ceilings on a synthetic grid, and the triangle bound. `tests/no_alloc.rs` runs the query inside `assert_no_alloc`; `tests/physics.rs` still proves the tick's traces are unchanged |
+| Not covered | The tick still resolves nothing by itself (parity), there is no moving geometry yet, and a box deeper than 104 units inside a face is reported rather than corrected |
 
 ---
 
@@ -526,7 +541,7 @@ opens a 6-tick (~94 ms) frictionless window. XZ cap 320 every air tick.
 | F-29 | `assets/textures/*.png` exist only on `origin/main`; map uses only `checker` in the audited checkout | `M-0` (sync) + `M-7` |
 | F-30 | 5c marked ✅ with its ceiling test skipped | **Closed by `M-6`**: the low-ceiling case runs on a synthetic floor + ceiling grid |
 | F-31 | **No head clearance while walking.** `phys_check_ceiling` has exactly one call site (`pmove.c:131`), the “want to stand up” branch of the crouch update. A standing player can walk under an overhang lower than 72 u with the head inside it, and `try_step_up` can climb into it: the step-up probe only looks downwards. Frozen parity: `pmove::tick` reproduces it by design. | **Open** — tracked by task `M-6c`, blocked by `PD-5` (block vs auto-crouch) |
-| F-32 | **No positional resolution at rest.** `collision_bloquear_pared` returns early when `|vel_xz| < 0.001` (`collision.c:140`), so a player standing still inside geometry is never pushed out; the frozen `step_32u_box` case shows it (starts at x = −100, inside the box, and walks out). Frozen parity: `block_walls` reproduces it. | **Open** — tracked by task `M-6d`; the function is wired by `M-9` on spawn and teleport |
+| F-32 | **No positional resolution at rest.** `collision_bloquear_pared` returns early when `|vel_xz| < 0.001` (`collision.c:140`), so a player standing still inside geometry is never pushed out; the frozen `step_32u_box` case shows it (starts at x = −100, inside the box, and walks out). Frozen parity: `block_walls` reproduces it. | **Closed by `M-6d`**: `collision::resolve_penetration` + `PhysPlayer::resolve_penetration`; `M-9` wires the call on spawn and teleport. The tick keeps the frozen behaviour (parity) |
 | F-31 | `SV_STEPSIZE` 18 → 32 on `origin/main` contradicts `06` | **PD-1** (user) |
 | F-32 | README stale (walls/step-up/ramps listed as pending; SDL2_mixer/libxmp steps missing) | `M-9` (rewrites README) |
 | F-33 | Guide used absolute user paths and had BOM/mojibake in `01_FLUJO_AGENTE.md` | Fixed in this rewrite |

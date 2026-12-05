@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.10] — 2026-12-05
+- M-6d: `collision::resolve_penetration` pushes a box that overlaps the map out through the nearest face (finding F-32), `PhysPlayer::resolve_penetration` applies the push with the velocity filter and a fresh floor probe, and the tick keeps the frozen behaviour; the query is allocation-free and bounded.
+
 ## [0.0.9] — 2026-12-05
 - M-6b: the 32 u box of `sala_prueba` moves 104 u west (to `x -220..-188`, same `z` band and height) off the complete waypoint graph, the `physics_step18` fixture is re-distilled from the CI dump, and `every_waypoint_edge_is_walkable_at_floor_level` walks all 36 edges with the real tick so geometry above the step height can never hide on an edge again.
 

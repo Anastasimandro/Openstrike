@@ -43,8 +43,8 @@
 
 use super::log;
 use super::{
-    block_walls, ceiling_blocked, detect_floor, try_step_up, Broadphase, CROUCH_HEIGHT_DUCK,
-    CROUCH_HEIGHT_STAND, SV_STEPSIZE,
+    block_walls, ceiling_blocked, detect_floor, resolve_penetration, try_step_up, Broadphase,
+    CROUCH_HEIGHT_DUCK, CROUCH_HEIGHT_STAND, GEOMETRIC_EPSILON, SV_STEPSIZE,
 };
 use crate::map::Map;
 use crate::math::{sqrt, Vec3};
@@ -381,6 +381,59 @@ impl PhysPlayer {
             self.ticks_on_ground = self.ticks_on_ground.saturating_add(1);
         } else {
             self.ticks_on_ground = 0;
+        }
+    }
+
+    /// Pushes the player out of geometry it was placed inside (finding F-32).
+    ///
+    /// Not part of [`Self::tick`]: the fourteen golden traces were recorded from
+    /// the frozen C tick, which cannot resolve penetration, so this is a separate
+    /// entry point that `M-9` calls after a spawn and after a teleport (and the
+    /// map tasks on a loaded spawn list).
+    ///
+    /// Returns `true` when it moved the player. The velocity component into the
+    /// face is removed and the ground state comes from a fresh floor probe, so
+    /// the next tick starts from a consistent state instead of a stale one.
+    pub fn resolve_penetration(&mut self, broadphase: &Broadphase) -> bool {
+        let Some(penetration) = resolve_penetration(self.pos, self.crouch_height, broadphase)
+        else {
+            return false;
+        };
+
+        self.pos = self.pos.add(penetration.push);
+        let length = penetration.push.length();
+        if length > GEOMETRIC_EPSILON {
+            let direction = penetration.push.scale(1.0 / length);
+            let into = self.vel.dot(direction);
+            if into < 0.0 {
+                self.vel = self.vel.sub(direction.scale(into));
+            }
+        }
+
+        self.rest_on_floor(broadphase);
+        true
+    }
+
+    /// Sets the ground state from a fresh floor probe, snapping the feet to it.
+    ///
+    /// Step 10 of [`Self::tick`] without the movement: the caller uses it after
+    /// moving the player by hand (spawn, teleport, penetration push). The jump
+    /// buffer and the coyote window are cleared on landing so that a press made
+    /// before the move cannot fire on the next tick.
+    fn rest_on_floor(&mut self, broadphase: &Broadphase) {
+        let floor = detect_floor(broadphase, self.pos, self.crouch_height);
+        let on_ramp =
+            floor.hit && floor.normal.y < RAMP_NORMAL_Y_MAX && floor.normal.y > RAMP_NORMAL_Y_MIN;
+        let snap_dist = if on_ramp { SV_STEPSIZE } else { 0.5 };
+
+        if floor.hit && self.pos.y <= floor.y + snap_dist && self.vel.y <= 0.0 {
+            self.pos.y = floor.y;
+            self.vel.y = 0.0;
+            self.on_ground = true;
+            self.coyote_ticks = 0;
+            self.jump_buffer_ticks = 0;
+        } else {
+            self.on_ground = false;
         }
     }
 

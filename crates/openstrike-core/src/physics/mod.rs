@@ -46,8 +46,8 @@ pub mod pmove;
 
 pub use broadphase::{Broadphase, Tri};
 pub use collision::{
-    block_walls, ceiling_blocked, closest_hit, detect_floor, ray_triangle, try_step_up, ClosestHit,
-    FloorHit, RayHit,
+    block_walls, ceiling_blocked, closest_hit, detect_floor, ray_triangle, resolve_penetration,
+    try_step_up, ClosestHit, FloorHit, Penetration, RayHit,
 };
 pub use pmove::{PhysInput, PhysPlayer};
 

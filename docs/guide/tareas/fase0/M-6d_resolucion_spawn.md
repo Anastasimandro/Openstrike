@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `M-6d` · Phase 0 — Foundations and Rust migration · Status: ⬜
+- ID: `M-6d` · Phase 0 — Foundations and Rust migration · Status: ✅
 - File: `tareas/fase0/M-6d_resolucion_spawn.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -122,3 +122,52 @@ The Rust port reproduces it (`M-6`).
 ## 15. Definition of done
 
 Scope implemented, criteria verified, docs updated, report written and **stop**.
+
+## 16. Result
+
+- **Commit:** `M-6d: push a box inside geometry out through the nearest face (0.0.10)`.
+- **CI:** the `Rust CI` run of that commit (`fmt`, `clippy`, `test-linux`,
+  `test-windows`, `miri`, `deny`, `fuzz-smoke`, `win7-build`, `wine-smoke`,
+  `linux-build`); the run id is recorded by the closing commit.
+- **Files:**
+  - `crates/openstrike-core/src/physics/collision.rs` — `resolve_penetration`,
+    `Penetration`, `face_penetration` and the bounds (`PENETRATION_MAX_DIST`,
+    `PENETRATION_MAX_ITERATIONS`, `PENETRATION_QUERY_REACH`).
+  - `crates/openstrike-core/src/physics/pmove.rs` —
+    `PhysPlayer::resolve_penetration` and the private `rest_on_floor`. `tick`
+    is untouched.
+  - `crates/openstrike-core/src/physics/mod.rs` — re-export.
+  - `crates/openstrike-core/tests/penetration.rs` (new) — 7 tests.
+  - `crates/openstrike-core/tests/no_alloc.rs` — the query inside
+    `assert_no_alloc`.
+- **Tests:** `cargo test -p openstrike-core` on Linux and Windows, `cargo miri
+  test -p openstrike-core`, and the whole pipeline, all in CI: this machine has
+  no linker (no MSVC build tools, no MinGW), so `cargo check` and `cargo test`
+  cannot run locally (`AGENTS.md` §6: CI is the only build authority). Only
+  `cargo fmt` ran here.
+- **Criteria:**
+  - Inside the 32 u box → out through the nearest face, then standing on the
+    floor (`a_spawn_inside_the_box_leaves_through_the_nearest_x_face`,
+    `a_spawn_inside_the_box_leaves_through_a_z_face`).
+  - An open spawn is untouched (`a_spawn_in_the_open_is_untouched`).
+  - The 14 `physics_step18` traces are unchanged: `tick` is not modified and
+    `golden_physics_step18_matches_the_c_trace` still replays them.
+  - The query allocates nothing (`tests/no_alloc.rs`) and 10,000 ticks still
+    allocate nothing (same file, unchanged scenario); both run under Miri.
+  - `06_REFERENCIA_GAME.md`, every constant and `legacy-c/**` are untouched.
+- **Findings:**
+  - §6 of this file still names `(-100, 0, 0)` as the spawn inside the 32 u
+    box. `M-6b` moved the box to `x ∈ [−220, −188]`, so that point is open floor
+    now; the tests use the real geometry (`(-210, 0, 0)` leaves through the west
+    face, `(-198, 0, 0)` through the east one).
+  - `cargo fmt --all` with the pinned nightly rewrites nine files outside this
+    task (`lib.rs`, `map/*`, `app/src/main.rs`, `tests/map_*`); they are left
+    untouched. The `fmt` job runs `cargo fmt --all` before `--check`, so it
+    never reports them (finding already in guide 3.5.0).
+  - `03_CODIGO_MAP.md` uses the labels `F-31` and `F-32` twice each for
+    unrelated findings; only the `F-32` this task closes was updated.
+    Renumbering the rest is a documentation task.
+  - `Cargo.lock` is untracked and not ignored in the working copy; CI generates
+    it (`generate-lockfile`), so it is not committed here.
+- **BUILD:** downloaded with `scripts/download_build.sh` after the green run;
+  the path is recorded by the closing commit.
