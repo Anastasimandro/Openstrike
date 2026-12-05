@@ -62,14 +62,14 @@ const TICK_DT: f32 = 1.0 / 64.0;
 /// acceleration ramp and for a nudge against geometry.
 const GUARD_MAX_TICKS: u32 = 320;
 
-/// Waypoint edges the guard walks.
+/// Waypoint edges the guard walks, if the target needs a cap.
 ///
 /// Miri interprets every instruction and the room has 36 edges, so it walks the
 /// first few; the Linux and the Windows job walk all of them.
 #[cfg(not(miri))]
-const GUARD_MAX_EDGES: usize = usize::MAX;
+const GUARD_MAX_EDGES: Option<usize> = None;
 #[cfg(miri)]
-const GUARD_MAX_EDGES: usize = 4;
+const GUARD_MAX_EDGES: Option<usize> = Some(4);
 
 // Miri interprets every instruction, so the randomised sweeps that the Linux
 // and Windows jobs run in milliseconds are cut down to a handful of cases
@@ -612,7 +612,7 @@ fn every_waypoint_edge_is_walkable_at_floor_level() {
                 continue;
             };
             edges += 1;
-            if edges > GUARD_MAX_EDGES {
+            if GUARD_MAX_EDGES.is_some_and(|limit| edges > limit) {
                 break 'edges;
             }
 
