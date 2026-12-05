@@ -182,7 +182,12 @@ bands beyond the grid. The deciding constraint is the frozen C test:
 | `e70d043` | guard rewritten to walk the edge with the real tick | `47507721846` ❌ on the guard (teeth) |
 | `d5919e7` | box moved along `z` (prescribed band) | `47508147012` ❌ legacy C climbs nothing |
 | `88b77ca` | box moved along `x`, `z` band kept | `47508892215` ✅ legacy C (oracle dump) |
-| closing commit | fixtures re-distilled, docs, versions | ✅ see `BUILD.json` of the downloaded build |
+| `8a0a239` | fixture re-distilled, docs, versions 0.0.9 / 3.5.0 | `47509175121` ❌ only the stale `EXPECTED_TRACE_HASH` |
+| `1b54428` | hash re-recorded, guard capped under Miri | `47510295474` ❌ clippy: the `usize::MAX` cap is an absurd comparison |
+| `92c027a` | cap as an `Option` | `47510755056` ✅ 12/12 jobs (Linux, Windows, Miri, Windows 7, Wine, fuzz, legacy C) |
+
+Build: `C:/Users/A/Proyectos/openstrike-juego/v0.0.9_2026-12-05_run-47510755056`
+(`scripts/download_build.sh ci.yml 47510755056`; `BUILD.json` names commit `92c027a`).
 
 ### Files
 
