@@ -199,7 +199,13 @@ bands beyond the grid. The deciding constraint is the frozen C test:
 ### Tests
 
 - `cargo test -p openstrike-core` (Linux + Windows) and Miri: green on the closing
-  commit; the guard runs in the normal suite (36 edges, ≤ 320 ticks each).
+  commit; the guard runs in the normal suite (36 edges, ≤ 320 ticks each) and
+  walks the first 4 under Miri, where every instruction is interpreted.
+- `EXPECTED_TRACE_HASH` re-recorded to `0x5c9845f0b92c0809`: the re-distilled
+  `step_32u_box` case changes the trace, and the Linux and the Windows job of
+  run `47509175121` both printed that value (H-19). The first run of the closing
+  commit failed only on this stale constant (`47509175121`), which is why the
+  docs commit follows it.
 - Golden parity `physics_step18` (14 cases, 3,312 ticks) at `1e-3` and the
   collision trace, both against the re-distilled fixtures.
 - `legacy-c.yml` green: the frozen C `physics_test` and `golden-check`.

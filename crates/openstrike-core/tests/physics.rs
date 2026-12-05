@@ -63,10 +63,12 @@ const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 /// Hash of the fourteen cases; it must be identical on Windows and Linux (H-19).
 ///
-/// Recorded from the Linux and the Windows job of run `47369341729`; both
-/// printed the same value, which is what H-19 needs.
+/// Re-recorded by `M-6b` from the Linux and the Windows job of run `47509175121`
+/// (both printed `0x5c9845f0b92c0809`), because the re-distilled `step_32u_box`
+/// case changes the trace. The previous value, `0x7f514f2908f262b8`, was the one
+/// of run `47369341729`.
 #[cfg(not(miri))]
-const EXPECTED_TRACE_HASH: u64 = 0x7f51_4f29_08f2_62b8;
+const EXPECTED_TRACE_HASH: u64 = 0x5c98_45f0_b92c_0809;
 
 /// A loaded map and the grid every query goes through.
 struct World {
