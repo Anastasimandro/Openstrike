@@ -32,7 +32,8 @@ use openstrike_core::map::Map;
 use openstrike_core::math::Vec3;
 use openstrike_core::physics::broadphase::Broadphase;
 use openstrike_core::physics::{
-    block_walls, ceiling_blocked, closest_hit, detect_floor, try_step_up, SV_STEPSIZE,
+    block_walls, ceiling_blocked, closest_hit, detect_floor, try_step_up, PhysInput, PhysPlayer,
+    PLAYER_RADIUS, SV_STEPSIZE,
 };
 use serde_json::Value;
 
@@ -54,11 +55,12 @@ const DUCK_HEIGHT: f32 = 36.0;
 /// `tick_dt` of the C dump; the wall query ignores it.
 const TICK_DT: f32 = 1.0 / 64.0;
 
-/// Walking speed of the waypoint guard: `SPEED_RUN` of `06`.
-const GUARD_SPEED: f32 = 250.0;
-
-/// Distance between guard samples along a waypoint edge.
-const GUARD_SAMPLE_STEP: f32 = 8.0;
+/// Ticks the waypoint guard allows for one edge.
+///
+/// The longest edge of the graph is 480 units long and the run speed of `06` is
+/// 250 u/s, so a clear edge needs 123 ticks; the budget leaves room for the
+/// acceleration ramp and for a nudge against geometry.
+const GUARD_MAX_TICKS: u32 = 320;
 
 // Miri interprets every instruction, so the randomised sweeps that the Linux
 // and Windows jobs run in milliseconds are cut down to a handful of cases
@@ -570,16 +572,20 @@ fn a_wall_inside_the_radius_blocks_and_slides() {
 
 /// Every waypoint edge must be walkable at floor level (`M-6b`).
 ///
-/// A consumer of the graph walks on the floor, not along the 36-unit waypoint
-/// height, so the guard places a standing player at floor level every
-/// [`GUARD_SAMPLE_STEP`] units of each edge of `sala_prueba` and asks the two
-/// questions a walking tick asks: [`block_walls`], and [`try_step_up`] when it
-/// corrected something. An edge fails when the player meets geometry the step
-/// height cannot climb: the 16-unit box is walked over (16 < `SV_STEPSIZE`),
-/// the 32-unit box is not.
+/// A consumer of the graph walks an edge with the real tick, so the guard lets
+/// one do it: a standing player starts on the floor at a waypoint node and is
+/// steered at the next node for up to [`GUARD_MAX_TICKS`] ticks of `pmove`
+/// (`block_walls`, `try_step_up` and the floor snap in the order of
+/// `sistemas/02`). An edge fails when the player cannot come within one radius
+/// of its target, which is what geometry taller than `SV_STEPSIZE` on the edge
+/// does; the 16-unit box is not, because step-up climbs it.
+///
+/// Sampling the segment point by point would be simpler but wrong in both
+/// directions: a sample cannot let the walker climb the 16-unit box, and a
+/// sample beside a corner is not a blocked edge.
 ///
 /// This is the test that would have caught the contradiction `M-6b` fixes: the
-/// room kept the 32-unit box on the `3 ↔ 4` corridor, and `SV_STEPSIZE` was
+/// room kept the 32-unit box on the `3 ↔ 5` corridor, and `SV_STEPSIZE` was
 /// pushed to 32 in `fb05b03` to make that work (`D-47`).
 #[test]
 fn every_waypoint_edge_is_walkable_at_floor_level() {
@@ -598,47 +604,34 @@ fn every_waypoint_edge_is_walkable_at_floor_level() {
             };
             edges += 1;
 
-            let delta = Vec3::new(
-                target.pos.x - node.pos.x,
-                0.0,
-                target.pos.z - node.pos.z,
-            );
-            let length = delta.length();
-            assert!(
-                length > GUARD_SAMPLE_STEP * 0.5,
-                "waypoints {from} and {to} are too close to sample"
-            );
-            let direction = delta.scale(1.0 / length);
-            let samples = (length / GUARD_SAMPLE_STEP).ceil().max(1.0);
-            let samples = samples as u32;
-
-            for sample in 0..=samples {
-                let t = sample as f32 / samples as f32;
-                let x = node.pos.x + delta.x * t;
-                let z = node.pos.z + delta.z * t;
-
-                // The floor the player would stand on: 0 in the room, 16 on the
-                // 16-unit box (the walker is already up there).
-                let floor = detect_floor(&broadphase, Vec3::new(x, 0.0, z), STAND_HEIGHT);
-                assert!(
-                    floor.hit,
-                    "edge {from} -> {to} sample {sample} has no floor at ({x}, {z})"
+            let mut player = PhysPlayer::at(Vec3::new(node.pos.x, 0.0, node.pos.z));
+            player.on_ground = true;
+            let mut closest = f32::INFINITY;
+            let mut reached = false;
+            for _ in 0..GUARD_MAX_TICKS {
+                let offset = Vec3::new(
+                    target.pos.x - player.pos.x,
+                    0.0,
+                    target.pos.z - player.pos.z,
                 );
-
-                let mut pos = Vec3::new(x, floor.y, z);
-                let mut vel = direction.scale(GUARD_SPEED);
-                let blocked =
-                    block_walls(&broadphase, &mut pos, &mut vel, TICK_DT, STAND_HEIGHT);
-                if !blocked {
-                    continue;
+                let distance = offset.length();
+                closest = closest.min(distance);
+                if distance <= PLAYER_RADIUS {
+                    reached = true;
+                    break;
                 }
-                assert!(
-                    try_step_up(&broadphase, &mut pos, direction, true, STAND_HEIGHT),
-                    "edge {from} -> {to} is not walkable: the player is blocked at \
-                     ({x}, {}, {z}) by a face taller than SV_STEPSIZE",
-                    floor.y
-                );
+                let input = PhysInput {
+                    wish_dir: offset.scale(1.0 / distance),
+                    ..PhysInput::default()
+                };
+                player.tick(&input, &map, &broadphase, TICK_DT);
             }
+            assert!(
+                reached,
+                "edge {from} -> {to} is not walkable at floor level: the player stopped \
+                 {closest} units short at {:?}",
+                player.pos
+            );
         }
     }
 
