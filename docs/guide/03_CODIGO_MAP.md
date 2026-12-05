@@ -178,6 +178,16 @@ Openstrike/
 | Fixtures | `tests/data/physics_step18_golden.json` — the 14 files of `golden/physics_step18` joined verbatim; `tests/data/collision_golden.json` is the step-18 dump |
 | CI | `legacy-c.yml` job `golden-check` copies the step-18 traces to `golden/step18/` before the 32 build overwrites them, and uploads `golden/` as the `golden-traces` artifact (7 days): that artifact is the oracle source |
 
+### M-6b — test-room geometry and the waypoint guard (implemented, repo `0.0.9`, 2026-12-05)
+
+| Item | Real API / value |
+|---|---|
+| 32 u box | `x ∈ [−220, −188]`, `z ∈ [−16, 16]`, top at `y = 32` — translated 104 u west from `x ∈ [−116, −84]`; the 6 faces and their winding are unchanged |
+| Why that place | the whole graph lives at `x ≥ −170`, so all 36 edges clear the box by 18 u (`PLAYER_RADIUS` 16 + 2); moving it along `z` cannot work: the diagonals `1↔6`, `2↔6`, `4↔6`, `3↔7`, `3↔8` cross any `z` band at that `x` |
+| Constraint kept | frozen `legacy-c/tests/physics_test.c` climbs the box walking west from the origin with its own `SV_STEPSIZE = 32`, so the box stays on the `z = 0` line |
+| Guard test | `crates/openstrike-core/tests/collision.rs` → `every_waypoint_edge_is_walkable_at_floor_level`: for each of the 36 edges a standing player walks from node to node with the real `pmove` tick (`GUARD_MAX_TICKS = 320`) and must come within one radius; it failed on the box in the corridor (`47507721846`) and passes after the move |
+| Fixtures | `tests/data/physics_step18_golden.json` re-distilled from the `golden-traces` artifact of run `47508892215`: only `step_32u_box` changed (the player no longer starts on the box top; it stops at `x = −172`); `collision_golden`, `map_golden` and `astar_golden` re-compared against the same dump and identical |
+
 ---
 
 # PART A — Legacy C code (frozen reference, commit `020517a`)
@@ -424,7 +434,9 @@ opens a 6-tick (~94 ms) frictionless window. XZ cap 320 every air tick.
   Call A* only when the target changes.
 - `sala_prueba.json`: 512×512×192 room; spawns 5+5 at z=−180; bomb site A NE,
   B SW; buy zones = north and south thirds; 9 waypoints in a 3×3 grid (y=36),
-  all connected; one ramp x∈[180,220], z∈[−40,40], y 0→18 (≈24°).
+  all connected; one ramp x∈[180,220], z∈[−40,40], y 0→18 (≈24°); two boxes,
+  a 16 u one at x∈[84,116], z∈[−16,16] and a 32 u one at x∈[−220,−188],
+  z∈[−16,16] (moved there by `M-6b`, see its block in Part B).
 
 ## A.7 `main.c` — loop and glue
 

@@ -3,6 +3,12 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.5.0] — 2026-12-05
+- `M-6b` closed: the 32 u box of the test room moved 104 u west, to `x ∈ [−220, −188]` with `z ∈ [−16, 16]` (along `x`, not along the `z` band the task proposed: the complete waypoint graph crosses every `z` band at that `x`, and the frozen `legacy-c/tests/physics_test.c` climbs the box walking west from the origin, so it must stay on the `z = 0` line).
+- New guard `every_waypoint_edge_is_walkable_at_floor_level`: every one of the 36 waypoint edges is walked at floor level with the real tick; it fails on the old asset (CI run `47507721846`) and passes on the new one.
+- `physics_step18_golden.json` re-distilled from the `golden-traces` artifact of run `47508892215` (only `step_32u_box` changed); `collision`, `map` and `astar` traces verified identical.
+- Findings: the `map_sala_prueba` dump of `golden-check` is not valid JSON (stray comma in `legacy-c/tests/golden_dump.c`), and the `fmt` job runs `cargo fmt --all` before `--check`, so it reformats instead of verifying.
+
 ## [3.4.0] — 2026-12-05
 - New tasks `M-6c` (head clearance, `F-31`, blocked by `PD-5`) and `M-6d` (positional resolution, `F-32`), both after `M-6b`.
 - Open decision `PD-5`: block the movement or auto-crouch when the box does not fit; recommendation is to block.

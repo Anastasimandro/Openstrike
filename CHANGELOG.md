@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.9] — 2026-12-05
+- M-6b: the 32 u box of `sala_prueba` moves 104 u west (to `x -220..-188`, same `z` band and height) off the complete waypoint graph, the `physics_step18` fixture is re-distilled from the CI dump, and `every_waypoint_edge_is_walkable_at_floor_level` walks all 36 edges with the real tick so geometry above the step height can never hide on an edge again.
+
 ## [0.0.8] — 2026-12-04
 - M-6: `pmove` port with the twelve-step tick, ramps, step-up, bhop window, coyote time, jump buffer, jump cut and the real crouch; `SV_STEPSIZE` kept at the 18 of `06` (PD-1 resolved, D-47); golden parity against the real C `physics_step18` trace, low-ceiling case executed, `phys-log` feature and the 10,000-tick no-alloc check.
 

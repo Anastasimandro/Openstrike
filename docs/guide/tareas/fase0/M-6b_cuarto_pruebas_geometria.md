@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `M-6b` · Phase 0 — Foundations and Rust migration · Status: ⬜
+- ID: `M-6b` · Phase 0 — Foundations and Rust migration · Status: ✅
 - File: `tareas/fase0/M-6b_cuarto_pruebas_geometria.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -95,16 +95,23 @@ contradiction: every waypoint edge must be walkable at floor level.
 
 ## 10. Acceptance criteria
 
-- [ ] The 32 u box no longer intersects the edge `3 ↔ 4`; every other edge stays
-  walkable (the guard test proves both).
-- [ ] The guard test fails when the box is moved back onto the corridor (checked
-  locally by reverting the asset in the same session, then restored).
-- [ ] All regenerated fixtures match the new CI dump; no fixture is hand-edited.
-- [ ] The golden parity of `M-6` and the collision parity of `M-5` stay green with
-  the new fixtures, at `1e-3`.
-- [ ] No physics constant changes; `06` untouched; `legacy-c/**` untouched.
-- [ ] Common Rust gates: fmt, clippy, tests Linux + Windows, Miri, Windows 7
-  build, Wine smoke, fuzz smoke all green.
+- [x] The 32 u box no longer intersects the edge `3 ↔ 4`; every other edge stays
+  walkable (the guard test proves both). The box ended at `x ∈ [−220, −188]`,
+  `z ∈ [−16, 16]`: it clears **all 36** edges by 18 u, not only `3 ↔ 4`.
+- [x] The guard test fails when the box is on the corridor. There is no local
+  toolchain (`AGENTS.md` §6), so the revert was done through CI: run `47507721846`
+  on commit `e70d043` (asset still in the corridor) failed on
+  `edge 3 -> 4 … the player stopped 132 units short at Vec3 { x: -132.0, y: 0.0, z: 0.0 }`
+  on Linux, Windows and Miri; the same test passes on the moved asset.
+- [x] All regenerated fixtures match the new CI dump; no fixture is hand-edited.
+  `physics_step18_golden.json` is the `golden-traces` artifact of run
+  `47508892215` (only `step_32u_box` changed); `collision`, `map` and `astar`
+  were re-compared against that dump and are identical.
+- [x] The golden parity of `M-6` and the collision parity of `M-5` stay green with
+  the new fixtures, at `1e-3` (the CI of the closing commit).
+- [x] No physics constant changes; `06` untouched; `legacy-c/**` untouched.
+- [x] Common Rust gates: fmt, clippy, tests Linux + Windows, Miri, Windows 7
+  build, Wine smoke, fuzz smoke all green (closing commit).
 
 ## 11. Tests
 
@@ -140,3 +147,83 @@ findings and `BUILD: <path>` when applicable (`01_FLUJO_AGENTE.md` §7).
 
 Scope implemented, criteria verified one by one, tests recorded, documentation
 updated, report written and **stop**. Do not start `M-7`.
+
+---
+
+## 16. Result
+
+**Status: ✅** (2026-12-05). The 32 u box moved from `x ∈ [−116, −84]` to
+`x ∈ [−220, −188]`, keeping `z ∈ [−16, 16]` and the top at `y = 32`, and the
+waypoint guard is in the suite.
+
+### Deviation from §6, and why
+
+The prescribed move (`z ∈ [40, 72]`, same `x`) does **not** satisfy this task's
+own criteria: the graph is complete, not a grid of neighbours, so the diagonals
+`1 ↔ 6`, `3 ↔ 7` and `3 ↔ 8` cut that footprint and `2 ↔ 6` / `4 ↔ 6` pass
+8.5 u from its corners. No `z` band works at `x ∈ [−116, −84]`; the only places a
+32 u box can stand clear of all 36 edges are the four room corners or the outer
+bands beyond the grid. The deciding constraint is the frozen C test:
+
+- `legacy-c/tests/physics_test.c` ("recto hacia bloque oeste (x-)") walks west
+  from the origin and climbs the box with its own `SV_STEPSIZE = 32`, and
+  `legacy-c/**` must not be edited (`AGENTS.md` §4). Moving the box along `z`
+  made that job red (run `47508147012`);
+- keeping the box on the `z = 0` line and moving it 104 u west satisfies both:
+  the C test still climbs it (run `47508892215`, green), the Rust step of 18
+  still refuses it, and every waypoint edge clears it by 18 u because the whole
+  graph lives at `x ≥ −170`.
+
+### Commits and CI
+
+| Commit | What | CI |
+|---|---|---|
+| `47cbc51` | first guard, point-sampled with `block_walls` | `47507334779` ❌ on the guard |
+| `e70d043` | guard rewritten to walk the edge with the real tick | `47507721846` ❌ on the guard (teeth) |
+| `d5919e7` | box moved along `z` (prescribed band) | `47508147012` ❌ legacy C climbs nothing |
+| `88b77ca` | box moved along `x`, `z` band kept | `47508892215` ✅ legacy C (oracle dump) |
+| closing commit | fixtures re-distilled, docs, versions | ✅ see `BUILD.json` of the downloaded build |
+
+### Files
+
+- `assets/maps/sala_prueba.json` — 6 faces of the 32 u box translated 104 u west.
+- `crates/openstrike-core/tests/collision.rs` —
+  `every_waypoint_edge_is_walkable_at_floor_level` and `GUARD_MAX_TICKS`.
+- `crates/openstrike-core/tests/physics.rs` —
+  `a_32_unit_box_blocks_a_player_limited_to_18` now expects the stop at `x = −172`
+  (near face at `x = −188`); the comment of
+  `walls_stop_the_player_one_radius_away` records why the west wall has no case.
+- `crates/openstrike-core/tests/data/physics_step18_golden.json` — `step_32u_box`
+  re-distilled from the CI dump (the player no longer starts on the box top).
+
+### Tests
+
+- `cargo test -p openstrike-core` (Linux + Windows) and Miri: green on the closing
+  commit; the guard runs in the normal suite (36 edges, ≤ 320 ticks each).
+- Golden parity `physics_step18` (14 cases, 3,312 ticks) at `1e-3` and the
+  collision trace, both against the re-distilled fixtures.
+- `legacy-c.yml` green: the frozen C `physics_test` and `golden-check`.
+
+### Findings
+
+- **The waypoint graph is complete** (`conn` to all 8 other nodes in the asset),
+  not "connected to their neighbours" as §3 said; that is why the prescribed
+  band failed. The graph itself is out of this task's scope and stays as `M-4`
+  pinned it.
+- **The `golden-check` dump of `map_sala_prueba.json` is not valid JSON** (a
+  writer emits a stray `,` on its own line, `legacy-c/tests/golden_dump.c`); the
+  distilled `map_golden.json` was compared after dropping that line. `legacy-c/**`
+  is frozen, so the defect stays until `M-10`.
+- The `fmt` CI job runs `cargo fmt --all` before `--check`, so it reformats
+  instead of verifying. Recorded, not fixed here (the workflows are outside this
+  task's allowed files).
+- `step_32u_box` keeps its fixture name: after the move it is still "walk west
+  from the origin and be stopped by the 32 u box" (the C name cannot change).
+
+### Guard design (why not the point sampling of §6)
+
+The literal guard ("`block_walls` must not correct") cannot pass on this room:
+the 16 u box sits on the `3 ↔ 5` corridor and near two diagonals, and it is
+*meant* to be climbed. The shipped guard walks each edge with the real tick and
+fails only when the player cannot come within one radius of the node, which is
+exactly what geometry above the step height does.

@@ -106,7 +106,7 @@ Rules:
 | `M-4` | Map loader, zones and waypoints/A* in Rust | `M-3` | ✅ | `tareas/fase0/M-4_mapa_zonas_waypoints.md` |
 | `M-5` | Collision queries and integrated broadphase | `M-4` | ✅ | `tareas/fase0/M-5_colision_broadphase.md` |
 | `M-6` | `pmove`, step-up, ramps and crouch with golden parity | `M-5` | ✅ | `tareas/fase0/M-6_pmove_paridad.md` |
-| `M-6b` | Test room: geometry vs the waypoint graph (the 32 u box crosses the edge `3 ↔ 4`) | `M-4`, `M-5`, `M-6` | ⬜ | `tareas/fase0/M-6b_cuarto_pruebas_geometria.md` |
+| `M-6b` | Test room: geometry vs the waypoint graph (the 32 u box crossed the edge `3 ↔ 4`) | `M-4`, `M-5`, `M-6` | ✅ | `tareas/fase0/M-6b_cuarto_pruebas_geometria.md` |
 | `M-6c` | Head clearance: a standing player cannot walk into a low space (`F-31`) | `M-6b`, **PD-5** | ⛔ | `tareas/fase0/M-6c_holgura_techo.md` |
 | `M-6d` | Positional resolution: a player inside geometry is pushed out (`F-32`) | `M-6b` | ⬜ | `tareas/fase0/M-6d_resolucion_spawn.md` |
 | `M-7` | Platform glue and renderer: window, GL 2.1 loader, shaders, map draw, PNG textures | `M-4`, `M-2` | ⬜ | `tareas/fase0/M-7_plataforma_renderer.md` |
