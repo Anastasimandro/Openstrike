@@ -3,6 +3,10 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.3.0] — 2026-12-05
+- New task `M-6b` (phase 0): move the 32 u box of the test room off the corridor so the waypoint edge `3 ↔ 4` is walkable again after `D-47`, regenerate the fixtures from CI, and add the guard test that every waypoint edge is walkable.
+- Findings `F-31` (no head clearance while walking) and `F-32` (no positional resolution at rest) recorded: both are C defects reproduced on purpose by the parity port, both open and unowned.
+
 ## [3.2.0] — 2026-12-04
 - `D-47`: the user resolved `PD-1` — `SV_STEPSIZE` stays at the **18** u of `06`; the `32` of `origin/main` is not ported. The PD-1 row is removed from `07_DECISIONES.md` §2 and the block table of `02_TAREAS.md` records the resolution.
 
