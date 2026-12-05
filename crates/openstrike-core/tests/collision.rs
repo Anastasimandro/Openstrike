@@ -54,6 +54,12 @@ const DUCK_HEIGHT: f32 = 36.0;
 /// `tick_dt` of the C dump; the wall query ignores it.
 const TICK_DT: f32 = 1.0 / 64.0;
 
+/// Walking speed of the waypoint guard: `SPEED_RUN` of `06`.
+const GUARD_SPEED: f32 = 250.0;
+
+/// Distance between guard samples along a waypoint edge.
+const GUARD_SAMPLE_STEP: f32 = 8.0;
+
 // Miri interprets every instruction, so the randomised sweeps that the Linux
 // and Windows jobs run in milliseconds are cut down to a handful of cases
 // there; the grid equivalence itself is still checked (`M-4` §11 does the
@@ -560,6 +566,83 @@ fn a_wall_inside_the_radius_blocks_and_slides() {
     ));
     assert_close(sliding_vel.x, 0.0, "the velocity into the wall");
     assert_close(sliding_vel.z, 120.0, "the velocity along the wall");
+}
+
+/// Every waypoint edge must be walkable at floor level (`M-6b`).
+///
+/// A consumer of the graph walks on the floor, not along the 36-unit waypoint
+/// height, so the guard places a standing player at floor level every
+/// [`GUARD_SAMPLE_STEP`] units of each edge of `sala_prueba` and asks the two
+/// questions a walking tick asks: [`block_walls`], and [`try_step_up`] when it
+/// corrected something. An edge fails when the player meets geometry the step
+/// height cannot climb: the 16-unit box is walked over (16 < `SV_STEPSIZE`),
+/// the 32-unit box is not.
+///
+/// This is the test that would have caught the contradiction `M-6b` fixes: the
+/// room kept the 32-unit box on the `3 ↔ 4` corridor, and `SV_STEPSIZE` was
+/// pushed to 32 in `fb05b03` to make that work (`D-47`).
+#[test]
+fn every_waypoint_edge_is_walkable_at_floor_level() {
+    let map = load();
+    let broadphase = Broadphase::build(&map);
+    let mut edges = 0_usize;
+
+    for (from, node) in map.waypoints.nodes().iter().enumerate() {
+        for &to in node.connections() {
+            // One direction is enough: the graph is symmetric (`M-4`).
+            if usize::from(to) <= from {
+                continue;
+            }
+            let Some(target) = map.waypoints.node(to) else {
+                continue;
+            };
+            edges += 1;
+
+            let delta = Vec3::new(
+                target.pos.x - node.pos.x,
+                0.0,
+                target.pos.z - node.pos.z,
+            );
+            let length = delta.length();
+            assert!(
+                length > GUARD_SAMPLE_STEP * 0.5,
+                "waypoints {from} and {to} are too close to sample"
+            );
+            let direction = delta.scale(1.0 / length);
+            let samples = (length / GUARD_SAMPLE_STEP).ceil().max(1.0);
+            let samples = samples as u32;
+
+            for sample in 0..=samples {
+                let t = sample as f32 / samples as f32;
+                let x = node.pos.x + delta.x * t;
+                let z = node.pos.z + delta.z * t;
+
+                // The floor the player would stand on: 0 in the room, 16 on the
+                // 16-unit box (the walker is already up there).
+                let floor = detect_floor(&broadphase, Vec3::new(x, 0.0, z), STAND_HEIGHT);
+                assert!(
+                    floor.hit,
+                    "edge {from} -> {to} sample {sample} has no floor at ({x}, {z})"
+                );
+
+                let mut pos = Vec3::new(x, floor.y, z);
+                let mut vel = direction.scale(GUARD_SPEED);
+                let blocked =
+                    block_walls(&broadphase, &mut pos, &mut vel, TICK_DT, STAND_HEIGHT);
+                if !blocked {
+                    continue;
+                }
+                assert!(
+                    try_step_up(&broadphase, &mut pos, direction, true, STAND_HEIGHT),
+                    "edge {from} -> {to} is not walkable: the player is blocked at \
+                     ({x}, {}, {z}) by a face taller than SV_STEPSIZE",
+                    floor.y
+                );
+            }
+        }
+    }
+
+    assert!(edges > 0, "the test room must connect its waypoints");
 }
 
 #[test]
