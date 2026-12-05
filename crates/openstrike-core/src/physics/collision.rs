@@ -87,22 +87,16 @@ const WALL_QUERY_VERTICAL: f32 = PLAYER_RADIUS + 2.0 * WALL_NORMAL_Y_MAX * PLAYE
 /// sorted so they reach the corrections in map order, as the C loop did.
 const BLOCK_MAX_CANDIDATES: usize = 1024;
 
-/// Largest penetration [`resolve_penetration`] resolves, in units.
-///
-/// A box deeper than this inside a face is a map error, not a spawn to fix
-/// quietly: the query leaves it alone and `M-9` reports it (`M-6d` §12). The
-/// value is one box height plus its diameter, the furthest a correction may
-/// move a spawn without teleporting it across a room.
-const PENETRATION_MAX_DIST: f32 = CROUCH_HEIGHT_STAND + 2.0 * PLAYER_RADIUS;
-
 /// Corrections one [`resolve_penetration`] call applies: a corner needs one per
 /// face, and a floor under a ceiling needs one each.
 const PENETRATION_MAX_ITERATIONS: u8 = 4;
 
-/// Half-width of the penetration query box: the largest correction plus the
-/// radius of the box itself, so no face that can resolve the penetration is
-/// missed.
-const PENETRATION_QUERY_REACH: f32 = PLAYER_RADIUS + PENETRATION_MAX_DIST + 1.0;
+/// Half-width of the penetration query box.
+///
+/// Only a face the box **straddles** can be resolved, so every hit point of a
+/// correction lies inside the box AABB expanded by one radius; the extra unit is
+/// the rounding margin of the other queries.
+const PENETRATION_QUERY_REACH: f32 = PLAYER_RADIUS + 1.0;
 
 /// A ray–triangle intersection: distance and normalised normal.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -403,24 +397,30 @@ pub fn block_walls(
 /// decides when to run it (`M-9`, on spawn and on every teleport).
 ///
 /// The box is `x ± PLAYER_RADIUS`, `y .. y + crouch_height`, `z ± PLAYER_RADIUS`.
-/// For every triangle the grid returns, the depth the box crosses that face is
+/// Only a face the box **straddles** counts: the box must have geometry on both
+/// sides of the face plane. That is what keeps the correction bounded and safe —
+/// a long probe would also reach the far face of a thin brush and push a player
+/// standing next to it straight through. With the straddle rule the depth is
 /// measured with the convention of [`block_walls`]:
 ///
 /// - a wall (`|normal.y| < 0.3`) must keep its axis one radius away from the
-///   face, so the depth is `PLAYER_RADIUS - distance` — a box whose axis is on
-///   the face needs exactly one radius;
-/// - a floor (`normal.y >= 0.3`) is crossed when the feet are below it, and a
-///   ceiling (`normal.y <= -0.3`) when the top of the box is above it; the box
-///   has no extent behind those faces, so the depth is the distance itself.
+///   face, so the depth is `PLAYER_RADIUS - distance`, between 0 and `2 ·
+///   PLAYER_RADIUS`; a box whose axis sits on the face needs exactly one radius;
+/// - a floor (`normal.y >= 0.3`) is crossed when the feet are below its plane and
+///   the top of the box above it, and a ceiling (`normal.y <= -0.3`) the other way
+///   round; there the box has no extent behind the face, so the depth is the
+///   distance from the feet (or from the top) to the plane.
 ///
 /// The push goes along the face normal, i.e. towards the free side, which is the
-/// side the normal points to. The smallest depth wins and the lowest triangle
-/// index breaks a tie, as in every other query. In a corner one push is not
-/// enough, so the query repeats up to [`PENETRATION_MAX_ITERATIONS`] times and
-/// returns the total.
+/// side the normal points to; on a thin face it may leave through either side,
+/// and that is why the caller uses this only on a spawn or a teleport. The
+/// smallest depth wins and the lowest triangle index breaks a tie, as in every
+/// other query. In a corner one push is not enough, so the query repeats up to
+/// [`PENETRATION_MAX_ITERATIONS`] times and returns the total.
 ///
-/// A face deeper than [`PENETRATION_MAX_DIST`] is left alone (see the constant),
-/// a box in the open returns `None`, and nothing is allocated (`D-38`).
+/// A box buried deeper than one radius inside a face is a map error: it no longer
+/// straddles the face, so it is left alone rather than tunnelled through. A box
+/// in the open returns `None`, and nothing is allocated (`D-38`).
 #[must_use]
 pub fn resolve_penetration(
     pos: Vec3,
@@ -473,7 +473,7 @@ fn smallest_face_depth(
         *examined = examined.saturating_add(1);
         let depth = face_penetration(pos, crouch_height, triangle);
         // A face that is touched but not crossed is not a correction.
-        if depth <= GEOMETRIC_EPSILON || depth > PENETRATION_MAX_DIST {
+        if depth <= GEOMETRIC_EPSILON {
             return true;
         }
         let better = match best {
@@ -495,11 +495,12 @@ fn smallest_face_depth(
 /// The probes start just behind the box face, so a box that is only touching the
 /// face still reports zero instead of being missed by the `t < 1e-6` rule of
 /// [`ray_triangle`]: the ray therefore returns the distance of the *box* to the
-/// face, not of its axis alone.
+/// face, not of its axis alone. A face the box does not straddle returns zero.
 fn face_penetration(pos: Vec3, crouch_height: f32, triangle: &Tri) -> f32 {
     let normal = triangle.normal;
     if normal.y.abs() < WALL_NORMAL_Y_MAX {
-        // A wall keeps the axis one radius away from its plane.
+        // A wall keeps the axis one radius away from its plane; only a box that
+        // straddles the face can be resolved, so the box spans the plane.
         let backstep = PLAYER_RADIUS + GEOMETRIC_EPSILON;
         let heights = [
             pos.y + WALL_RAY_EDGE_OFFSET,
@@ -515,6 +516,9 @@ fn face_penetration(pos: Vec3, crouch_height: f32, triangle: &Tri) -> f32 {
             };
             // Signed distance of the axis to the face: negative is inside.
             let distance = backstep - hit.t;
+            if distance <= -PLAYER_RADIUS || distance >= PLAYER_RADIUS {
+                continue;
+            }
             let depth = PLAYER_RADIUS - distance;
             if depth > deepest {
                 deepest = depth;
@@ -524,21 +528,29 @@ fn face_penetration(pos: Vec3, crouch_height: f32, triangle: &Tri) -> f32 {
     }
 
     if normal.y > 0.0 {
-        // A floor is crossed when the feet are below its plane.
+        // A floor is crossed when the feet are below its plane and the top of the
+        // box is above it.
         let orig = pos.sub(normal.scale(GEOMETRIC_EPSILON));
         let Some(hit) = ray_triangle(orig, normal, triangle.v0, triangle.v1, triangle.v2) else {
             return 0.0;
         };
-        return hit.t - GEOMETRIC_EPSILON;
+        let depth = hit.t - GEOMETRIC_EPSILON;
+        return if depth >= crouch_height { 0.0 } else { depth };
     }
 
-    // A ceiling is crossed when the top of the box is above its plane.
+    // A ceiling is crossed when the top of the box is above its plane and its feet
+    // are below it.
     let top = Vec3::new(pos.x, pos.y + crouch_height, pos.z);
     let orig = top.sub(normal.scale(GEOMETRIC_EPSILON));
     let Some(hit) = ray_triangle(orig, normal, triangle.v0, triangle.v1, triangle.v2) else {
         return 0.0;
     };
-    hit.t - GEOMETRIC_EPSILON
+    let depth = hit.t - GEOMETRIC_EPSILON;
+    if depth >= crouch_height {
+        0.0
+    } else {
+        depth
+    }
 }
 
 /// Climbs a flat step of up to [`SV_STEPSIZE`] units.

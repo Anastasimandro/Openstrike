@@ -131,8 +131,8 @@ Scope implemented, criteria verified, docs updated, report written and **stop**.
   `linux-build`); the run id is recorded by the closing commit.
 - **Files:**
   - `crates/openstrike-core/src/physics/collision.rs` — `resolve_penetration`,
-    `Penetration`, `face_penetration` and the bounds (`PENETRATION_MAX_DIST`,
-    `PENETRATION_MAX_ITERATIONS`, `PENETRATION_QUERY_REACH`).
+    `Penetration`, `face_penetration`, the straddle rule and the bounds
+    (`PENETRATION_MAX_ITERATIONS`, `PENETRATION_QUERY_REACH`).
   - `crates/openstrike-core/src/physics/pmove.rs` —
     `PhysPlayer::resolve_penetration` and the private `rest_on_floor`. `tick`
     is untouched.
@@ -156,6 +156,14 @@ Scope implemented, criteria verified, docs updated, report written and **stop**.
     allocate nothing (same file, unchanged scenario); both run under Miri.
   - `06_REFERENCIA_GAME.md`, every constant and `legacy-c/**` are untouched.
 - **Findings:**
+  - **The first implementation was wrong and CI caught it:** the wall probe
+    started one radius behind the axis and measured the plane distance, so the
+    *far* face of a thin brush also reported a penetration (64 u for a player
+    standing 0 u from the near face). The rule is now "only a face the box
+    straddles counts": a wall correction is bounded by `2 · PLAYER_RADIUS`, a
+    floor/ceiling one by the box height, and the query box shrinks to one radius.
+    A box buried deeper than one radius inside a face is a map error and is left
+    alone instead of being pushed through the brush; `M-9` reports it.
   - §6 of this file still names `(-100, 0, 0)` as the spawn inside the 32 u
     box. `M-6b` moved the box to `x ∈ [−220, −188]`, so that point is open floor
     now; the tests use the real geometry (`(-210, 0, 0)` leaves through the west

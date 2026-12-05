@@ -4,7 +4,7 @@ Format: `## [version] — date` and one bullet per change. The top entry must eq
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
 ## [3.5.1] — 2026-12-05
-- `M-6d` closed: `collision::resolve_penetration` pushes a box that overlaps the map out through the nearest face (`F-32`), `PhysPlayer::resolve_penetration` applies the push, filters the velocity and re-probes the floor, and the tick keeps the frozen behaviour so the 14 `physics_step18` traces are untouched.
+- `M-6d` closed: `collision::resolve_penetration` pushes a box that overlaps the map out through the nearest face (`F-32`), `PhysPlayer::resolve_penetration` applies the push, filters the velocity and re-probes the floor, and the tick keeps the frozen behaviour so the 14 `physics_step18` traces are untouched. Only a face the box straddles counts, so a correction is bounded (a wall by `2 · PLAYER_RADIUS`) and cannot tunnel a player standing next to a thin brush through it; the first CI run of the task proved that rule necessary.
 - `03_CODIGO_MAP.md` Part B gains the `M-6d` block (API, box model, depth per face, bounds, tests) and the status table row for `tests/penetration.rs`; the findings log closes `F-32`.
 - Task `M-6d` §6 still names `(-100, 0, 0)` as the spawn inside the 32 u box: `M-6b` moved that box to `x ∈ [−220, −188]`, so the point is open floor and the tests use the real geometry. Recorded in the task's Result.
 - Findings: `03_CODIGO_MAP.md` uses the labels `F-31` and `F-32` twice each for unrelated items (only the `F-32` closed here was updated); the `fmt` job still reformats before checking.

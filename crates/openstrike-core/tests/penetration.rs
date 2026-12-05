@@ -34,7 +34,6 @@ const MAP_JSON: &str = include_str!("../../../assets/maps/sala_prueba.json");
 /// The box `M-6b` left in the room: `x -220..-188`, `z -16..16`, top at `y = 32`.
 const BOX_MIN_X: f32 = -220.0;
 const BOX_MAX_X: f32 = -188.0;
-const BOX_TOP_Y: f32 = 32.0;
 
 /// Tolerance of the corrections: they are plane distances, so they are exact.
 const TOLERANCE: f32 = 1e-3;
@@ -99,7 +98,10 @@ fn a_spawn_inside_the_box_leaves_through_a_z_face() {
     let mut north = PhysPlayer::at(Vec3::new(-204.0, 0.0, 10.0));
     assert!(north.resolve_penetration(&grid));
     close(north.pos.z, 16.0 + PLAYER_RADIUS, "the north push");
-    assert!(north.pos.x > BOX_MAX_X, "the push must leave the box");
+    assert!(
+        resolve_penetration(north.pos, CROUCH_HEIGHT_STAND, &grid).is_none(),
+        "the box must be clear of the brush"
+    );
 
     let mut south = PhysPlayer::at(Vec3::new(-204.0, 0.0, -10.0));
     assert!(south.resolve_penetration(&grid));
