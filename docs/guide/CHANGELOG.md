@@ -8,6 +8,7 @@ the content of `VERSION` (`10_VERSIONES.md` §7).
 - `03_CODIGO_MAP.md` Part B gains the `M-6d` block (API, box model, depth per face, bounds, tests) and the status table row for `tests/penetration.rs`; the findings log closes `F-32`.
 - Task `M-6d` §6 still names `(-100, 0, 0)` as the spawn inside the 32 u box: `M-6b` moved that box to `x ∈ [−220, −188]`, so the point is open floor and the tests use the real geometry. Recorded in the task's Result.
 - Findings: `03_CODIGO_MAP.md` uses the labels `F-31` and `F-32` twice each for unrelated items (only the `F-32` closed here was updated); the `fmt` job still reformats before checking.
+- CI: `Rust CI` run `47521063365` on `b262841` is green in all twelve jobs; build downloaded as `v0.0.10_2026-12-05_run-47521063365`.
 
 ## [3.5.0] — 2026-12-05
 - `M-6b` closed: the 32 u box of the test room moved 104 u west, to `x ∈ [−220, −188]` with `z ∈ [−16, 16]` (along `x`, not along the `z` band the task proposed: the complete waypoint graph crosses every `z` band at that `x`, and the frozen `legacy-c/tests/physics_test.c` climbs the box walking west from the origin, so it must stay on the `z = 0` line).

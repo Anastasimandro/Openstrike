@@ -202,7 +202,8 @@ Openstrike/
 | Why the straddle rule | A longer probe also reaches the **far** face of a thin brush, so a spawn standing next to the box would be pushed through it: CI run of the first `M-6d` commit showed exactly that (the far face reported 64 u of penetration to a player 0 u from the near one) |
 | `PhysPlayer::resolve_penetration(&mut self, &Broadphase) -> bool` | Applies the push, removes the velocity component into the face, and takes `on_ground` from a fresh floor probe (`rest_on_floor`: step 10 of the tick without the movement), clearing the jump buffer and the coyote window so a press made before a spawn cannot fire |
 | Tests | `tests/penetration.rs`: both `x` faces and both `z` faces of the 32 u box, an open spawn untouched, a box whose axis is on a wall face pushed exactly one radius, the velocity filter, floors and ceilings on a synthetic grid, and the triangle bound. `tests/no_alloc.rs` runs the query inside `assert_no_alloc`; `tests/physics.rs` still proves the tick's traces are unchanged |
-| Not covered | The tick still resolves nothing by itself (parity), there is no moving geometry yet, and a box deeper than 104 units inside a face is reported rather than corrected |
+| Not covered | The tick still resolves nothing by itself (parity), there is no moving geometry yet, and a box that no longer straddles a face (buried deeper than one radius) is left alone instead of being pushed through the brush |
+| CI | run `47521063365` on `b262841`: all twelve jobs green (fmt, clippy, both test jobs, Miri, deny, fuzz smoke, win7, Wine, Linux) |
 
 ---
 

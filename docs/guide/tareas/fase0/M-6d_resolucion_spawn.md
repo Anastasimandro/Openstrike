@@ -125,10 +125,17 @@ Scope implemented, criteria verified, docs updated, report written and **stop**.
 
 ## 16. Result
 
-- **Commit:** `M-6d: push a box inside geometry out through the nearest face (0.0.10)`.
-- **CI:** the `Rust CI` run of that commit (`fmt`, `clippy`, `test-linux`,
-  `test-windows`, `miri`, `deny`, `fuzz-smoke`, `win7-build`, `wine-smoke`,
-  `linux-build`); the run id is recorded by the closing commit.
+- **Commits:** `29901ce` (first implementation, CI red: an unused constant in
+  the new test plus the far-face flaw below) and `b262841`
+  (`M-6d: bound the resolution to faces the box straddles (0.0.10)`), which is
+  the one this result describes.
+- **CI:** `Rust CI` run `47521063365` on `b262841` — **success**, all twelve
+  jobs: `version-check`, `generate-lockfile`, `fmt`, `clippy`,
+  `test-linux`, `test-windows`, `miri`, `deny`, `fuzz-smoke`,
+  `win7-build`, `wine-smoke`, `linux-build`.
+  The first run (`47518866558` on `29901ce`) was red in `clippy`,
+  `test-linux`, `test-windows` and `miri`: the single error was
+  `constant BOX_TOP_Y is never used` in the new test file (`-D warnings`).
 - **Files:**
   - `crates/openstrike-core/src/physics/collision.rs` — `resolve_penetration`,
     `Penetration`, `face_penetration`, the straddle rule and the bounds
@@ -177,5 +184,6 @@ Scope implemented, criteria verified, docs updated, report written and **stop**.
     Renumbering the rest is a documentation task.
   - `Cargo.lock` is untracked and not ignored in the working copy; CI generates
     it (`generate-lockfile`), so it is not committed here.
-- **BUILD:** downloaded with `scripts/download_build.sh` after the green run;
-  the path is recorded by the closing commit.
+- **BUILD:** `C:\Users\A\Proyectos\openstrike-juego\v0.0.10_2026-12-05_run-47521063365`
+  (`BUILD.json`: game `0.0.10`, guide `3.5.1`, commit `b262841`, run
+  `47521063365`, `exe_sha256` `22ef5f52…`).
