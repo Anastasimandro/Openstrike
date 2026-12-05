@@ -252,12 +252,17 @@ fn constants_match_the_game_reference() {
 /// Each clear wall stops the player exactly one radius away from it.
 ///
 /// The assertion is the final distance to the wall plane, not only that the
-/// limit was not crossed (`M-6` §10). The west direction is not a wall: the
-/// 32-unit box sits in the way, so it has its own test.
+/// limit was not crossed (`M-6` §10). All four walls are reachable along the
+/// centre lines now that the 32-unit box sits off the waypoint corridors
+/// (`M-6b`, x -220..-188, z 40..72); the box itself has its own test.
 #[test]
 fn walls_stop_the_player_one_radius_away() {
     let world = World::load();
     let directions = [
+        (
+            Vec3::new(-1.0, 0.0, 0.0),
+            Vec3::new(-ROOM_HALF_EXTENT, 0.0, 0.0),
+        ),
         (
             Vec3::new(0.0, 0.0, -1.0),
             Vec3::new(0.0, 0.0, -ROOM_HALF_EXTENT),
@@ -302,17 +307,19 @@ fn walls_stop_the_player_one_radius_away() {
 #[test]
 fn a_32_unit_box_blocks_a_player_limited_to_18() {
     let world = World::load();
-    let player = simulate(&world, Vec3::ZERO, &moving(-1.0, 0.0), 320);
+    // `M-6b` moved the box to x -220..-188, z 40..72, so the near face on this
+    // approach is the south one: walk north along the centre line x = -204.
+    let player = simulate(&world, Vec3::new(-204.0, 0.0, 0.0), &moving(0.0, 1.0), 320);
     assert!(
         player.pos.y <= 0.5,
         "the 32-unit box must not be climbed with SV_STEPSIZE = 18, y = {}",
         player.pos.y
     );
-    // Its near face is at x = -84, so the box stops the player at -68.
+    // The south face is at z = 40, so the box stops the player at 24.
     assert!(
-        (player.pos.x + 68.0).abs() <= 1.0,
-        "the player must stop one radius from the box face, x = {}",
-        player.pos.x
+        (player.pos.z - 24.0).abs() <= 1.0,
+        "the player must stop one radius from the box face, z = {}",
+        player.pos.z
     );
 }
 
