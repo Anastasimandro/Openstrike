@@ -94,14 +94,89 @@ Openstrike/
 | `.github/workflows/ci.yml` | ✅ created | `M-1` / `M-2` |
 | `core/src/lib.rs` | ✅ created | `M-1` |
 | `app/src/main.rs` | ✅ created | `M-1` |
-| `core/src/{math,types,fixed}.rs` | ⬜ not created | `M-3` |
-| `core/src/map/*` | ⬜ | `M-4` |
-| `core/src/physics/collision.rs`, `broadphase.rs` | ⬜ | `M-5` |
+| `core/src/{math,types,fixed}.rs` | ✅ created | `M-3` |
+| `core/tests/{no_alloc,math_parity,determinism}.rs`, `tests/support/counting_alloc.rs`, `tests/data/math_golden.json` | ✅ created | `M-3` |
+| `core/src/map/{mod,load,zones,waypoints}.rs` | ✅ created | `M-4` |
+| `core/tests/{map_golden,map_validation}.rs`, `tests/data/{map_golden,astar_golden}.json` | ✅ created | `M-4` |
+| `fuzz/{Cargo.toml,fuzz_targets/fuzz_map_load.rs,corpus/fuzz_map_load/*}` (outside the workspace) | ✅ created | `M-4` |
+| `core/src/physics/{mod,collision,broadphase}.rs` | ✅ created | `M-5` |
 | `core/src/physics/{pmove,log}.rs` | ⬜ | `M-6` |
 | `app/src/platform/gl.rs`, `renderer/*` | ⬜ | `M-7` |
 | `app/src/platform/audio.rs` | ⬜ | `M-8` |
 | `app/src/main.rs` (real loop) | ⬜ | `M-9` |
 | `net/src/*` (`openstrike-net`) | ⬜ | `13a-1`+ |
+
+### M-3 — core foundations (implemented, repo `0.0.5`, 2026-12-04)
+
+| Item | Real API / value |
+|---|---|
+| `types::TICK_RATE` | `u32 = 64` |
+| `types::TICK_DT` | `f32 = 1.0 / 64.0` (exact in `f32`) |
+| `math::sin_deg`, `cos_deg`, `atan2_deg`, `sqrt` | `libm::sinf/cosf/atan2f` plus `f32::sqrt` (IEEE-exact; `libm::sqrtf` uses `sqrtss` inline asm that Miri cannot run); the only trigonometry the crate may use |
+| `Vec3` | `new`, `ZERO`, `add`, `sub`, `scale`, `dot`, `cross`, `length`, `normalize` (zero/non-finite → `ZERO`, never `NaN`) |
+| `Mat4` | `m: [f32; 16]` column-major; `identity`, `mul`, `perspective`, `look_at`, `fps_view` |
+| `fixed::FixedVec<T: Copy + Default, N>` | `CAPACITY`, `new`, `push -> Result<(), Full>`, `pop`, `get`, `as_slice`, `clear` |
+| `fixed::Ring<T: Copy + Default, N>` | `CAPACITY`, overwriting `push`, `get(i)` from the oldest, `clear` |
+| `fixed::FixedStr<N>` | UTF-8, truncates on a character boundary; `push_char -> bool`, `push_str -> usize`, `from_text`, `as_str`, `clear` |
+| `fixed::Full` | overflow error (`Display` + `std::error::Error`) |
+| Tests | 20 unit tests; `no_alloc` (+ negative control); `math_parity` (C trace, `1e-5` relative); `determinism` (FNV-1a hash, H-19) |
+| Fixture | `crates/openstrike-core/tests/data/math_golden.json` — the fixed inputs of `golden_dump.c`; `golden/` is gitignored, so the trace is committed under `tests/data/` |
+
+### M-4 — map, zones and waypoints (implemented, repo `0.0.6`, 2026-12-04)
+
+| Item | Real API / value |
+|---|---|
+| `map::MAP_MAX_VERTICES` · `MAP_MAX_FACES` · `MAP_MAX_TEX_NAME` · `MAP_MAX_NAME` · `MAP_FORMAT_VERSION` · `MAP_MAX_SPAWNS_CT`/`_T` · `MAP_MAX_WAYPOINTS` · `MAP_MAX_CONNECTIONS` | `65_536` · `4_096` · `64` · `64` · `1` · `10`/`10` · `256` · `8` |
+| `MapVertex` | `#[repr(C)]` `pos: [f32; 3]`, `uv: [f32; 2]`, `light: [f32; 3]` — 32 B enforced by a compile-time `assert` (it is the VBO layout) |
+| `MapFace` | `vertex_start: u32`, `vertex_count: u32` (non-zero multiple of 3), `texture: FixedStr<64>` |
+| `Map` | `name`, `version`, `vertices: Box<[MapVertex; 65_536]>`, `faces: Box<[MapFace; 4_096]>`, `spawns_ct`/`spawns_t` + counts, `bomb_site_a`/`bomb_site_b`/`buy_zone_ct`/`buy_zone_t` as `Option<ZoneAabb>`, `bounds_min`/`bounds_max`, `waypoints: Graph`. The handle is ≈ 8 KB; the tables (≈ 2.4 MB) live on the heap |
+| `Map::from_json_bytes(&[u8]) -> Result<Box<Map>, MapError>` | `serde_json`, no `deny_unknown_fields`; UTF-8 BOM tolerated; a repeated key inside a face keeps its **first** value (the C prescan ignores the later one); every limit is an `Err`, never a truncation |
+| `Map::load(path)` | `std::fs::read` + `from_json_bytes` (init time only) |
+| `Map::validate()` | face ranges inside the vertex array + symmetric waypoint connections (load tolerates asymmetry, the test reports it) |
+| `MapError` | `Io`, `Json`, `LimitExceeded { what, value, max }`, `EmptyFace`, `FaceNotTriangulated`, `FaceRangeOutOfBounds`, `NonFinite`, `ConnectionOutOfRange`, `AsymmetricConnection`, `InternalBuffer` (`Display` + `std::error::Error`) |
+| Zones | `ZoneAabb::new`, `ZoneAabb::contains` (borders included); `Map::{is_bomb_site_a, is_bomb_site_b, can_buy_ct, can_buy_t}`, `Map::{spawn_ct, spawn_t}` → `Vec3::ZERO` when the index is out of range |
+| `waypoints::Graph` | 256 inline nodes in file order; `count`, `is_empty`, `nodes`, `node`, `push_node`, `nearest` (O(n) on squared distance, lowest index on a tie), `find_path(&mut AStarWork, from, to, &mut [u16]) -> usize`, `first_asymmetric`, `is_symmetric` |
+| `waypoints::AStarWork` | caller-owned work area (the C version used a `static`): cost/estimate/parent/open/closed/scratch, ≈ 6 KB on the stack, `new()`/`Default`, re-entrant |
+| Tests | `map_golden` (name, counts, bounds, spawns, zones, adjacency and the 81 ordered A* paths at `1e-6`; unknown keys; repeated key; every limit and malformed input; `validate`), `map_validation` (every asset: load, validate, symmetry, A* from each spawn; directory cross-check), `no_alloc` (zone queries + `find_path`), unit tests in `map/*` |
+| Fixtures | `tests/data/map_golden.json`, `tests/data/astar_golden.json` — distilled from `legacy-c/tests/golden_dump.c` (`dump_map`/`dump_astar`); `golden/` is gitignored, so they are committed like `math_golden.json` |
+| Fuzz | `fuzz/fuzz_targets/fuzz_map_load.rs` (crate outside the workspace), seed corpus `fuzz/corpus/fuzz_map_load/` (test room, truncated, minimal, invalid, garbage), CI job `fuzz-smoke` (60 s per push) |
+
+### M-5 — collision queries and integrated broadphase (implemented, repo `0.0.7`, 2026-12-04)
+
+| Item | Real API / value |
+|---|---|
+| `physics::SV_STEPSIZE` | `f32 = 18.0` (since `M-6`) — the value of `06`; PD-1 closed by `D-47`, so the `32` that `origin/main` gave the C code is not ported |
+| `physics::{PLAYER_RADIUS, WALL_NORMAL_Y_MAX, PARALLEL_EPSILON, MIN_RAY_DISTANCE, GEOMETRIC_EPSILON}` | `16.0` · `0.3` · `1e-6` · `1e-6` · `0.001` |
+| `physics::{STEP_UP_AHEAD_DIST, STEP_UP_RAY_MARGIN, STEP_UP_NORMAL_Y_MIN, STEP_UP_MIN_DELTA}` | `20.0` · `2.0` · `0.95` · `0.5` |
+| `physics::{CROUCH_HEIGHT_STAND, CROUCH_HEIGHT_DUCK, FLOOR_RAY_ORIGIN_FACTOR, FLOOR_MAX_DIST_MARGIN}` | `72.0` · `36.0` · `0.5` · `2.0` |
+| `physics::{CEILING_NORMAL_Y_MAX, CEILING_RAY_MARGIN}` | `-0.7` · `4.0` |
+| `broadphase::{MAX_CELLS_PER_AXIS, MIN_CELL_SIZE}` | `64.0` cells per axis · `32.0` units (`2 · PLAYER_RADIUS`); the cell is `max(largest extent / 64, 32)`, derived from the map |
+| `broadphase::Tri` | `v0`, `v1`, `v2`, `normal`, `mins`, `maxs` (72 B); normal and AABB precomputed at load; a degenerate triangle normalises to `Vec3::ZERO` |
+| `broadphase::Broadphase` | `Box<[Tri]>` plus compact cell lists (`starts`, `indices`); `build(&Map)`, `build_with_cell_size(&Map, f32)`, `build_brute_force(&Map)` (one cell), `build_from_vertices(&[[Vec3; 3]])` (soup, tests); `triangle_count`, `triangle`, `is_empty`, `cell_size`, `for_each_in_aabb`, `for_each_on_ray` (3D DDA), `for_each_on_segment` |
+| `collision::{RayHit, FloorHit, ClosestHit}` | `{ t, normal }` · `{ hit, y, normal }` (default = the C zeroed result) · `{ triangle, t, normal }` |
+| `collision::ray_triangle` | Möller–Trumbore, orientation-free, `t` in units of `dir`; parallel threshold `1e-6`; misses `t < 1e-6` |
+| `collision::closest_hit` | Lowest `t` over the grid, lower triangle index on a tie (the C face order) |
+| `collision::detect_floor` | Ray down from `pos.y + 0.5 · box`, reach `0.5 · box + SV_STEPSIZE + 2`; only `normal.y > 0` |
+| `collision::block_walls` | Wall when `abs(n.y) < 0.3`; ray along `−n` at `y + 2`, `y + box/2`, `y + box − 2`; push out to 16 and slide; candidates sorted in map order (cap `1024`, finding below) |
+| `collision::try_step_up` | Ray down from `pos + wish · 20 + (0, STEP + 2, 0)`; flat steps only (`n.y ≥ 0.95`); delta in `0.5..=STEP`; moves to the probed point |
+| `collision::ceiling_blocked` | Ray up from `pos.y + box`, reach `72 − box + 4`; ceiling when `normal.y < −0.7` |
+| Tests | `tests/collision.rs` — golden floor grid + wall + step-up, 10,000 ray and 1,000 box equivalences against `build_brute_force`, floor/walls/step-up/ceiling equivalence with two cell sizes, the 50,000-triangle bound, the empty map, floor and wall behaviour; `no_alloc` extended with all six queries |
+| Fixture | `tests/data/collision_golden.json` — distilled from `dump_collision` of `legacy-c/tests/golden_dump.c`; `golden/` is gitignored, so it is committed like `math_golden.json`. Since `M-6` it is the `SV_STEPSIZE = 18` dump: only the version field and the note differ from the step-32 one |
+
+### M-6 — `pmove`, crouch and the physics log (implemented, repo `0.0.8`, 2026-12-04)
+
+| Item | Real API / value |
+|---|---|
+| `physics::SV_STEPSIZE` | `f32 = 18.0` — the value of `06`; PD-1 resolved by `D-47` (the `32` of `origin/main` is not ported, `06` is not corrected) |
+| `pmove::PhysInput` | `wish_dir: Vec3`, `jump` (rising edge, owned by `M-9`), `jump_held`, `crouch`, `walk`; `Default` |
+| `pmove::PhysPlayer` | `pos`, `vel`, `on_ground`, `crouched`, `walking`, `ticks_on_ground: u8` (saturating), `coyote_ticks: u8`, `jump_buffer_ticks: u8`, `crouch_height`, `crouch_target`, `crouch_transition: u8`. `Default` initialises every field (closes F-21); `PhysPlayer::at(spawn)` is the C `phys_player_init` |
+| `PhysPlayer::tick(&PhysInput, &Map, &Broadphase, dt)` | The twelve steps of `sistemas/02_FISICA_Y_COLISIONES.md` §2 in order: save the ground flag, crouch, jump buffer, jump cut, jump decision, friction/acceleration or gravity + air strafe, integrate, block walls, step-up (only after a block and never on the jump tick), floor snap (`0.5` flat / `SV_STEPSIZE` on a ramp), coyote time, ticks-on-ground. `map` is kept for the `M-9` call site; the queries go through the grid |
+| `PhysPlayer::view_height` | `28 + 36 · clamp((crouch_height − 36) / 36, 0, 1)` → 28 ↔ 64 |
+| `pmove` constants | `SV_GRAVITY 800`, `SV_MAXVELOCITY 3500`, `SV_FRICTION 5.5`, `SV_STOPSPEED 80`, `SV_ACCELERATE 5.5`, `SV_AIRACCELERATE 12`, `AIR_WISH_SPEED 30`, `BHOP_MAX_SPEED 320`, `BHOP_GRACE_TICKS 6`, `SPEED_RUN 250`, `SPEED_WALK 130`, `SPEED_DUCK 85`, `JUMP_IMPULSE 301.993012`, `VIEW_HEIGHT_STAND 64`, `VIEW_HEIGHT_DUCK 28`, `JUMP_CUT_VEL 120`, `COYOTE_TICKS 2`, `JUMP_BUFFER_TICKS 3`, `CROUCH_TRANSITION_TICKS 8` (all from `06`, pinned by a test) |
+| `physics::log` | `EventKind` (`Crouch`, `JumpBuffer`, `Jump`, `Land`, `StepUp`, `Coyote`), `LogEntry { kind, pos, vel, value, crouch_height }`, `LOG_CAPACITY 512`; `event`, `jump`, `land`, `step_up`, `snapshot(&mut [LogEntry])`, `dropped()`, `clear()`. Cargo feature `phys-log` (off by default): off is an empty inline no-op, on is a thread-local fixed ring; neither writes a file and neither allocates (F-26, `D-40`) |
+| Tests | `tests/physics.rs`: golden replay of the 14 `physics_step18` cases (3,312 ticks, `1e-3` per component, flags and counters exact), constants against `06`, each clear wall at one radius, corner, ramp up/down, still on a ramp, crouch transition and view, crouched speed + 16-unit step, **low ceiling executed** on a synthetic floor + ceiling grid (F-30), jump beside a block, jump height and landing, no double jump, FNV trace hash (H-19). `tests/no_alloc.rs` runs 10,000 ticks |
+| Fixtures | `tests/data/physics_step18_golden.json` — the 14 files of `golden/physics_step18` joined verbatim; `tests/data/collision_golden.json` is the step-18 dump |
+| CI | `legacy-c.yml` job `golden-check` copies the step-18 traces to `golden/step18/` before the 32 build overwrites them, and uploads `golden/` as the `golden-traces` artifact (7 days): that artifact is the oracle source |
 
 ---
 
@@ -431,13 +506,13 @@ opens a 6-tick (~94 ms) frictionless window. XZ cap 320 every air tick.
 | F-21 | `physics_test` left `saltar_held` uninitialised | Closed by Rust (struct init is mandatory) — checked in `M-6` |
 | F-22 | `renderer_draw_frame(alpha)` ignores `alpha`; remote interpolation (14b-1) needs its own render time | Open — task `14b-1` |
 | F-23 | The map does not replace the code | Rule kept |
-| F-24 | `broadphase` unused and hard-coded to 512×512×192 | `M-5` |
+| F-24 | `broadphase` unused and hard-coded to 512×512×192 | Closed by `M-5` (bounds from the map, `u32` indices, every query goes through it) |
 | F-25 | Failed `audio_init()` aborts the game | `M-8` |
-| F-26 | `phys_log` writes files inside the tick | `M-6` (feature-gated) |
+| F-26 | `phys_log` writes files inside the tick | **Closed by `M-6`**: `physics::log` behind `phys-log`, buffered, no file I/O (`D-40`) |
 | F-27 | CI overwrites vendored `stb_image.h` from `master`; unpinned SDL2_mixer/`libxmp` downloads | `M-1`/`M-2` (`D-43`) |
 | F-28 | Checkout 4 commits behind `origin/main`; board said textures ✅ | `M-0` |
 | F-29 | `assets/textures/*.png` exist only on `origin/main`; map uses only `checker` in the audited checkout | `M-0` (sync) + `M-7` |
-| F-30 | 5c marked ✅ with its ceiling test skipped | `M-6` |
+| F-30 | 5c marked ✅ with its ceiling test skipped | **Closed by `M-6`**: the low-ceiling case runs on a synthetic floor + ceiling grid |
 | F-31 | `SV_STEPSIZE` 18 → 32 on `origin/main` contradicts `06` | **PD-1** (user) |
 | F-32 | README stale (walls/step-up/ramps listed as pending; SDL2_mixer/libxmp steps missing) | `M-9` (rewrites README) |
 | F-33 | Guide used absolute user paths and had BOM/mojibake in `01_FLUJO_AGENTE.md` | Fixed in this rewrite |

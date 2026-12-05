@@ -3,6 +3,9 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.2.0] — 2026-12-04
+- `D-47`: the user resolved `PD-1` — `SV_STEPSIZE` stays at the **18** u of `06`; the `32` of `origin/main` is not ported. The PD-1 row is removed from `07_DECISIONES.md` §2 and the block table of `02_TAREAS.md` records the resolution.
+
 ## [3.1.0] — 2026-12-02
 - Added the versioning system (`10_VERSIONES.md`, `VERSION`, this file) and decision `D-45`.
 - Added task `VER-01` (phase 0) that creates the repository and builds-folder side of the system; `M-0` now depends on it. Executable tasks: 79; total units: 95.

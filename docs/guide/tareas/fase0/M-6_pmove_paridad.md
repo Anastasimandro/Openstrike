@@ -66,13 +66,13 @@ Port `pmove` — including ramps, step-up, bhop, coyote time, jump buffer, jump 
 
 ## 10. Acceptance criteria
 
-- [ ] All golden traces of the chosen step size match within `1e-3` for every tick.
-- [ ] The 11 legacy cases and every crouch case pass; the low-ceiling case runs and passes (no skip anywhere in the test output).
-- [ ] The wall cases assert the final distance to the wall, not only that the limit was not crossed.
-- [ ] The trace hash is identical on Linux and Windows CI.
-- [ ] `tick` allocates nothing and does no file I/O in a release build (feature off).
-- [ ] No physics constant differs from `06` (a test compares the constants with the values of `06`).
-- [ ] Common Rust gates: `cargo fmt --check` and `cargo clippy -D warnings` clean; tests green on Linux and Windows CI; the Windows 7 build job green (import gate included); no `unsafe` in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`; the `no_alloc` test still passes.
+- [x] All golden traces of the chosen step size match within `1e-3` for every tick. (`physics_step18`: 14 cases, 3,312 ticks.)
+- [x] The 11 legacy cases and every crouch case pass; the low-ceiling case runs and passes (no skip anywhere in the test output). (`a_low_ceiling_blocks_standing_up`, synthetic floor + ceiling grid.)
+- [x] The wall cases assert the final distance to the wall, not only that the limit was not crossed. (`walls_stop_the_player_one_radius_away`, `a_32_unit_box_blocks_a_player_limited_to_18`.)
+- [x] The trace hash is identical on Linux and Windows CI. (`0x7f514f2908f262b8` on both, run `47501102217`.)
+- [x] `tick` allocates nothing and does no file I/O in a release build (feature off). (`the_physics_tick_does_not_allocate`, 10,000 ticks; `phys-log` off is an empty inline no-op.)
+- [x] No physics constant differs from `06` (a test compares the constants with the values of `06`). (`constants_match_the_game_reference`.)
+- [x] Common Rust gates: `cargo fmt --check` and `cargo clippy -D warnings` clean; tests green on Linux and Windows CI; the Windows 7 build job green (import gate included); no `unsafe` in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`; the `no_alloc` test still passes.
 
 ## 11. Tests
 
@@ -99,4 +99,62 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start `M-7`/`M-8`/`M-9`.
+
+## 16. Result
+
+**Status:** ✅ completed. Repository `0.0.8`, CI run `47501102217` green on every job
+(Tests Linux and Windows, clippy, fmt, Miri, Windows 7 build, Wine smoke, fuzz
+smoke, deny, version check).
+
+**Commits:** `e21534d` (publish the golden artifact), `7215d28` (the port and the
+version bump), `c1df050` and `f59eb94` (clippy and imports), `9c4a898` (keep the
+step-18 traces), `4179034` (collision fixture at 18), `69eea51` (trace hash).
+
+**BUILD:** `C:/Users/A/Proyectos/openstrike-juego/v0.0.8_2026-12-05_run-47501102217`
+
+**Files**
+
+- `crates/openstrike-core/src/physics/pmove.rs` (new): the constants of `06`,
+  `PhysInput`, `PhysPlayer` and the twelve-step tick.
+- `crates/openstrike-core/src/physics/log.rs` (new): buffered event log behind
+  the `phys-log` feature.
+- `crates/openstrike-core/src/physics/mod.rs`: `SV_STEPSIZE = 18.0` (`D-47`),
+  `pub mod pmove`/`log`, the re-exports and the constant test.
+- `crates/openstrike-core/Cargo.toml`: `[features] phys-log`.
+- `crates/openstrike-core/tests/physics.rs` (new): fourteen tests.
+- `crates/openstrike-core/tests/no_alloc.rs`: the 10,000-tick test.
+- `crates/openstrike-core/tests/data/physics_step18_golden.json` (new) and
+  `collision_golden.json` re-distilled from the step-18 C dump.
+- `.github/workflows/legacy-c.yml`: `golden-check` copies the step-18 traces to
+  `golden/step18/` and uploads `golden/` as the `golden-traces` artifact.
+
+**Tests**
+
+| Check | Result |
+|---|---|
+| Golden parity `physics_step18` | 14 cases, 3,312 ticks, `1e-3`, flags and counters exact |
+| Trace hash (H-19) | `0x7f514f2908f262b8` on Linux **and** Windows |
+| Low-ceiling crouch | executed on a synthetic floor + ceiling grid, no skip |
+| Wall distance | one radius from the plane, per wall; the 32 u box blocks at 18 |
+| `no_alloc` | 10,000 ticks with running, walking, crouching and jumping |
+| Constants | every value compared with `06` |
+
+**Findings closed:** F-21 (uninitialised `saltar_held`), F-26 (file I/O inside
+the tick), F-30 (skipped low-ceiling case).
+
+**Decision:** PD-1 resolved by the user in favour of `06` → `D-47` (18 u).
+
+**Reported, not changed**
+
+- The 32 u box of `sala_prueba` is not an automatic step with 18 u (`D-47`). The
+  new test `a_32_unit_box_blocks_a_player_limited_to_18` pins that; making it
+  jumpable or lowering it is map content work (`5a-3`, `19-*`).
+- `tick` keeps the `&Map` parameter for the `M-9` call site although the queries
+  only need the `Broadphase`.
+- `golden/step18/` in the artifact is the oracle channel for later parity tasks;
+  no C file was changed to get it.
+
+**Limits of this session:** nothing was compiled or run on this computer (no
+linker or C compiler); every result above comes from CI. The Wine smoke test is
+the only local-runtime check of the Windows binary.
 

@@ -101,11 +101,11 @@ Rules:
 | `VER-01` | Versioning system for the guide, the repository and the builds folder | — | ✅ | `tareas/fase0/VER-01_sistema_versiones.md` |
 | `M-0` | Sync with origin/main, freeze the C baseline and record golden traces | `VER-01` | ✅ | `tareas/fase0/M-0_baseline_congelado.md` |
 | `M-1` | Cargo workspace, pinned toolchain and quality-gate CI | `M-0` | ✅ | `tareas/fase0/M-1_workspace_ci.md` |
-| `M-2` | Windows 7 build pipeline (win7 target, import gate, Wine smoke, artifact) | `M-1` | 🟡 | `tareas/fase0/M-2_pipeline_win7.md` |
-| `M-3` | Core foundations: math, types, fixed containers, deterministic trig, no-alloc harness | `M-1` | ⬜ | `tareas/fase0/M-3_fundamentos_core.md` |
-| `M-4` | Map loader, zones and waypoints/A* in Rust | `M-3` | ⬜ | `tareas/fase0/M-4_mapa_zonas_waypoints.md` |
-| `M-5` | Collision queries and integrated broadphase | `M-4` | ⬜ | `tareas/fase0/M-5_colision_broadphase.md` |
-| `M-6` | `pmove`, step-up, ramps and crouch with golden parity | `M-5` | ⬜ | `tareas/fase0/M-6_pmove_paridad.md` |
+| `M-2` | Windows 7 build pipeline (win7 target, import gate, Wine smoke, artifact) | `M-1` | ✅ | `tareas/fase0/M-2_pipeline_win7.md` |
+| `M-3` | Core foundations: math, types, fixed containers, deterministic trig, no-alloc harness | `M-1` | ✅ | `tareas/fase0/M-3_fundamentos_core.md` |
+| `M-4` | Map loader, zones and waypoints/A* in Rust | `M-3` | ✅ | `tareas/fase0/M-4_mapa_zonas_waypoints.md` |
+| `M-5` | Collision queries and integrated broadphase | `M-4` | ✅ | `tareas/fase0/M-5_colision_broadphase.md` |
+| `M-6` | `pmove`, step-up, ramps and crouch with golden parity | `M-5` | ✅ | `tareas/fase0/M-6_pmove_paridad.md` |
 | `M-7` | Platform glue and renderer: window, GL 2.1 loader, shaders, map draw, PNG textures | `M-4`, `M-2` | ⬜ | `tareas/fase0/M-7_plataforma_renderer.md` |
 | `M-8` | Audio port with non-fatal initialisation | `M-7` | ⬜ | `tareas/fase0/M-8_audio.md` |
 | `M-9` | Main loop at 64 Hz, input and the parity gate | `M-6`, `M-7`, `M-8` | ⬜ | `tareas/fase0/M-9_bucle_y_puerta_paridad.md` |
@@ -231,7 +231,7 @@ Rules:
 | Language: C → Rust | Everything | **Decided** (D-32); executed by `M-0` … `M-10` |
 | Versioning system | Every task report | **Decided** (D-45); created by `VER-01` |
 | Windows 7 support | Build, release | **Decided** (D-33); verified by `M-2` and `W7-1` |
-| `SV_STEPSIZE` 18 vs 32 | `M-6`, `5a-3` semantics, maps | **OPEN — PD-1** (user decision needed before `M-6`) |
+| `SV_STEPSIZE` 18 vs 32 | `M-6`, `5a-3` semantics, maps | **Resolved**: **18** u, the value of `06` (PD-1 closed by `D-47`) |
 | Nightly pin date | `M-1`, `M-2` | **OPEN — PD-2** (decided by the `M-2` spike) |
 | Game implementation beyond the migration / Phase H | Phases 2–4 | Blocked until the user authorises it |
 
