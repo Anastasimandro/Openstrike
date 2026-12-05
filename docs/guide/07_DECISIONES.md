@@ -320,6 +320,7 @@ Source: `tareas/fase0/M-6_pmove_paridad.md`, `02_TAREAS.md` §10.
 
 | ID | Question | Recommendation | Blocks |
 |---|---|---|---|
+| **PD-5** | A standing player walking into a space shorter than the box (`F-31`): **block** the movement so the crouch key is the only way in, or **auto-crouch** and let the player in | **Block** (option A of `M-6c`): no new rule, the box height stays the one the crouch key produces, and switching to auto-crouch later is additive. Auto-crouch needs the 8-tick transition to still apply or it teleports the head | `M-6c` |
 | **PD-3** | Authorisation to start phases 2–4 (the old "Phase H") after the migration | The user decides when `M-9` is ✅ | Phases 2–4 |
 | **PD-4** | Confirm D-42 (defuse progress lost) | Confirm | `10c` |
 
