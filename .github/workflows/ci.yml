@@ -306,8 +306,6 @@ jobs:
         run: bash scripts/fetch_pins.sh
       - name: Build for Windows 7
         run: cargo win7
-      - name: Run import table gate on game binary
-        run: bash scripts/check_win7_imports.sh target/x86_64-win7-windows-gnu/release
       - name: Prepare artifact (flat layout)
         run: |
           ARTIFACT_DIR="target/x86_64-win7-windows-gnu/release"
@@ -318,6 +316,11 @@ jobs:
           cp deps/windows/SDL2_ttf/bin/SDL2_ttf.dll artifact/
           cp deps/windows/libxmp.dll artifact/
           cp -r assets artifact/
+      - name: Run import table gate on the shipped binaries
+        # M-8: the gate covers the four shipped DLLs (SDL2, SDL2_mixer,
+        # SDL2_ttf, libxmp) as well as the game binary, so a DLL that needs
+        # Windows 8+ APIs fails the build instead of the player's machine.
+        run: bash scripts/check_win7_imports.sh artifact
       - uses: actions/upload-artifact@v4
         with:
           name: openstrike-windows-x64

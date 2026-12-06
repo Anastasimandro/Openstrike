@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.12] — 2026-12-06
+- M-8: audio ported with a non-fatal contract (finding F-25 closed) — `platform/audio.rs` `Audio::new` cannot fail: no device, a busy device or an unknown driver logs one warning and makes every call a no-op; a fixed 64-slot sound table so `play` allocates nothing, 32 mixer channels at 44.1 kHz stereo, and `Drop` frees the chunks then closes the device exactly once. New `audio_optional`/`audio_dummy` tests (`SDL_AUDIODRIVER=dummy` and an unknown driver, plus the allocation check), and the Windows 7 import gate now examines the packaged exe **and** the four shipped DLLs. Finding F-36 recorded: `assets/sounds/test.wav` is not a WAV file.
+
 ## [0.0.11] — 2026-12-06
 - M-7: platform glue and renderer ported to Rust — SDL2 window and GL 2.1 context, `platform/gl.rs` safe wrappers with object counters, GLSL 1.20 program, one static VBO grouped into one batch per material (test room: 9 draw calls, budget ≤ 10), PNG textures with the 512×512 limit and the visible checkerboard fallback, the test room renamed to its nine PNGs (finding F-29), and the `gl-smoke` CI job under Xvfb + Mesa (non-background pixels, screenshot, zero allocation in `draw_frame`, ten reloads without a GL leak).
 

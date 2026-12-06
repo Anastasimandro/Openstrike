@@ -14,11 +14,15 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-//! Platform glue: the SDL2 window and the OpenGL 2.1 entry points.
+//! Platform glue: the SDL2 window, the OpenGL 2.1 entry points and audio.
 //!
 //! `gl.rs` is the only module of the application that may contain `unsafe`
-//! (`04_REFERENCIA_C99.md` §3); `window.rs` stays on the safe `sdl2` API.
-//! Audio joins this module in `M-8`.
+//! (`04_REFERENCIA_C99.md` §3); `window.rs` and `audio.rs` stay on the safe
+//! `sdl2` API.
+//!
+//! `audio.rs` (`M-8`) is optional by contract: a missing device or a mixer
+//! that cannot open disables sound instead of aborting the game (`D-39`).
 
+pub mod audio;
 pub mod gl;
 pub mod window;
