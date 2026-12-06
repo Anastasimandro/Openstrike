@@ -163,7 +163,10 @@ jobs:
     needs: generate-lockfile
     env:
       # `sdl2-sys` looks SDL2 up with vcpkg on MSVC (feature `sdl2-vcpkg`).
+      # vcpkg-rs defaults to the `x64-windows-static-md` triplet; the job
+      # installs the DLL triplet, so ask for dynamic linking explicitly.
       VCPKG_ROOT: C:\vcpkg
+      VCPKGRS_DYNAMIC: "1"
     steps:
       - uses: actions/checkout@v4
       - name: Download lockfile
