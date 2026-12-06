@@ -1,0 +1,98 @@
+# Scheduled long fuzz runs for OpenStrike (task I-1)
+# Copyright (c) 2026 OpenStrike Project
+# fuzz.yml is part of OpenStrike.
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+#
+# Every parser and decoder of the project owns a target in
+# `fuzz/fuzz_targets/` (`04_REFERENCIA_C99.md` §12, created with
+# `scripts/new_fuzz_target.sh`). This workflow discovers them by itself, so a
+# new target needs no edit here; the 60 s smoke run of a push stays in `ci.yml`.
+
+name: Fuzz (scheduled)
+
+on:
+  schedule:
+    # Mondays, 03:00 UTC. Ten minutes per target, well past the smoke run.
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+env:
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_NET_GIT_FETCH_WITH_CLI: true
+
+jobs:
+  # ------------------------------------------------------------
+  # Discover the targets, so the matrix never drifts from the tree
+  # ------------------------------------------------------------
+  targets:
+    name: List fuzz targets
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.list.outputs.targets }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read fuzz/fuzz_targets
+        id: list
+        run: |
+          targets=$(ls fuzz/fuzz_targets/*.rs | xargs -n1 basename | sed 's/\.rs$//' \
+                    | jq -R -s -c 'split("\n") | map(select(length > 0))')
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+          echo "fuzz targets: $targets"
+
+  # ------------------------------------------------------------
+  # Ten minutes per target, crashing input kept as an artifact
+  # ------------------------------------------------------------
+  fuzz:
+    name: Fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    needs: targets
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.targets.outputs.targets) }}
+    env:
+      # The workflow-wide `-D warnings` of ci.yml breaks `cargo install` and the
+      # libFuzzer build; the fuzz crate is not part of the lint gate.
+      RUSTFLAGS: ""
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-10-14
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: fuzz-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'fuzz/Cargo.toml') }}
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: Fuzz ${{ matrix.target }} for 10 minutes
+        run: |
+          cargo fuzz run "${{ matrix.target }}" -- \
+            -max_total_time=600 -rss_limit_mb=2048 -print_final_stats=1
+      - name: Keep the crashing input
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crash-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}/
+          if-no-files-found: warn
+          retention-days: 30

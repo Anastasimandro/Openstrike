@@ -228,7 +228,122 @@ jobs:
             target
           key: cargo-${{ runner.os }}-${{ needs.generate-lockfile.outputs.lockfile-hash }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Run Miri on openstrike-core
-        run: cargo miri test -p openstrike-core --locked
+        # I-1: every module of the core crate — the unit tests of `src/`
+        # (`--lib`) and the integration tests of `tests/` (`--tests`). Miri
+        # interprets every instruction, so the long randomised sweeps are cut
+        # down under `cfg(miri)` in the tests themselves (`tests/collision.rs`);
+        # the checks stay the same. This job is part of the `summary` gate.
+        run: cargo miri test -p openstrike-core --locked --lib --tests
+
+  # ------------------------------------------------------------
+  # AddressSanitizer on the unsafe glue (I-1)
+  #
+  # `platform/gl.rs` is the only module of the application with `unsafe`, so
+  # this job instruments the `openstrike` crate and runs its whole test set:
+  # the audio tests and `tests/gl_asan.rs`, which hands the driver a vertex
+  # buffer, a texture, two shader sources and a full framebuffer readback under
+  # Xvfb + Mesa. The core crate is not covered here (it forbids `unsafe`);
+  # Miri covers it. `docs/QUALITY.md` §2 documents the gate.
+  # ------------------------------------------------------------
+  asan:
+    name: ASan (unsafe glue)
+    runs-on: ubuntu-latest
+    needs: generate-lockfile
+    env:
+      # A job-level `RUSTFLAGS` replaces the workflow-wide `-D warnings`: the
+      # sanitizer flag has to reach the rebuilt standard library, and denying
+      # warnings inside `std` is not this job's gate (`clippy` owns that).
+      RUSTFLAGS: "-Zsanitizer=address"
+      # Halt at the first report. Leak detection stays on: the suppression file
+      # below names system libraries only, never an OpenStrike symbol.
+      ASAN_OPTIONS: "detect_leaks=1:halt_on_error=1:detect_odr_violation=0"
+      LSAN_OPTIONS: "suppressions=${{ runner.temp }}/lsan.supp"
+      LIBGL_ALWAYS_SOFTWARE: 1
+      SDL_VIDEODRIVER: x11
+      SDL_AUDIODRIVER: dummy
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download lockfile
+        uses: actions/download-artifact@v4
+        with:
+          name: cargo-lockfile
+      - name: Install toolchain with rust-src
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-10-14
+          components: rust-src
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: asan-${{ runner.os }}-${{ needs.generate-lockfile.outputs.lockfile-hash }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -y --fix-missing
+          sudo apt-get install -y libsdl2-dev libsdl2-mixer-dev libsdl2-ttf-dev \
+            libgl-dev libgl1-mesa-dri libglx-mesa0 xvfb
+      - name: Write the LSan suppressions (system libraries only)
+        run: |
+          cat > "${{ runner.temp }}/lsan.supp" <<'SUPP'
+          # OpenStrike I-1: every entry is a system library, never project code.
+          # Mesa's software driver, X11 and the audio/desktop stack keep
+          # process-lifetime caches that would otherwise hide a real report.
+          leak:libGL
+          leak:libgallium
+          leak:libLLVM
+          leak:libdrm
+          leak:libX11
+          leak:libxcb
+          leak:libxshmfence
+          leak:libSDL2
+          leak:libasound
+          leak:libdbus
+          leak:libpulse
+          SUPP
+          cat "${{ runner.temp }}/lsan.supp"
+      - name: Run the tests of the platform glue under ASan
+        # `-Zbuild-std` rebuilds `std` with the sanitizer, so the whole process
+        # is instrumented; `xvfb-run` gives the GL tests their context.
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            cargo test -p openstrike --locked --target x86_64-unknown-linux-gnu \
+              -Zbuild-std --features gl-smoke
+
+  # ------------------------------------------------------------
+  # The allocation gate (I-1, H-18)
+  #
+  # The tick and the collision queries of the core must not touch the heap. The
+  # test runs in release mode, because that is the profile the game ships.
+  # ------------------------------------------------------------
+  no-alloc:
+    name: No allocation (release)
+    runs-on: ubuntu-latest
+    needs: generate-lockfile
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download lockfile
+        uses: actions/download-artifact@v4
+        with:
+          name: cargo-lockfile
+      - name: Install toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-10-14
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-${{ runner.os }}-${{ needs.generate-lockfile.outputs.lockfile-hash }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Count the allocations of the hot paths
+        run: cargo test -p openstrike-core --locked --release --test no_alloc
 
   # ------------------------------------------------------------
   # cargo-deny (licenses only) - advisory check disabled due to CVSS 4.0 parsing issue; bans disabled due to transitive dependency complexity
@@ -517,7 +632,7 @@ jobs:
   summary:
     name: Summary
     runs-on: ubuntu-latest
-    needs: [generate-lockfile, fmt, clippy, test-linux, test-windows, miri, deny, fuzz-smoke, gl-smoke, version-check, legacy-c, win7-build, wine-smoke]
+    needs: [generate-lockfile, fmt, clippy, test-linux, test-windows, miri, asan, no-alloc, deny, fuzz-smoke, gl-smoke, version-check, legacy-c, win7-build, wine-smoke]
     if: always()
     steps:
       - name: Check all jobs passed
@@ -528,6 +643,8 @@ jobs:
           echo "test-linux: ${{ needs.test-linux.result }}"
           echo "test-windows: ${{ needs.test-windows.result }}"
           echo "miri: ${{ needs.miri.result }}"
+          echo "asan: ${{ needs.asan.result }}"
+          echo "no-alloc: ${{ needs.no-alloc.result }}"
           echo "deny: ${{ needs.deny.result }}"
           echo "fuzz-smoke: ${{ needs.fuzz-smoke.result }}"
           echo "gl-smoke: ${{ needs.gl-smoke.result }}"
@@ -540,6 +657,8 @@ jobs:
              [ "${{ needs.test-linux.result }}" != "success" ] || \
              [ "${{ needs.test-windows.result }}" != "success" ] || \
              [ "${{ needs.miri.result }}" != "success" ] || \
+             [ "${{ needs.asan.result }}" != "success" ] || \
+             [ "${{ needs.no-alloc.result }}" != "success" ] || \
              [ "${{ needs.deny.result }}" != "success" ] || \
              [ "${{ needs.fuzz-smoke.result }}" != "success" ] || \
              [ "${{ needs.gl-smoke.result }}" != "success" ] || \

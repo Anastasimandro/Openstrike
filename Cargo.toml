@@ -21,7 +21,7 @@ members = ["crates/*"]
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.0.13"
+version = "0.0.14"
 name = "openstrike"
 description = "OpenStrike — a tactical FPS"
 license = "GPL-3.0-or-later"

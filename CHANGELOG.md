@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [0.0.14] — 2026-12-06
+- I-1: the gates the compiler cannot give. Job `asan` runs the `openstrike` crate (the only `unsafe` is `platform/gl.rs`) with `-Zsanitizer=address` and `-Zbuild-std` under Xvfb + Mesa, `halt_on_error=1`, leak detection on with LSan suppressions that name system libraries only; `tests/gl_asan.rs` drives the vertex buffer, the texture, both shader sources with their 1 KiB info logs, one draw and a full framebuffer readback.
+- Job `no-alloc` runs the allocation harness in **release** (the profile the game ships) and `miri` now covers `--lib --tests`, i.e. every module of the core, with the long randomised sweeps cut under `cfg(miri)`. Both are part of the `summary` gate.
+- New `.github/workflows/fuzz.yml`: weekly 10-minute run per target (600 s, `rss_limit_mb=2048`), the matrix read from `fuzz/fuzz_targets/*.rs` so a new target needs no workflow edit, and the crashing input uploaded as `fuzz-crash-<target>`.
+- New `scripts/new_fuzz_target.sh` (target + `[[bin]]` + seed corpus, GPLv3 header) and `docs/QUALITY.md` (every gate, its command and the suppression policy); `04_REFERENCIA_C99.md` §12 makes the per-task fuzz target a rule.
+
 ## [0.0.13] — 2026-12-06
 - M-9: the real loop — `main.rs` ports `main.c`: `SDL` handle, window and GL context, renderer, map, textures, optional audio, player, then the 64 Hz accumulator with the 250 ms frame clamp (a 60 s pause owes 16 ticks, not 3,840), event-driven input (W/A/S/D, LCTRL, LSHIFT, ESC, focus loss releases the keys) and the **jump edge consumed after the physics tick**, so two ticks in one frame cannot jump twice. Camera from `pos.y + view_height()`, and `resolve_penetration` on spawn (`F-32` wired where `M-6d` asked).
 - `platform/file_log.rs`: `openstrike.log` next to the exe, truncated at every start (first line = version banner), and a panic hook that writes `crash.txt` with thread, location and message; both are best effort, a read-only folder only costs the log. `#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]` keeps the console out of the Windows release (finding A.7).
