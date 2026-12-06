@@ -257,7 +257,6 @@ jobs:
       # Halt at the first report. Leak detection stays on: the suppression file
       # below names system libraries only, never an OpenStrike symbol.
       ASAN_OPTIONS: "detect_leaks=1:halt_on_error=1:detect_odr_violation=0"
-      LSAN_OPTIONS: "suppressions=${{ runner.temp }}/lsan.supp"
       LIBGL_ALWAYS_SOFTWARE: 1
       SDL_VIDEODRIVER: x11
       SDL_AUDIODRIVER: dummy
@@ -288,7 +287,7 @@ jobs:
             libgl-dev libgl1-mesa-dri libglx-mesa0 xvfb
       - name: Write the LSan suppressions (system libraries only)
         run: |
-          cat > "${{ runner.temp }}/lsan.supp" <<'SUPP'
+          cat > "$RUNNER_TEMP/lsan.supp" <<'SUPP'
           # OpenStrike I-1: every entry is a system library, never project code.
           # Mesa's software driver, X11 and the audio/desktop stack keep
           # process-lifetime caches that would otherwise hide a real report.
@@ -304,8 +303,12 @@ jobs:
           leak:libdbus
           leak:libpulse
           SUPP
-          cat "${{ runner.temp }}/lsan.supp"
+          cat "$RUNNER_TEMP/lsan.supp"
       - name: Run the tests of the platform glue under ASan
+        # `runner` is not a valid context in a job-level `env`, so the
+        # suppression file is named here, where it is.
+        env:
+          LSAN_OPTIONS: "suppressions=${{ runner.temp }}/lsan.supp"
         # `-Zbuild-std` rebuilds `std` with the sanitizer, so the whole process
         # is instrumented; `xvfb-run` gives the GL tests their context.
         run: |
