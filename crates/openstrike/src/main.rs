@@ -219,7 +219,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let ticks = clock.advance();
         for _ in 0..ticks {
             look.apply_mouse(&mut input);
-            simulation.tick(&mut input, &look);
+            simulation.tick(&mut input, look);
         }
 
         let camera = Camera::new(simulation.eye(), look.yaw, look.pitch);
@@ -258,7 +258,7 @@ impl<'world> Simulation<'world> {
     }
 
     /// One physics tick, then the jump edge is consumed.
-    fn tick(&mut self, input: &mut InputState, look: &Look) {
+    fn tick(&mut self, input: &mut InputState, look: Look) {
         let physics = PhysInput {
             wish_dir: look.wish(input),
             jump: input.jump_edge,
@@ -351,6 +351,9 @@ struct Look {
 
 impl Look {
     /// Folds the mouse delta of this tick into yaw and pitch (`update`).
+    // The C `update` multiplies and then adds; `mul_add` is an FMA and rounds
+    // differently, so the port keeps the two operations separate.
+    #[allow(clippy::suboptimal_flops)]
     fn apply_mouse(&mut self, input: &mut InputState) {
         self.yaw += input.mouse_dx * SENSITIVITY;
         self.pitch -= input.mouse_dy * SENSITIVITY;
@@ -361,7 +364,7 @@ impl Look {
 
     /// Desired direction on the XZ plane, normalised; yaw 0 looks at `-Z`.
     #[must_use]
-    fn wish(&self, input: &InputState) -> Vec3 {
+    fn wish(self, input: &InputState) -> Vec3 {
         let forward = Vec3::new(sin_deg(self.yaw), 0.0, -cos_deg(self.yaw));
         let right = Vec3::new(cos_deg(self.yaw), 0.0, sin_deg(self.yaw));
         let mut wish = Vec3::ZERO;
@@ -422,6 +425,9 @@ struct Accumulator {
 
 impl Accumulator {
     /// Adds `frame_ms` (clamped) and returns the ticks that are due.
+    // Subtracting the exact 15.625 repeatedly is what `main.c` does, so the
+    // float comparison of the loop condition is intentional.
+    #[allow(clippy::while_float)]
     fn advance(&mut self, frame_ms: f64) -> u32 {
         let frame_ms = if frame_ms.is_finite() {
             frame_ms.clamp(0.0, MAX_FRAME_MS)
@@ -475,7 +481,7 @@ fn selftest() -> Result<(), Box<dyn std::error::Error>> {
         if tick == RELEASE_TICK {
             input.set_key(Keycode::Space, false);
         }
-        simulation.tick(&mut input, &look);
+        simulation.tick(&mut input, look);
         if was_on_ground && !simulation.player.on_ground && simulation.player.vel.y > 0.0 {
             jumps += 1;
         }
@@ -580,8 +586,10 @@ mod tests {
         let mut look = Look::default();
         input.add_mouse(10, -20);
         look.apply_mouse(&mut input);
-        assert!((look.yaw - 10.0 * SENSITIVITY).abs() < 1e-6);
-        assert!((look.pitch - 20.0 * SENSITIVITY).abs() < 1e-6);
+        let yaw_step = 10.0 * SENSITIVITY;
+        let pitch_step = 20.0 * SENSITIVITY;
+        assert!((look.yaw - yaw_step).abs() < 1e-6);
+        assert!((look.pitch - pitch_step).abs() < 1e-6);
         assert_eq!(input.mouse_dx, 0.0);
         assert_eq!(input.mouse_dy, 0.0);
     }
