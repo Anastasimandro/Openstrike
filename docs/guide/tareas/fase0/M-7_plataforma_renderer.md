@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `M-7` · Phase 0 — Foundations and Rust migration · Status: ⬜ pending
+- ID: `M-7` · Phase 0 — Foundations and Rust migration · Status: ✅ completed (repo `0.0.11`, 2026-12-06)
 - File: `tareas/fase0/M-7_plataforma_renderer.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -70,13 +70,13 @@ Port the platform layer and the renderer to the app crate: SDL2 window and OpenG
 
 ## 10. Acceptance criteria
 
-- [ ] The test room is drawn with distinct textures per material (screenshot attached) and **≤ 10 draw calls**; the counter value is in the report.
-- [ ] A texture larger than 512×512 or a missing file shows the fallback and a warning, never a crash (tests with fixture files).
-- [ ] Reloading the map 10 times leaves no GL texture or buffer leaked (object counters in the wrapper).
-- [ ] `gl-smoke` is green and asserts non-background pixels and zero Rust allocations in steady-state frames.
-- [ ] All `unsafe` is in `platform/gl.rs` (and FFI wrappers) with `// SAFETY:` comments; `cargo geiger`-style count recorded in the report.
-- [ ] The `win7` build links and passes the import gate with SDL2.
-- [ ] Common Rust gates: `cargo fmt --check` and `cargo clippy -D warnings` clean; tests green on Linux and Windows CI; the Windows 7 build job green (import gate included); no `unsafe` in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`; the `no_alloc` test still passes.
+- [x] The test room is drawn with distinct textures per material (screenshot artifact `gl-smoke-screenshot` of the run) and **≤ 10 draw calls**; the counter value is in the report (**9**).
+- [x] A texture larger than 512×512 or a missing file shows the fallback and a warning, never a crash (tests with fixture files).
+- [x] Reloading the map 10 times leaves no GL texture or buffer leaked (object counters in the wrapper).
+- [x] `gl-smoke` is green and asserts non-background pixels and zero Rust allocations in steady-state frames.
+- [x] All `unsafe` is in `platform/gl.rs` (and FFI wrappers) with `// SAFETY:` comments; `cargo geiger`-style count recorded in the report (34 `unsafe` blocks, all 34 with a `// SAFETY:` comment and all in `platform/gl.rs`; `platform/window.rs` uses the safe `sdl2` API).
+- [x] The `win7` build links and passes the import gate with SDL2.
+- [x] Common Rust gates: `cargo fmt --check` and `cargo clippy -D warnings` clean; tests green on Linux and Windows CI; the Windows 7 build job green (import gate included); no `unsafe` in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`; the `no_alloc` test still passes.
 
 ## 11. Tests
 
@@ -103,4 +103,57 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start `M-8` or `M-9`.
+
+## 16. Result
+
+```text
+TASK: M-7 — platform glue and renderer
+STATUS: ✅
+WHAT WAS DONE: SDL2 window + GL 2.1 context, `platform/gl.rs` safe wrappers with
+object counters, the GLSL 1.20 program, one static VBO whose vertices are
+reordered per material at load time, PNG textures with the 512×512 limit and the
+checkerboard fallback, the test room renamed to its nine PNGs (F-29 closed), and
+the new `gl-smoke` CI job under Xvfb + Mesa.
+FILES: crates/openstrike/src/{lib.rs,main.rs}, crates/openstrike/src/platform/
+{mod,gl,window}.rs, crates/openstrike/src/renderer/{mod,batch,textures}.rs,
+crates/openstrike/tests/{gl_smoke.rs,support/counting_alloc.rs},
+crates/openstrike/Cargo.toml, assets/maps/sala_prueba.json,
+crates/openstrike-core/tests/map_golden.rs, .github/workflows/ci.yml, Cargo.toml,
+VERSION, CHANGELOG.md
+TESTS: CI `Tests (Linux)`, `Tests (Windows)`, `gl-smoke`, `win7-build`, `Wine`,
+`Miri`; locally `cargo fmt --all --check`, `cargo clippy --workspace --all-targets
+-- -D warnings` (also with `--features gl-smoke`) and `scripts/check_version.sh`
+pass (a local `cargo test` cannot link: this host has no `dlltool.exe`).
+CI: run `47636656230` on `6ffd637` — all fourteen jobs green.
+BUILD: C:/Users/A/Proyectos/openstrike-juego/v0.0.11_2026-12-06_run-47636656230
+VERSIONS: guide 3.5.1 · repo 0.0.11+6ffd637 · builds-layout 1
+FINDINGS: none new outside scope; `F-22` (`alpha` ignored) stays with `14b-1`.
+NEXT: `M-8` (user decision). `M-6c` remains blocked by `PD-5`.
+```
+
+**Measured by `gl-smoke`:** the test room is drawn with **9 batches / 9 draw
+calls** (budget 10) for 9 PNGs + the fallback, frames 10–20 allocate **0** Rust
+values, ten map reloads leave `LiveObjects` unchanged, and a map naming a
+missing texture still draws with the checkerboard. The screenshot is the
+`gl-smoke-screenshot` artifact of the run.
+
+**Four defects the first runs exposed (all fixed in the same version):**
+
+1. Grouping the vertices in face order left a material that reappears later
+   split across another material's range (`equal_textures_share_one_batch`):
+   `batch::build` now counts per material first and lays every material out as
+   one contiguous range.
+2. The MSVC test job had never linked SDL2 (the dependency was unused before
+   `M-7`): it now installs SDL2/SDL2_mixer/SDL2_ttf from vcpkg with
+   `VCPKGRS_DYNAMIC=1` and builds with the app feature `sdl2-vcpkg`.
+3. `RUSTFLAGS` replaces the target `rustflags` of `.cargo/config.toml`, so the
+   `win7` job never saw the vendored `-L` paths: they are repeated in its
+   `RUSTFLAGS` with absolute paths.
+4. Two tests still assumed the single `checker` material; they now assert the
+   nine PNG names (`map_golden`) and the fallback slot of a named material
+   without a PNG (`gl_smoke`).
+
+**`unsafe`:** 34 blocks, all in `platform/gl.rs`, each with a `// SAFETY:`
+comment (34 `// SAFETY:` comments); `lib.rs` keeps `#![deny(unsafe_code)]` for
+every other module and `platform/window.rs` uses the safe `sdl2` API.
 

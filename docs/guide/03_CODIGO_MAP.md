@@ -102,7 +102,9 @@ Openstrike/
 | `core/src/physics/{mod,collision,broadphase}.rs` | ✅ created | `M-5` |
 | `core/src/physics/{pmove,log}.rs` | ✅ created | `M-6` |
 | `core/tests/penetration.rs` | ✅ created | `M-6d` |
-| `app/src/platform/gl.rs`, `renderer/*` | ⬜ | `M-7` |
+| `app/src/lib.rs` (library target the integration tests drive) | ✅ created | `M-7` |
+| `app/src/platform/{mod,gl,window}.rs`, `app/src/renderer/{mod,batch,textures}.rs` | ✅ created | `M-7` |
+| `app/tests/gl_smoke.rs`, `app/tests/support/counting_alloc.rs`, CI job `gl-smoke` | ✅ created | `M-7` |
 | `app/src/platform/audio.rs` | ⬜ | `M-8` |
 | `app/src/main.rs` (real loop) | ⬜ | `M-9` |
 | `net/src/*` (`openstrike-net`) | ⬜ | `13a-1`+ |
@@ -204,6 +206,24 @@ Openstrike/
 | Tests | `tests/penetration.rs`: both `x` faces and both `z` faces of the 32 u box, an open spawn untouched, a box whose axis is on a wall face pushed exactly one radius, the velocity filter, floors and ceilings on a synthetic grid, and the triangle bound. `tests/no_alloc.rs` runs the query inside `assert_no_alloc`; `tests/physics.rs` still proves the tick's traces are unchanged |
 | Not covered | The tick still resolves nothing by itself (parity), there is no moving geometry yet, and a box that no longer straddles a face (buried deeper than one radius) is left alone instead of being pushed through the brush |
 | CI | run `47521063365` on `b262841`: all twelve jobs green (fmt, clippy, both test jobs, Miri, deny, fuzz smoke, win7, Wine, Linux) |
+
+### M-7 — platform glue and renderer (implemented, repo `0.0.11`, 2026-12-06)
+
+| Item | Real API / value |
+|---|---|
+| `platform::window::Window` | `new(title)`, `with_size(title, w, h)`, `load_gl`, `size`, `swap`, `event_pump`, `set_relative_mouse`, `is_context_current`; constants `WINDOW_WIDTH` 1280, `WINDOW_HEIGHT` 720, `GL_CONTEXT_VERSION` (2, 1), `DEPTH_BITS` 24. Fixed order: GL attributes → window `.opengl()` → context → `gl::load_with` → `VSync` (a refused `VSync` only logs). `context` is the **first** field so `Drop` deletes it before the window. `WindowError::{Init, Video, Build, Context, Events}` |
+| `platform::gl` | The only module with `unsafe` (one block per `gl::` call, each with `// SAFETY:`): `load_with`, `version_string`/`renderer_string`, `program_from_sources` (info logs to `log::error`), `create_vertex_buffer`/`upload_vertices`/`bind_array_buffer`/`delete_buffer`, `create_texture` (`GL_NEAREST`, `GL_REPEAT`, no mipmaps)/`bind_texture`/`delete_texture`, `attribute_location`/`uniform_location`, `enable_map_vertex_attribute` (stride `size_of::<MapVertex>()`, `offset_of!`)/`disable_map_vertex_attribute`, `use_program`/`delete_program`, `set_matrix`/`set_int`, `begin_frame`, `configure_3d_state` (depth test, cull back), `draw_arrays` (counts), `reset_draw_calls`/`draw_calls`, `read_rgba_pixels`, `live_objects`, `GlError`; the GL-error check runs in debug builds only |
+| Object counters | `LiveObjects { buffers, textures, programs, shaders }` from four `AtomicU32`; every create/subtract goes through the wrappers, so the leak check needs no driver extension |
+| `renderer::Renderer` | `new(width, height)` (reads `assets/shaders/world.{vert,frag}`, projection `Mat4::perspective(90, w/h, 4, 4096)`), `load_map(&Map)` (textures → batches → VBO; reuses the buffer on reload), `draw_frame(&Camera, alpha)` (`alpha` reserved for `14b-1`), `draw_calls`, `batch_count`, `vertex_count`, `material_count`, `texture_index`, `textures`, `size`; `Drop` deletes the VBO and the program; **no allocation in `draw_frame`** |
+| `renderer::Camera` | `pos: Vec3`, `yaw_deg`, `pitch_deg`, `const new`, `view()` = `Mat4::fps_view` (yaw 0 / pitch 0 → `-Z`) |
+| `renderer::batch` (pure) | `build(&Map, texture_index) -> BatchSet { vertices: Vec<MapVertex>, batches: [Batch; 64], batch_count }`; one batch per material, faces in file order, vertices reordered at **load** time so each material is one contiguous `glDrawArrays` (the legacy per-run switching needed 11 calls for the test room, this needs 9); `Batch { first_vertex, vertex_count, material }`; `BatchError::{RangeOutOfBounds, TooManyVertices}` |
+| `renderer::textures` | `MaterialTable` (pure: `with_fallback`, `register` → `Result<usize, TableFull>`, `index_by_name`, `name`, `len`, `is_empty`, `clear_real`), `Textures::{new, load_for_map, index_by_name, bind, material_count, material_name, size}`, `decode_png` (PNG only via the `image` crate, `flipv`, RGBA, > 512×512 → `TooLarge`), `TextureError::{Gl, Missing, Decode, TooLarge}`. Index 0 is the procedural 64×64 checkerboard, `MAX_MATERIALS` 64, a missing/undecodable/oversized PNG logs a warning and keeps the fallback |
+| `main.rs` (M-7 scope only) | `--version` prints and exits **before** SDL (the `M-2` Wine gate runs it with no display); otherwise opens the window, loads the test room and draws until `Quit`/`Escape` with a static camera. `M-9` replaces the loop |
+| Tests | 12 unit tests without GL (batch grouping, material table, PNG fixtures generated in the temp folder, camera, aspect); `tests/gl_smoke.rs` is a `[[test]]` with `required-features = ["gl-smoke"]` and `target_os = "linux"`, executed by the CI job `gl-smoke` under `xvfb-run` + Mesa (`LIBGL_ALWAYS_SOFTWARE=1`) |
+| Measured (`gl-smoke`) | test room: **9 batches / 9 draw calls** (budget 10), 10 table entries (9 PNGs + fallback), 0 Rust allocations over frames 10–20, 10 reloads leave `LiveObjects` unchanged, a map with a missing texture draws with the fallback; screenshot artifact `gl-smoke-screenshot` |
+| Finding F-29 | **Closed**: `assets/maps/sala_prueba.json` now names its nine PNGs (`floor`, `ceiling`, `wall_north/south/east/west`, `box_top`, `box_side`, `ramp`) instead of `checker` |
+| CI | run `47636656230` on `6ffd637`: `gl-smoke` and the twelve existing jobs green (the first runs of the commit, `47633594049` and `47635042648`, exposed four real defects of this port: the face-order grouping, the MSVC job that had never linked SDL2, `RUSTFLAGS` overriding the `-L` paths of `.cargo/config.toml` in `win7-build`, and two tests still expecting the single `checker` material) |
+| Windows link | The MSVC test job takes SDL2/SDL2_mixer/SDL2_ttf from vcpkg (`VCPKG_ROOT`, `VCPKGRS_DYNAMIC=1`, feature `sdl2-vcpkg` of the app crate); the `win7` job repeats the vendored `deps/windows/**` paths inside `RUSTFLAGS` |
 
 ---
 

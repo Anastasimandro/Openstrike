@@ -18,15 +18,22 @@
 - `draw_frame(alpha)` draws the map in **material batches**; `alpha` is not used yet.
 - **Draw calls = number of distinct materials in the map.** The earlier version of
   this guide said both "1" and "9" in different places; the truth depends on the
-  commit: the audited checkout draws the test room with **1** (every face uses the
-  texture `checker`), `origin/main` draws it with up to **9** once the 9 PNGs
-  are present. The budget is ≤ 10 for the test room and 150 for any map.
+  commit: the audited checkout drew the test room with **1** (every face used the
+  texture `checker`), `origin/main` drew it with up to **9** once the 9 PNGs
+  were present. The budget is ≤ 10 for the test room and 150 for any map.
+- **Measured in the Rust port (`M-7`, repo `0.0.11`):** the map is reordered by
+  material at load time, so the test room is **9 batches / 9 `glDrawArrays`**
+  for 9 PNGs + the fallback (the legacy per-run switching needed 11 because the
+  two boxes split their `box_side` faces). The `gl-smoke` CI job asserts ≤ 10
+  and records the counter, the non-background pixels and the zero-allocation
+  steady state.
 
 The current renderer is a base, not the final visual target. The map tasks
 (`19-*`) produce the content with real textures.
 
-> **Status of the Rust port:** pending (`M-7`). Until it is ✅, the rest of this
-> document describes the behaviour that `M-7` must reproduce.
+> **Status of the Rust port:** done in `M-7` (repo `0.0.11`). The behaviour below
+> is what `crates/openstrike/src/renderer/` implements and what the `gl-smoke`
+> CI job re-proves on every push.
 
 ---
 

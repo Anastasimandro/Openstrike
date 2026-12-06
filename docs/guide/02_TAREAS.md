@@ -109,7 +109,7 @@ Rules:
 | `M-6b` | Test room: geometry vs the waypoint graph (the 32 u box crossed the edge `3 ↔ 4`) | `M-4`, `M-5`, `M-6` | ✅ | `tareas/fase0/M-6b_cuarto_pruebas_geometria.md` |
 | `M-6c` | Head clearance: a standing player cannot walk into a low space (`F-31`) | `M-6b`, **PD-5** | ⛔ | `tareas/fase0/M-6c_holgura_techo.md` |
 | `M-6d` | Positional resolution: a player inside geometry is pushed out (`F-32`) | `M-6b` | ✅ | `tareas/fase0/M-6d_resolucion_spawn.md` |
-| `M-7` | Platform glue and renderer: window, GL 2.1 loader, shaders, map draw, PNG textures | `M-4`, `M-2` | ⬜ | `tareas/fase0/M-7_plataforma_renderer.md` |
+| `M-7` | Platform glue and renderer: window, GL 2.1 loader, shaders, map draw, PNG textures | `M-4`, `M-2` | ✅ | `tareas/fase0/M-7_plataforma_renderer.md` |
 | `M-8` | Audio port with non-fatal initialisation | `M-7` | ⬜ | `tareas/fase0/M-8_audio.md` |
 | `M-9` | Main loop at 64 Hz, input and the parity gate | `M-6`, `M-7`, `M-8` | ⬜ | `tareas/fase0/M-9_bucle_y_puerta_paridad.md` |
 | `M-10` | Retire the frozen C code (requires user authorisation) | `M-9`, `W7-1` | ⬜ | `tareas/fase0/M-10_retirar_c.md` |
