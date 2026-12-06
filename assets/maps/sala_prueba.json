@@ -3,7 +3,7 @@
   "version": 1,
   "faces": [
     {
-      "textura": "checker",
+      "textura": "floor",
       "light": [0.45, 0.41, 0.35],
       "vertices": [
         { "pos": [-256.0, 0.0, 256.0], "uv": [0.0, 8.0] },
@@ -15,7 +15,7 @@
       ]
     },
     {
-      "textura": "checker",
+      "textura": "ceiling",
       "light": [0.26, 0.26, 0.3],
       "vertices": [
         { "pos": [-256.0, 192.0, -256.0], "uv": [0.0, 0.0] },
@@ -27,7 +27,7 @@
       ]
     },
     {
-      "textura": "checker",
+      "textura": "wall_north",
       "light": [0.55, 0.5, 0.43],
       "vertices": [
         { "pos": [-256.0, 0.0, -256.0], "uv": [0.0, 0.0] },
@@ -39,7 +39,7 @@
       ]
     },
     {
-      "textura": "checker",
+      "textura": "wall_south",
       "light": [0.48, 0.44, 0.38],
       "vertices": [
         { "pos": [256.0, 0.0, 256.0], "uv": [8.0, 0.0] },
@@ -51,7 +51,7 @@
       ]
     },
     {
-      "textura": "checker",
+      "textura": "wall_east",
       "light": [0.48, 0.44, 0.38],
       "vertices": [
         { "pos": [256.0, 0.0, -256.0], "uv": [0.0, 0.0] },
@@ -63,7 +63,7 @@
       ]
     },
     {
-      "textura": "checker",
+      "textura": "wall_west",
       "light": [0.55, 0.5, 0.43],
       "vertices": [
         { "pos": [-256.0, 0.0, 256.0], "uv": [8.0, 0.0] },
@@ -75,7 +75,7 @@
       ]
     },
     {
-      "textura": "checker",
+      "textura": "box_top",
       "light": [0.35, 0.55, 0.45],
       "vertices": [
         { "pos": [84.0, 16.0, 16.0], "uv": [0.0, 1.0] },
@@ -87,7 +87,7 @@
       ]
     },
     {
-      "textura": "checker",
+      "textura": "box_side",
       "light": [0.35, 0.55, 0.45],
       "vertices": [
         { "pos": [84.0, 0.0, 16.0], "uv": [0.0, 0.0] },
@@ -99,7 +99,7 @@
       ]
     },
     {
-      "textura": "checker",
+      "textura": "box_side",
       "light": [0.55, 0.45, 0.35],
       "vertices": [
         { "pos": [84.0, 0.0, 16.0], "uv": [0.0, 0.0] },
@@ -111,7 +111,7 @@
       ]
     },
     {
-      "textura": "checker",
+      "textura": "box_side",
       "light": [0.55, 0.45, 0.35],
       "vertices": [
         { "pos": [116.0, 0.0, -16.0], "uv": [0.0, 0.0] },
@@ -123,7 +123,7 @@
       ]
     },
     {
-      "textura": "checker",
+      "textura": "box_side",
       "light": [0.55, 0.45, 0.35],
       "vertices": [
         { "pos": [116.0, 0.0, 16.0], "uv": [0.0, 0.0] },
@@ -135,7 +135,7 @@
       ]
     },
     {
-      "textura": "checker",
+      "textura": "box_side",
       "light": [0.55, 0.45, 0.35],
       "vertices": [
         { "pos": [84.0, 0.0, -16.0], "uv": [0.0, 0.0] },
@@ -147,7 +147,7 @@
       ]
     },
     {
-      "textura": "checker",
+      "textura": "box_top",
       "light": [0.65, 0.35, 0.45],
       "vertices": [
         { "pos": [-220.0, 32.0, 16.0], "uv": [0.0, 1.0] },
@@ -159,7 +159,7 @@
       ]
     },
     {
-      "textura": "checker",
+      "textura": "box_side",
       "light": [0.65, 0.35, 0.45],
       "vertices": [
         { "pos": [-220.0, 0.0, 16.0], "uv": [0.0, 0.0] },
@@ -171,7 +171,7 @@
       ]
     },
     {
-      "textura": "checker",
+      "textura": "box_side",
       "light": [0.45, 0.65, 0.35],
       "vertices": [
         { "pos": [-220.0, 0.0, 16.0], "uv": [0.0, 0.0] },
@@ -183,7 +183,7 @@
       ]
     },
     {
-      "textura": "checker",
+      "textura": "box_side",
       "light": [0.45, 0.65, 0.35],
       "vertices": [
         { "pos": [-188.0, 0.0, -16.0], "uv": [0.0, 0.0] },
@@ -195,7 +195,7 @@
       ]
     },
     {
-      "textura": "checker",
+      "textura": "box_side",
       "light": [0.45, 0.65, 0.35],
       "vertices": [
         { "pos": [-188.0, 0.0, 16.0], "uv": [0.0, 0.0] },
@@ -207,7 +207,7 @@
       ]
     },
     {
-      "textura": "checker",
+      "textura": "box_side",
       "light": [0.45, 0.65, 0.35],
       "vertices": [
         { "pos": [-220.0, 0.0, -16.0], "uv": [0.0, 0.0] },
@@ -220,7 +220,7 @@
       "light": [0.45, 0.65, 0.35]
     },
     {
-      "textura": "checker",
+      "textura": "ramp",
       "light": [0.45, 0.65, 0.35],
       "vertices": [
         { "pos": [180.0, 0.0, -40.0], "uv": [0.0, 0.0] },

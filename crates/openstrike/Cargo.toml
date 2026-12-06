@@ -37,5 +37,18 @@ image = { workspace = true }
 log = { workspace = true }
 env_logger = { workspace = true }
 
+[features]
+# The headless GL smoke test (`tests/gl_smoke.rs`) needs a real OpenGL context:
+# the CI job `gl-smoke` runs it under Xvfb with Mesa software GL. It is opt-in
+# so the default `cargo test --workspace` never requires a display.
+gl-smoke = []
+
+[[test]]
+name = "gl_smoke"
+path = "tests/gl_smoke.rs"
+required-features = ["gl-smoke"]
+
 # Dev dependencies for testing
 [dev-dependencies]
+# Writes the GL smoke screenshot; same version as the runtime PNG decoder.
+image = { workspace = true }

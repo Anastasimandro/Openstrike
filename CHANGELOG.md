@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.11] — 2026-12-06
+- M-7: platform glue and renderer ported to Rust — SDL2 window and GL 2.1 context, `platform/gl.rs` safe wrappers with object counters, GLSL 1.20 program, one static VBO grouped into one batch per material (test room: 9 draw calls, budget ≤ 10), PNG textures with the 512×512 limit and the visible checkerboard fallback, the test room renamed to its nine PNGs (finding F-29), and the `gl-smoke` CI job under Xvfb + Mesa (non-background pixels, screenshot, zero allocation in `draw_frame`, ten reloads without a GL leak).
+
 ## [0.0.10] — 2026-12-05
 - M-6d: `collision::resolve_penetration` pushes a box that overlaps the map out through the nearest face (finding F-32), `PhysPlayer::resolve_penetration` applies the push with the velocity filter and a fresh floor probe, and the tick keeps the frozen behaviour; the query is allocation-free and bounded.
 

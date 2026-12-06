@@ -1,0 +1,189 @@
+// Copyright (c) 2026 OpenStrike Project
+// gl_smoke.rs is part of OpenStrike.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+//! Headless GL smoke test of `M-7` (CI job `gl-smoke`).
+//!
+//! It needs a real OpenGL 2.1 context, which only the Linux job provides
+//! (`xvfb-run` + Mesa software GL). The target is gated twice so the default
+//! `cargo test --workspace` never needs a display:
+//!
+//! * the Cargo feature `gl-smoke` (`[[test]] required-features`), and
+//! * `target_os = "linux"`, because the Windows runners only expose GL 1.1.
+//!
+//! The CI job runs exactly this test; it is not skipped or ignored anywhere.
+//! It proves, in one process: the test room renders non-background pixels with
+//! ≤ 10 draw calls, the PNG textures are distinct, `draw_frame` makes zero
+//! Rust-side allocations in steady state, and reloading the map ten times does
+//! not leak a GL object.
+#![cfg(all(target_os = "linux", feature = "gl-smoke"))]
+
+#[path = "support/counting_alloc.rs"]
+mod counting_alloc;
+
+use std::path::PathBuf;
+
+use openstrike::platform::{gl, window::Window};
+use openstrike::renderer::{
+    textures::FALLBACK_INDEX, Camera, Renderer, TEST_ROOM_DRAW_CALL_BUDGET,
+};
+use openstrike_core::map::Map;
+use openstrike_core::math::Vec3;
+
+#[global_allocator]
+static ALLOCATOR: counting_alloc::CountingAlloc = counting_alloc::CountingAlloc;
+
+/// Clear colour of the renderer as 8-bit RGB (`0.10, 0.10, 0.14`).
+const CLEAR_RGB: [i32; 3] = [26, 26, 36];
+
+/// Distance from the clear colour a pixel must have to count as drawn.
+const BACKGROUND_TOLERANCE: i32 = 8;
+
+fn workspace_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+#[test]
+fn the_test_room_draws_without_leaks_or_allocations() {
+    let root = workspace_root();
+    std::env::set_current_dir(&root).expect("the workspace root must exist");
+
+    let window = Window::new("OpenStrike gl-smoke").expect("SDL window + GL 2.1 context");
+    window.load_gl();
+    assert!(
+        window.is_context_current(),
+        "the GL context must be current on the test thread"
+    );
+    let (width, height) = window.size();
+    eprintln!("gl-smoke: {width}x{height} on {}", gl::renderer_string());
+
+    let mut renderer = Renderer::new(width, height).expect("renderer");
+    let map = Map::load("assets/maps/sala_prueba.json").expect("the test room must load");
+    renderer.load_map(&map).expect("the test room must render");
+    eprintln!(
+        "gl-smoke: {} vertices, {} batches, {} materials",
+        renderer.vertex_count(),
+        renderer.batch_count(),
+        renderer.material_count()
+    );
+
+    // The test room uses nine distinct PNGs, plus the fallback at index 0.
+    assert_eq!(
+        renderer.material_count(),
+        10,
+        "the test room must use nine distinct textures plus the fallback"
+    );
+    assert!(
+        renderer.batch_count() <= TEST_ROOM_DRAW_CALL_BUDGET as usize,
+        "{} batches exceed the {} draw-call budget",
+        renderer.batch_count(),
+        TEST_ROOM_DRAW_CALL_BUDGET
+    );
+
+    let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), 0.0, 0.0);
+
+    // Warm up (shader, texture and buffer binding paths of the driver).
+    for _ in 0..10 {
+        renderer.draw_frame(&camera, 0.0);
+    }
+    let allocations = counting_alloc::measure_allocations(|| {
+        for _ in 0..11 {
+            renderer.draw_frame(&camera, 0.0);
+        }
+    });
+    assert_eq!(
+        allocations, 0,
+        "draw_frame made {allocations} heap allocation(s) over frames 10-20"
+    );
+
+    renderer.draw_frame(&camera, 0.0);
+    let draw_calls = renderer.draw_calls();
+    assert!(draw_calls > 0, "the test room must issue draw calls");
+    assert!(
+        draw_calls <= TEST_ROOM_DRAW_CALL_BUDGET,
+        "{draw_calls} draw calls exceed the {TEST_ROOM_DRAW_CALL_BUDGET} budget"
+    );
+
+    let pixels = gl::read_rgba_pixels(width, height).expect("framebuffer readback");
+    let expected = (width as usize) * (height as usize);
+    assert_eq!(
+        pixels.len(),
+        expected * 4,
+        "readback size must match the viewport"
+    );
+    let mut drawn = 0_usize;
+    for pixel in 0..expected {
+        let offset = pixel * 4;
+        let differs = (0..3).any(|channel| {
+            let value = i32::from(pixels[offset + channel]);
+            (value - CLEAR_RGB[channel]).abs() > BACKGROUND_TOLERANCE
+        });
+        if differs {
+            drawn += 1;
+        }
+    }
+    eprintln!("gl-smoke: {drawn} of {expected} pixels are not the clear colour");
+    assert!(
+        drawn > expected / 4,
+        "the frame is (mostly) the clear colour: the map did not render"
+    );
+
+    // The screenshot of the build report is the CI artifact of this job.
+    let directory = root.join("target/gl-smoke");
+    std::fs::create_dir_all(&directory).expect("screenshot directory");
+    let image = image::RgbaImage::from_raw(width, height, pixels).expect("RGBA buffer");
+    let upright = image::imageops::flip_vertical(&image);
+    upright
+        .save_with_format(directory.join("screenshot.png"), image::ImageFormat::Png)
+        .expect("screenshot");
+    eprintln!("gl-smoke: screenshot written to target/gl-smoke/screenshot.png");
+
+    // Ten reloads must leave the GL object counters and the batches unchanged.
+    let before = gl::live_objects();
+    let batches = renderer.batch_count();
+    for _ in 0..10 {
+        renderer.load_map(&map).expect("reload");
+    }
+    let after = gl::live_objects();
+    assert_eq!(
+        before, after,
+        "reloading the map leaked a GL object: {before:?} -> {after:?}"
+    );
+    assert_eq!(renderer.batch_count(), batches);
+
+    // A map whose texture does not exist must draw with the fallback, not crash.
+    let tiny = br#"{
+        "nombre": "fallback",
+        "version": 1,
+        "faces": [
+            {
+                "textura": "does_not_exist",
+                "light": [1.0, 1.0, 1.0],
+                "vertices": [
+                    { "pos": [-64.0, 0.0, -64.0], "uv": [0.0, 0.0] },
+                    { "pos": [64.0, 0.0, -64.0], "uv": [1.0, 0.0] },
+                    { "pos": [-64.0, 0.0, 64.0], "uv": [0.0, 1.0] }
+                ]
+            }
+        ]
+    }"#;
+    let fallback_map = Map::from_json_bytes(tiny).expect("the fallback map must load");
+    renderer
+        .load_map(&fallback_map)
+        .expect("a missing texture must not abort the load");
+    assert_eq!(renderer.texture_index("does_not_exist"), FALLBACK_INDEX);
+    renderer.draw_frame(&camera, 0.0);
+    assert!(renderer.draw_calls() > 0);
+}
