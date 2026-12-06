@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [0.0.13] — 2026-12-06
+- M-9: the real loop — `main.rs` ports `main.c`: `SDL` handle, window and GL context, renderer, map, textures, optional audio, player, then the 64 Hz accumulator with the 250 ms frame clamp (a 60 s pause owes 16 ticks, not 3,840), event-driven input (W/A/S/D, LCTRL, LSHIFT, ESC, focus loss releases the keys) and the **jump edge consumed after the physics tick**, so two ticks in one frame cannot jump twice. Camera from `pos.y + view_height()`, and `resolve_penetration` on spawn (`F-32` wired where `M-6d` asked).
+- `platform/file_log.rs`: `openstrike.log` next to the exe, truncated at every start (first line = version banner), and a panic hook that writes `crash.txt` with thread, location and message; both are best effort, a read-only folder only costs the log. `#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]` keeps the console out of the Windows release (finding A.7).
+- `--version` now prints the game version, the commit and the pinned toolchain (CI sets `OPENSTRIKE_GIT_COMMIT`/`OPENSTRIKE_TOOLCHAIN`, `option_env!` falls back to "unknown"); `--selftest` runs 640 ticks of the real loop headless (no SDL, no GL), fails if holding SPACE jumps more than once, and prints the time per tick for H-13. The `wine-smoke` job runs it.
+- `README.md` rewritten (finding `F-32` label reused for the stale README): what it is, run, controls, flags, logs, CI-only build, Windows 7 note, licence.
+
 ## [0.0.12] — 2026-12-06
 - M-8: audio ported with a non-fatal contract (finding F-25 closed) — `platform/audio.rs` `Audio::new` cannot fail: no device, a busy device or an unknown driver logs one warning and makes every call a no-op; a fixed 64-slot sound table so `play` allocates nothing, 32 mixer channels at 44.1 kHz stereo, and `Drop` frees the chunks then closes the device exactly once. New `audio_optional`/`audio_dummy` tests (`SDL_AUDIODRIVER=dummy` and an unknown driver, plus the allocation check), and the Windows 7 import gate now examines the packaged exe **and** the four shipped DLLs. Finding F-36 recorded: `assets/sounds/test.wav` is not a WAV file.
 

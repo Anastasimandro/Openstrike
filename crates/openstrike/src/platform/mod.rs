@@ -22,7 +22,11 @@
 //!
 //! `audio.rs` (`M-8`) is optional by contract: a missing device or a mixer
 //! that cannot open disables sound instead of aborting the game (`D-39`).
+//!
+//! `file_log.rs` (`M-9`) is the log file and the panic hook of a build without
+//! a console (Windows release, finding A.7).
 
 pub mod audio;
+pub mod file_log;
 pub mod gl;
 pub mod window;

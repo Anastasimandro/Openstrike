@@ -29,6 +29,11 @@ env:
   RUSTFLAGS: "-D warnings"
   CARGO_INCREMENTAL: 0
   CARGO_NET_GIT_FETCH_WITH_CLI: true
+  # M-9: `--version` prints the commit and the toolchain of the build. The
+  # workflow knows both, the compiler does not; `main.rs` reads them with
+  # `option_env!` and falls back to "unknown" when they are absent.
+  OPENSTRIKE_GIT_COMMIT: ${{ github.sha }}
+  OPENSTRIKE_TOOLCHAIN: nightly-2026-10-14
 
 jobs:
   # ------------------------------------------------------------
@@ -353,6 +358,13 @@ jobs:
         run: |
           cd artifact
           wine64 openstrike.exe --version
+      - name: Headless self-test (--selftest)
+        # M-9: the real 64 Hz loop without a window or a GL context. It loads
+        # the test room, walks, jumps once and fails if holding SPACE jumps
+        # twice, so the accumulator and the jump edge are checked under Wine.
+        run: |
+          cd artifact
+          wine64 openstrike.exe --selftest
       - name: Install toolchain for cross-tests
         uses: dtolnay/rust-toolchain@master
         with:

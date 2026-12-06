@@ -14,13 +14,28 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-//! `OpenStrike` game binary entry point.
+//! `OpenStrike` game binary: the 64 Hz loop, the input and the glue (`M-9`).
 //!
-//! `M-7` stops at the minimum that opens a window and draws the test room
-//! with a static camera: window, GL context, renderer and map load. `M-9`
-//! replaces the loop with the 64 Hz accumulator, the input and the parity
-//! gate; nothing here may grow into that meanwhile.
+//! This is the port of `legacy-c/src/main.c` and it keeps its sequence: the
+//! window and the GL context first, then the renderer, the map, the textures
+//! and the audio, then the player. Every frame polls the events, feeds the
+//! accumulator (`15.625 ms` per tick, clamped at `250 ms`) and runs as many
+//! ticks as it owes before drawing once.
+//!
+//! The jump key is an **edge** owned here: [`InputState`] raises `jump_edge`
+//! on the press and [`Simulation::tick`] clears it right after the physics
+//! tick, so two ticks in one frame cannot jump twice — the bhop nerf of task
+//! `3-b` lives in that order, exactly as in the C code.
+//!
+//! Nothing here allocates per frame or per tick, and the log file is written
+//! only at start-up and on a crash (`D-40`).
 
+// A release build on Windows is a GUI application: without this attribute the
+// linker opens a console next to the game (finding A.7).
+#![cfg_attr(
+    all(windows, not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
 #![deny(unsafe_code)]
 #![warn(
     missing_docs,
@@ -34,68 +49,584 @@
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
     clippy::module_name_repetitions,
-    clippy::multiple_crate_versions
+    clippy::multiple_crate_versions,
+    // Whether a small accessor is `const` is not part of the `M-9` contract and
+    // the answer differs between nightlies, as in `renderer/mod.rs`.
+    clippy::missing_const_for_fn
 )]
 
-use sdl2::event::Event;
+use std::time::Instant;
+
+use sdl2::event::{Event, WindowEvent};
 use sdl2::keyboard::Keycode;
 
+use openstrike::platform::audio::Audio;
+use openstrike::platform::file_log;
 use openstrike::platform::window::Window;
 use openstrike::renderer::{Camera, Renderer};
 use openstrike_core::map::Map;
-use openstrike_core::math::Vec3;
+use openstrike_core::math::{cos_deg, sin_deg, Vec3};
+use openstrike_core::physics::{Broadphase, PhysInput, PhysPlayer};
+use openstrike_core::types::{TICK_DT, TICK_RATE};
 
-/// Map drawn until `M-9` wires the game state.
+/// Map drawn until the menus select another one.
 const TEST_ROOM: &str = "assets/maps/sala_prueba.json";
 
-/// Eye position of the static camera: room centre, mid height, looking `-Z`.
-const CAMERA_POSITION: Vec3 = Vec3::new(0.0, 64.0, 0.0);
+/// One tick in milliseconds (`1000 / 64`), the `TICK_MS` of `main.c`.
+const TICK_MS: f64 = 15.625;
+
+/// Longest frame the accumulator accepts, in milliseconds.
+///
+/// The clamp is the anti spiral of death of `main.c`: a breakpoint, a desktop
+/// switch or a stalled driver must not queue thousands of ticks.
+const MAX_FRAME_MS: f64 = 250.0;
+
+/// Mouse sensitivity in degrees per pixel (`SENSIBILIDAD`).
+const SENSITIVITY: f32 = 0.15;
+
+/// Pitch limit in degrees (`PITCH_MAX`): the view stops looking further.
+const PITCH_MAX: f32 = 89.0;
+
+/// Smallest wish length that counts as movement (`MIN_WISH_LENGTH`).
+const MIN_WISH_LENGTH: f32 = 0.001;
+
+/// Ticks the headless self-test runs (`10 s` at 64 Hz).
+const SELFTEST_TICKS: u32 = 10 * TICK_RATE;
+
+/// Game version, the `VERSION` file of the repository (`10_VERSIONES.md`).
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Commit this build was made from; CI sets `OPENSTRIKE_GIT_COMMIT`.
+const COMMIT: &str = match option_env!("OPENSTRIKE_GIT_COMMIT") {
+    Some(value) => value,
+    None => "unknown",
+};
+
+/// Pinned toolchain of `rust-toolchain.toml`; CI sets `OPENSTRIKE_TOOLCHAIN`.
+const TOOLCHAIN: &str = match option_env!("OPENSTRIKE_TOOLCHAIN") {
+    Some(value) => value,
+    None => "unknown",
+};
 
 fn main() {
-    if std::env::args().any(|argument| argument == "--version") {
-        // The Wine smoke gate of `M-2` runs `openstrike.exe --version` with no
-        // display, so the version path must not touch SDL.
-        println!(
-            "OpenStrike {} (core {})",
-            env!("CARGO_PKG_VERSION"),
-            openstrike_core::version()
-        );
+    // The file first: a Windows release build has no console to write to.
+    if !file_log::init() {
+        let _ = env_logger::try_init();
+    }
+    file_log::install_panic_hook();
+    let banner = banner();
+    log::info!("{banner}");
+
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if arguments.iter().any(|argument| argument == "--version") {
+        // The Wine gate of `M-2` runs this with no display: never touch SDL.
+        println!("{banner}");
         return;
     }
-    let _ = env_logger::try_init();
-    if let Err(error) = run() {
-        // There is no console in a release build on Windows (finding A.7).
-        log::error!("OpenStrike cannot start: {error}");
-        eprintln!("OpenStrike cannot start: {error}");
+
+    let result = if arguments.iter().any(|argument| argument == "--selftest") {
+        selftest()
+    } else {
+        run()
+    };
+    if let Err(error) = result {
+        // No console in a Windows release build, so the log carries the reason.
+        log::error!("OpenStrike stopped: {error}");
+        eprintln!("OpenStrike stopped: {error}");
         std::process::exit(1);
     }
 }
 
+/// One line with the version, the commit and the toolchain of this build.
+fn banner() -> String {
+    format!(
+        "OpenStrike {VERSION} (commit {COMMIT}, toolchain {TOOLCHAIN}, core {})",
+        openstrike_core::version()
+    )
+}
+
+/// Opens the window and the audio device, then runs the loop until it exits.
+///
+/// The body is the init/shutdown sequence of `main.c`; splitting it would hide
+/// the order the GL context and the audio device depend on.
+#[allow(clippy::too_many_lines)]
 fn run() -> Result<(), Box<dyn std::error::Error>> {
+    // `sdl2::init` is reference counted, so this handle coexists with the one
+    // `Window` keeps; the audio device needs one and the window owns its own.
+    let sdl = sdl2::init()?;
+
     let window = Window::new("OpenStrike")?;
     window.load_gl();
     let (width, height) = window.size();
     let mut renderer = Renderer::new(width, height)?;
     let map = Map::load(TEST_ROOM)?;
+    let broadphase = Broadphase::build(&map);
     renderer.load_map(&map)?;
-    window.set_relative_mouse(false);
 
-    let camera = Camera::new(CAMERA_POSITION, 0.0, 0.0);
-    let mut events = window.event_pump()?;
+    // Audio is optional (`D-39`): a disabled instance is a no-op, never a
+    // failure, and a broken WAV only costs the sound (`F-36`).
+    let mut audio = Audio::new(&sdl);
+    if let Some(sound) = audio.load_wav("assets/sounds/test.wav") {
+        let _ = audio.play(sound);
+    }
+
+    let mut simulation = Simulation::new(&map, &broadphase, map.spawn_ct(0));
+    let mut input = InputState::default();
+    let mut look = Look::default();
+    let mut clock = Clock::new();
+    let mut pump = window.event_pump()?;
+    window.set_relative_mouse(true);
+    log::info!(
+        "map '{}': {} vertices, {} faces, {} spawn points, {} batches, audio {}",
+        map.name.as_str(),
+        map.vertex_count,
+        map.face_count,
+        u32::from(map.spawn_ct_count) + u32::from(map.spawn_t_count),
+        renderer.batch_count(),
+        if audio.is_enabled() {
+            "on"
+        } else {
+            "disabled"
+        }
+    );
+
     let mut running = true;
     while running {
-        for event in events.poll_iter() {
+        for event in pump.poll_iter() {
             match event {
                 Event::Quit { .. }
                 | Event::KeyDown {
                     keycode: Some(Keycode::Escape),
                     ..
                 } => running = false,
+                Event::KeyDown {
+                    keycode: Some(key), ..
+                } => input.set_key(key, true),
+                Event::KeyUp {
+                    keycode: Some(key), ..
+                } => input.set_key(key, false),
+                Event::MouseMotion { xrel, yrel, .. } => input.add_mouse(xrel, yrel),
+                // A key pressed while the window had the focus would stay down
+                // forever otherwise.
+                Event::Window {
+                    win_event: WindowEvent::FocusLost,
+                    ..
+                } => input.release_all(),
                 _ => {}
             }
         }
-        renderer.draw_frame(&camera, 0.0);
+
+        let ticks = clock.advance();
+        for _ in 0..ticks {
+            look.apply_mouse(&mut input);
+            simulation.tick(&mut input, &look);
+        }
+
+        let camera = Camera::new(simulation.eye(), look.yaw, look.pitch);
+        renderer.draw_frame(&camera, clock.alpha());
         window.swap();
     }
+
+    // The shutdown order is the declaration order reversed, which is the one
+    // `main.c` spelled out: audio, then the renderer with its textures, then
+    // the context and the window.
+    log::info!("OpenStrike closed cleanly");
     Ok(())
+}
+
+/// The player plus the world it moves in: what a tick and a frame need.
+struct Simulation<'world> {
+    map: &'world Map,
+    broadphase: &'world Broadphase,
+    player: PhysPlayer,
+}
+
+impl<'world> Simulation<'world> {
+    /// Spawns the player at `spawn`, pushed out of any geometry (`F-32`).
+    fn new(map: &'world Map, broadphase: &'world Broadphase, spawn: Vec3) -> Self {
+        let mut player = PhysPlayer::at(spawn);
+        // `main.c` starts the player on the ground; the penetration probe then
+        // replaces that guess with the real floor.
+        player.on_ground = true;
+        let mut simulation = Self {
+            map,
+            broadphase,
+            player,
+        };
+        simulation.player.resolve_penetration(broadphase);
+        simulation
+    }
+
+    /// One physics tick, then the jump edge is consumed.
+    fn tick(&mut self, input: &mut InputState, look: &Look) {
+        let physics = PhysInput {
+            wish_dir: look.wish(input),
+            jump: input.jump_edge,
+            jump_held: input.jump_held,
+            crouch: input.crouch,
+            walk: input.walk,
+        };
+        self.player.tick(&physics, self.map, self.broadphase, TICK_DT);
+        // The edge belongs to one tick: the second tick of the same frame sees
+        // `jump_edge == false`, so holding SPACE never auto-jumps.
+        input.clear_jump_edge();
+    }
+
+    /// Eye position of the first-person camera: feet plus `view_height`.
+    fn eye(&self) -> Vec3 {
+        Vec3::new(
+            self.player.pos.x,
+            self.player.pos.y + self.player.view_height(),
+            self.player.pos.z,
+        )
+    }
+}
+
+/// Movement keys of the current frame, the pending mouse delta and the edge.
+// The flags mirror the C `InputState` one to one; an enum per key would only
+// rename them and slow the per-frame path down.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Clone, Copy, Debug, Default)]
+struct InputState {
+    forward: bool,
+    back: bool,
+    left: bool,
+    right: bool,
+    crouch: bool,
+    walk: bool,
+    jump_held: bool,
+    jump_edge: bool,
+    mouse_dx: f32,
+    mouse_dy: f32,
+}
+
+impl InputState {
+    /// Applies one key event; SPACE raises the edge only on the press.
+    fn set_key(&mut self, key: Keycode, pressed: bool) {
+        match key {
+            Keycode::W => self.forward = pressed,
+            Keycode::S => self.back = pressed,
+            Keycode::A => self.left = pressed,
+            Keycode::D => self.right = pressed,
+            Keycode::LCtrl => self.crouch = pressed,
+            Keycode::LShift => self.walk = pressed,
+            Keycode::Space => self.set_jump(pressed),
+            _ => {}
+        }
+    }
+
+    /// SPACE: `pressed && !jump_held` is the rising edge of `main.c`.
+    fn set_jump(&mut self, pressed: bool) {
+        if pressed && !self.jump_held {
+            self.jump_edge = true;
+        }
+        self.jump_held = pressed;
+    }
+
+    /// Adds one mouse motion event to the delta of the next tick.
+    // Pixel deltas are far below 2^24, so the f32 conversion is exact.
+    #[allow(clippy::cast_precision_loss)]
+    fn add_mouse(&mut self, dx: i32, dy: i32) {
+        self.mouse_dx += dx as f32;
+        self.mouse_dy += dy as f32;
+    }
+
+    /// Forgets every key, e.g. when the window loses the focus mid-press.
+    fn release_all(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Clears the jump edge once its tick has consumed it.
+    fn clear_jump_edge(&mut self) {
+        self.jump_edge = false;
+    }
+}
+
+/// Yaw and pitch of the view in degrees (`Camera` of `main.c`).
+#[derive(Clone, Copy, Debug, Default)]
+struct Look {
+    yaw: f32,
+    pitch: f32,
+}
+
+impl Look {
+    /// Folds the mouse delta of this tick into yaw and pitch (`update`).
+    fn apply_mouse(&mut self, input: &mut InputState) {
+        self.yaw += input.mouse_dx * SENSITIVITY;
+        self.pitch -= input.mouse_dy * SENSITIVITY;
+        self.pitch = self.pitch.clamp(-PITCH_MAX, PITCH_MAX);
+        input.mouse_dx = 0.0;
+        input.mouse_dy = 0.0;
+    }
+
+    /// Desired direction on the XZ plane, normalised; yaw 0 looks at `-Z`.
+    #[must_use]
+    fn wish(&self, input: &InputState) -> Vec3 {
+        let forward = Vec3::new(sin_deg(self.yaw), 0.0, -cos_deg(self.yaw));
+        let right = Vec3::new(cos_deg(self.yaw), 0.0, sin_deg(self.yaw));
+        let mut wish = Vec3::ZERO;
+        if input.forward {
+            wish = wish.add(forward);
+        }
+        if input.back {
+            wish = wish.sub(forward);
+        }
+        if input.right {
+            wish = wish.add(right);
+        }
+        if input.left {
+            wish = wish.sub(right);
+        }
+        if wish.length() > MIN_WISH_LENGTH {
+            wish.normalize()
+        } else {
+            Vec3::ZERO
+        }
+    }
+}
+
+/// Frame clock: wall time in, whole ticks out (`SDL_GetTicks64` of `main.c`).
+struct Clock {
+    last: Instant,
+    accumulator: Accumulator,
+}
+
+impl Clock {
+    /// Starts the clock with an empty accumulator.
+    fn new() -> Self {
+        Self {
+            last: Instant::now(),
+            accumulator: Accumulator::default(),
+        }
+    }
+
+    /// Milliseconds since the previous call, advanced into whole ticks.
+    fn advance(&mut self) -> u32 {
+        let now = Instant::now();
+        let frame_ms = now.duration_since(self.last).as_secs_f64() * 1000.0;
+        self.last = now;
+        self.accumulator.advance(frame_ms)
+    }
+
+    /// Interpolation fraction the renderer reserves (`14b-1`).
+    fn alpha(&self) -> f32 {
+        self.accumulator.alpha()
+    }
+}
+
+/// The fixed-step accumulator of `main.c`.
+#[derive(Debug, Default)]
+struct Accumulator {
+    milliseconds: f64,
+}
+
+impl Accumulator {
+    /// Adds `frame_ms` (clamped) and returns the ticks that are due.
+    fn advance(&mut self, frame_ms: f64) -> u32 {
+        let frame_ms = if frame_ms.is_finite() {
+            frame_ms.clamp(0.0, MAX_FRAME_MS)
+        } else {
+            0.0
+        };
+        self.milliseconds += frame_ms;
+        let mut ticks = 0;
+        while self.milliseconds >= TICK_MS {
+            self.milliseconds -= TICK_MS;
+            ticks += 1;
+        }
+        ticks
+    }
+
+    /// Fraction of a tick left over, in `0.0..1.0`.
+    // The fraction is a rendering hint of `0..1`; the width is irrelevant.
+    #[allow(clippy::cast_possible_truncation)]
+    fn alpha(&self) -> f32 {
+        (self.milliseconds / TICK_MS) as f32
+    }
+}
+
+/// Headless self-test of the loop (`--selftest`, run by the CI Wine job).
+///
+/// It walks, jumps once, keeps SPACE held and reports the time per tick, which
+/// is the instrument of hypothesis H-13. It never touches SDL, so it runs on a
+/// machine without a display.
+fn selftest() -> Result<(), Box<dyn std::error::Error>> {
+    /// Tick at which SPACE is pressed.
+    const JUMP_TICK: u32 = 64;
+    /// Tick at which SPACE is released; holding it must not jump again.
+    const RELEASE_TICK: u32 = 320;
+
+    let map = Map::load(TEST_ROOM)?;
+    let broadphase = Broadphase::build(&map);
+    let mut simulation = Simulation::new(&map, &broadphase, map.spawn_ct(0));
+    let mut input = InputState::default();
+    input.set_key(Keycode::W, true);
+    let look = Look::default();
+
+    let start = simulation.player.pos;
+    let mut jumps = 0_u32;
+    let mut was_on_ground = simulation.player.on_ground;
+    let started = Instant::now();
+
+    for tick in 0..SELFTEST_TICKS {
+        if tick == JUMP_TICK {
+            input.set_key(Keycode::Space, true);
+        }
+        if tick == RELEASE_TICK {
+            input.set_key(Keycode::Space, false);
+        }
+        simulation.tick(&mut input, &look);
+        if was_on_ground && !simulation.player.on_ground && simulation.player.vel.y > 0.0 {
+            jumps += 1;
+        }
+        was_on_ground = simulation.player.on_ground;
+    }
+
+    let elapsed = started.elapsed();
+    let per_tick_us = elapsed.as_secs_f64() * 1e6 / f64::from(SELFTEST_TICKS);
+    println!(
+        "openstrike --selftest: {SELFTEST_TICKS} ticks at {TICK_RATE} Hz in {:.3} ms \
+         ({per_tick_us:.3} us/tick), {jumps} jump(s), pos ({:.2}, {:.2}, {:.2})",
+        elapsed.as_secs_f64() * 1000.0,
+        simulation.player.pos.x,
+        simulation.player.pos.y,
+        simulation.player.pos.z
+    );
+
+    if jumps != 1 {
+        return Err(format!("holding SPACE produced {jumps} jumps, expected 1").into());
+    }
+    if simulation.player.pos.sub(start).length() < 1.0 {
+        return Err("the player did not move".into());
+    }
+    let position = simulation.player.pos;
+    if !position.x.is_finite() || !position.y.is_finite() || !position.z.is_finite() {
+        return Err("the player ended with a non-finite position".into());
+    }
+    println!("openstrike --selftest: ok");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::float_cmp)] // the accumulator maths is exact on these inputs
+
+    use super::*;
+
+    #[test]
+    fn one_frame_of_15_625_ms_runs_exactly_one_tick() {
+        let mut accumulator = Accumulator::default();
+        assert_eq!(accumulator.advance(TICK_MS), 1);
+        assert_eq!(accumulator.advance(TICK_MS), 1);
+        assert!(accumulator.alpha() < 1.0, "the fraction stays below a tick");
+    }
+
+    #[test]
+    fn a_31_25_ms_frame_runs_two_ticks() {
+        let mut accumulator = Accumulator::default();
+        assert_eq!(accumulator.advance(31.25), 2);
+        assert_eq!(accumulator.advance(31.25), 2);
+    }
+
+    #[test]
+    fn a_long_pause_is_clamped_to_250_ms() {
+        let mut accumulator = Accumulator::default();
+        // A breakpoint or a desktop switch must not explode the accumulator:
+        // 250 ms are 16 ticks, never the 3,840 a 60 s pause would owe.
+        assert_eq!(accumulator.advance(60_000.0), 16);
+        assert!(accumulator.alpha() < 1.0, "the clamp leaves a small rest");
+    }
+
+    #[test]
+    fn a_negative_or_nan_frame_time_runs_no_tick() {
+        let mut accumulator = Accumulator::default();
+        assert_eq!(accumulator.advance(-5.0), 0);
+        assert_eq!(accumulator.advance(f64::NAN), 0);
+        assert_eq!(accumulator.alpha(), 0.0);
+    }
+
+    #[test]
+    fn space_raises_the_edge_only_on_the_press() {
+        let mut input = InputState::default();
+        input.set_key(Keycode::Space, true);
+        assert!(input.jump_edge, "the press is the edge");
+        input.set_key(Keycode::Space, true); // auto-repeat of a held key
+        assert!(input.jump_edge);
+        input.clear_jump_edge();
+        input.set_key(Keycode::Space, true); // still held: no new edge
+        assert!(!input.jump_edge, "a held SPACE is not a new press");
+        assert!(input.jump_held, "the key stays held for the jump cut");
+        input.set_key(Keycode::Space, false);
+        assert!(!input.jump_held);
+        input.set_key(Keycode::Space, true);
+        assert!(input.jump_edge, "a second press is a second edge");
+    }
+
+    #[test]
+    fn the_second_tick_of_a_frame_does_not_jump() {
+        let mut input = InputState::default();
+        input.set_key(Keycode::Space, true);
+        // Tick 1 of the frame: the physics sees the edge, then consumes it.
+        assert!(input.jump_edge);
+        input.clear_jump_edge();
+        // Tick 2 of the same frame.
+        assert!(!input.jump_edge, "the second tick must not jump again");
+        assert!(input.jump_held, "the key is still held for the jump cut");
+    }
+
+    #[test]
+    fn the_mouse_delta_turns_the_view_and_is_consumed() {
+        let mut input = InputState::default();
+        let mut look = Look::default();
+        input.add_mouse(10, -20);
+        look.apply_mouse(&mut input);
+        assert!((look.yaw - 10.0 * SENSITIVITY).abs() < 1e-6);
+        assert!((look.pitch - 20.0 * SENSITIVITY).abs() < 1e-6);
+        assert_eq!(input.mouse_dx, 0.0);
+        assert_eq!(input.mouse_dy, 0.0);
+    }
+
+    #[test]
+    fn the_pitch_stops_at_89_degrees() {
+        let mut input = InputState::default();
+        let mut look = Look::default();
+        input.add_mouse(0, -100_000);
+        look.apply_mouse(&mut input);
+        assert_eq!(look.pitch, PITCH_MAX);
+        input.add_mouse(0, 100_000);
+        look.apply_mouse(&mut input);
+        assert_eq!(look.pitch, -PITCH_MAX);
+    }
+
+    #[test]
+    fn the_wish_direction_follows_the_yaw_convention() {
+        let mut input = InputState::default();
+        input.set_key(Keycode::W, true);
+        let wish = Look::default().wish(&input);
+        assert!((wish.z + 1.0).abs() < 1e-6, "yaw 0 walks at -Z: {wish:?}");
+        let turned = Look {
+            yaw: 90.0,
+            pitch: 0.0,
+        };
+        let wish = turned.wish(&input);
+        assert!((wish.x - 1.0).abs() < 1e-6, "yaw 90 walks at +X: {wish:?}");
+    }
+
+    #[test]
+    fn without_a_key_the_wish_is_zero() {
+        let input = InputState::default();
+        assert_eq!(Look::default().wish(&input), Vec3::ZERO);
+    }
+
+    #[test]
+    fn losing_the_focus_releases_every_key() {
+        let mut input = InputState::default();
+        input.set_key(Keycode::W, true);
+        input.set_key(Keycode::Space, true);
+        input.add_mouse(5, 5);
+        input.release_all();
+        assert!(!input.forward);
+        assert!(!input.jump_held);
+        assert_eq!(input.mouse_dx, 0.0);
+    }
 }
