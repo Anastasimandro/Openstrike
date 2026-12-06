@@ -105,7 +105,7 @@ Openstrike/
 | `app/src/lib.rs` (library target the integration tests drive) | ✅ created | `M-7` |
 | `app/src/platform/{mod,gl,window}.rs`, `app/src/renderer/{mod,batch,textures}.rs` | ✅ created | `M-7` |
 | `app/tests/gl_smoke.rs`, `app/tests/support/counting_alloc.rs`, CI job `gl-smoke` | ✅ created | `M-7` |
-| `app/src/platform/audio.rs` | ⬜ | `M-8` |
+| `app/src/platform/audio.rs`, `app/tests/{audio_optional,audio_dummy}.rs` | ✅ created | `M-8` |
 | `app/src/main.rs` (real loop) | ⬜ | `M-9` |
 | `net/src/*` (`openstrike-net`) | ⬜ | `13a-1`+ |
 
@@ -224,6 +224,23 @@ Openstrike/
 | Finding F-29 | **Closed**: `assets/maps/sala_prueba.json` now names its nine PNGs (`floor`, `ceiling`, `wall_north/south/east/west`, `box_top`, `box_side`, `ramp`) instead of `checker` |
 | CI | run `47636656230` on `6ffd637`: `gl-smoke` and the twelve existing jobs green (the first runs of the commit, `47633594049` and `47635042648`, exposed four real defects of this port: the face-order grouping, the MSVC job that had never linked SDL2, `RUSTFLAGS` overriding the `-L` paths of `.cargo/config.toml` in `win7-build`, and two tests still expecting the single `checker` material) |
 | Windows link | The MSVC test job takes SDL2/SDL2_mixer/SDL2_ttf from vcpkg (`VCPKG_ROOT`, `VCPKGRS_DYNAMIC=1`, feature `sdl2-vcpkg` of the app crate); the `win7` job repeats the vendored `deps/windows/**` paths inside `RUSTFLAGS` |
+
+### M-8 — audio with a non-fatal initialisation (implemented, repo `0.0.12`, 2026-12-06)
+
+| Item | Real API / value |
+|---|---|
+| `platform::audio::Audio` | `new(&Sdl) -> Audio` **cannot fail** (finding F-25, decision `D-39`): a missing device, a busy device or an unknown driver logs one warning and returns a disabled instance. `is_enabled`, `channel_count` (0 while disabled), `sound_count`, `load_wav(&str) -> Option<SoundId>`, `play(SoundId) -> Option<i32>` (first free channel), `Drop` frees the chunks and then closes the device once |
+| `platform::audio::SoundId` | `from_index(usize)`, `index() -> usize`; `Copy`; the slot is checked when playing, so an id that holds no sound is a warning, never a panic |
+| Constants | `AUDIO_CHANNELS 32`, `AUDIO_FREQUENCY 44_100`, `AUDIO_OUTPUT_CHANNELS 2`, `AUDIO_CHUNK_SIZE 2048`, `MAX_SOUNDS 64` — the values of `sistemas/04_AUDIO.md` §2 and of the legacy `audio.c`, pinned by a unit test |
+| Sound table | `[Option<Chunk>; MAX_SOUNDS]` filled at load time without allocating; `play` looks the slot up and plays through `Channel::all()` (`-1` = first free channel). The counting allocator of `tests/audio_dummy.rs` proves `play` makes zero allocations |
+| Disabled instance | every call returns `None` and touches no SDL function; `close_device` is guarded by the `open` flag, so the device is never closed twice (the risk note of `M-8`) |
+| Order in `Drop` | the `Chunk`s are released **before** `Mix_CloseAudio`: freeing them afterwards is undefined in `SDL2_mixer` |
+| Not in scope | positional sound (`6b`), volume settings (`11`), music, new sound assets |
+| Tests | `tests/audio_optional.rs`: an unknown `SDL_AUDIODRIVER` disables audio, every call is a no-op and dropping is safe. `tests/audio_dummy.rs`: `SDL_AUDIODRIVER=dummy` opens 32 channels, a generated 50 ms PCM WAV loads and plays, a missing file and a garbage file are `None` without taking a slot, an empty slot is a warning, `play` allocates nothing. One process each, so `SDL_AUDIODRIVER` cannot race another test |
+| WAV fixture | generated in the system temp folder: the committed `assets/sounds/test.wav` has a **zeroed 44-byte header** (no `RIFF`/`WAVE`; `file` reports "data"), so `Mix_LoadWAV` rejects it — finding `F-36`, owned by the asset side (`M-8` ships no sound assets) |
+| Windows packaging | `SDL2_mixer.dll` and `libxmp.dll` were already pinned in `ci/pins.env` (`M-2`) and copied next to the exe (`M-7`); `M-8` moves the import-table gate **after** packaging, so it now checks the exe and the four shipped DLLs (5 binaries, PASS) |
+| CI | run `47641327602` on `b95aebc`: every job green, including clippy, Tests on Linux and Windows (both audio tests execute and pass on each), the Windows 7 build with the extended gate, Wine, GL smoke, Miri and the legacy C build |
+| Not done (finding) | `--audio-selftest` is not implemented: `M-8` §6 asks for it but §7 does not allow `crates/openstrike/src/main.rs`. The device tests it was meant to drive run in CI instead; the decision belongs to `M-9` or the user |
 
 ---
 
@@ -556,7 +573,7 @@ opens a 6-tick (~94 ms) frictionless window. XZ cap 320 every air tick.
 | F-22 | `renderer_draw_frame(alpha)` ignores `alpha`; remote interpolation (14b-1) needs its own render time | Open — task `14b-1` |
 | F-23 | The map does not replace the code | Rule kept |
 | F-24 | `broadphase` unused and hard-coded to 512×512×192 | Closed by `M-5` (bounds from the map, `u32` indices, every query goes through it) |
-| F-25 | Failed `audio_init()` aborts the game | `M-8` |
+| F-25 | Failed `audio_init()` aborts the game | **Closed by `M-8`**: `Audio::new` cannot fail, a disabled instance makes every call a no-op |
 | F-26 | `phys_log` writes files inside the tick | **Closed by `M-6`**: `physics::log` behind `phys-log`, buffered, no file I/O (`D-40`) |
 | F-27 | CI overwrites vendored `stb_image.h` from `master`; unpinned SDL2_mixer/`libxmp` downloads | `M-1`/`M-2` (`D-43`) |
 | F-28 | Checkout 4 commits behind `origin/main`; board said textures ✅ | `M-0` |
@@ -569,3 +586,4 @@ opens a 6-tick (~94 ms) frictionless window. XZ cap 320 every air tick.
 | F-33 | Guide used absolute user paths and had BOM/mojibake in `01_FLUJO_AGENTE.md` | Fixed in this rewrite |
 | F-34 | Board counted 12 completed while 3 more were ✅ inside the executable count | Fixed in `02_TAREAS.md` |
 | F-35 | `06` says defuse progress is kept if released, task `10c` says it is lost | `D-42` (resolved: lost) |
+| F-36 | `assets/sounds/test.wav` is not a WAV: its 44-byte header is zeroed (no `RIFF`/`WAVE`, `file` reports "data"), so `Mix_LoadWAV` cannot load it | **Open** — asset owner (`6b`/assets); the `audio_dummy` test uses a generated fixture instead |

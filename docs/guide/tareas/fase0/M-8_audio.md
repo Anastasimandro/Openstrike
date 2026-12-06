@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `M-8` · Phase 0 — Foundations and Rust migration · Status: ⬜ pending
+- ID: `M-8` · Phase 0 — Foundations and Rust migration · Status: ✅ done (repo `0.0.12`, 2026-12-06)
 - File: `tareas/fase0/M-8_audio.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -90,4 +90,30 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start `M-9`.
+
+---
+
+## 16. Result
+
+- **Commit:** `b95aebc` (`M-8: optional audio ported from the frozen C module (0.0.12)`), repo `0.0.12`.
+- **CI:** run `47641327602` — green in every job: Generate lockfile, Version check, Format, Lint (clippy), Tests (Linux), Tests (Windows), Miri, Deny, Fuzz smoke, GL smoke, Legacy C Build, Windows 7 Build, Wine Smoke.
+- **Files:**
+  - `crates/openstrike/src/platform/audio.rs` (new: `Audio`, `SoundId`, the five constants)
+  - `crates/openstrike/src/platform/mod.rs` (`pub mod audio`, module doc)
+  - `crates/openstrike/tests/audio_optional.rs` (new), `crates/openstrike/tests/audio_dummy.rs` (new)
+  - `.github/workflows/ci.yml` (the import-table gate moved after packaging, so it sees the shipped DLLs)
+  - `VERSION`, `Cargo.toml`, `CHANGELOG.md`, `02_TAREAS.md`, `03_CODIGO_MAP.md`, this file
+- **Criteria:**
+  - [x] **No device / bad driver: the process starts, logs one warning and keeps running.** `tests/audio_optional.rs` with `SDL_AUDIODRIVER=openstrike_no_such_audio_driver`: `is_enabled()` false, `channel_count()` 0, `load_wav` and `play` return `None`, `drop` clean.
+  - [x] **Dummy driver: a WAV plays and the channel count is 32.** `tests/audio_dummy.rs` with `SDL_AUDIODRIVER=dummy`: 32 channels, a generated 50 ms PCM WAV loads into slot 0 and plays on channel `0..31`; both tests also pass on the Windows runner.
+  - [x] **A missing WAV returns `None` and a warning, never a crash.** A missing path and a garbage file both return `None` and take no table slot.
+  - [x] **`play` allocates nothing.** The counting allocator measures 0 allocations over 8 plays.
+  - [x] **Pinned DLLs + Windows 7 gate.** `SDL2_mixer` and `libxmp` were already pinned in `ci/pins.env` (`M-2`) and copied next to the exe (`M-7`); the gate now runs on the packaged artifact and reports **5 binaries** (`SDL2.dll`, `SDL2_mixer.dll`, `SDL2_ttf.dll`, `libxmp.dll`, `openstrike.exe`) → `PASS`.
+  - [x] **Common gates.** clippy `-D warnings` clean, tests green on Linux and Windows, Windows 7 build green with the gate, `no_alloc` of the core still green, no `unsafe` added (the core is untouched).
+- **BUILD:** `C:\Users\A\Proyectos\openstrike-juego\v0.0.12_2026-12-06_run-47641327602` (exe, the four DLLs, `assets/`, `BUILD.json`).
+- **Findings:**
+  - **`F-36` (new): the committed `assets/sounds/test.wav` is not a WAV.** Its 44-byte header is zeroed — no `RIFF`/`WAVE`, `file` reports "data" — so `Mix_LoadWAV` rejects it. Fixing it is an asset change, outside this task ("new sound assets" are out of scope); the `audio_dummy` test therefore generates a valid fixture in the system temp folder. Recorded in `03_CODIGO_MAP.md`; owner is the asset side (`6b`/assets).
+  - **`--audio-selftest` not implemented (scope conflict).** Section 6 asks for a self-test *binary mode*, but section 7 (allowed files) does not include `crates/openstrike/src/main.rs`, and touching code outside the allowed files is forbidden (`AGENTS.md` §1). The two device tests the mode was meant to drive exist and run in CI. It needs a user decision: allow `main.rs` in `M-9` (which rewrites that file anyway) or drop the criterion.
+  - `SDL2_ttf.dll` in the downloaded artifact is ≈ 65 MB (the MinGW copy of `deps/windows/SDL2_ttf`). Not audio, but it dominates the build size; out of scope here.
+- **Versions:** repo `0.0.12`, `GUIDE_VERSION` `3.5.1` (unchanged).
 
