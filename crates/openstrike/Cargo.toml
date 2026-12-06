@@ -42,6 +42,9 @@ env_logger = { workspace = true }
 # the CI job `gl-smoke` runs it under Xvfb with Mesa software GL. It is opt-in
 # so the default `cargo test --workspace` never requires a display.
 gl-smoke = []
+# The `test-windows` job links SDL2 from vcpkg (MSVC); Linux uses the system
+# packages and the Windows 7 cross build the vendored MinGW libraries.
+sdl2-vcpkg = ["sdl2/use-vcpkg"]
 
 [[test]]
 name = "gl_smoke"

@@ -161,6 +161,9 @@ jobs:
     name: Tests (Windows)
     runs-on: windows-latest
     needs: generate-lockfile
+    env:
+      # `sdl2-sys` looks SDL2 up with vcpkg on MSVC (feature `sdl2-vcpkg`).
+      VCPKG_ROOT: C:\vcpkg
     steps:
       - uses: actions/checkout@v4
       - name: Download lockfile
@@ -180,8 +183,14 @@ jobs:
             ~\.cargo\registry\cache
             target
           key: cargo-${{ runner.os }}-${{ needs.generate-lockfile.outputs.lockfile-hash }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install SDL2 from vcpkg
+        run: vcpkg install sdl2:x64-windows sdl2-mixer:x64-windows sdl2-ttf:x64-windows
       - name: Run tests
-        run: cargo test --workspace --locked
+        # The binary links SDL2 since M-7, so the MSVC build needs the vcpkg
+        # libraries; the DLLs go on PATH for the test executables.
+        run: |
+          $env:PATH = "C:\vcpkg\installed\x64-windows\bin;$env:PATH"
+          cargo test --workspace --locked --features openstrike/sdl2-vcpkg
 
   # ------------------------------------------------------------
   # Miri (undefined behaviour detection in safe code)
@@ -255,6 +264,17 @@ jobs:
     name: Windows 7 Build
     runs-on: ubuntu-latest
     needs: generate-lockfile
+    env:
+      # A `RUSTFLAGS` variable replaces the target `rustflags` of
+      # `.cargo/config.toml`, so the vendored SDL2 search paths are repeated
+      # here; the binary really links SDL2 since M-7. Absolute paths, because
+      # rustc resolves a relative `-L` against the package directory.
+      RUSTFLAGS: >-
+        -D warnings
+        -C target-feature=+crt-static
+        -L native=${{ github.workspace }}/deps/windows/SDL2/x86_64-w64-mingw32/lib
+        -L native=${{ github.workspace }}/deps/windows/SDL2_mixer/lib
+        -L native=${{ github.workspace }}/deps/windows/SDL2_ttf/lib
     steps:
       - uses: actions/checkout@v4
       - name: Download lockfile

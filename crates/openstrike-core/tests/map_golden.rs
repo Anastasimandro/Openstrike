@@ -74,7 +74,10 @@ fn map_counts_bounds_and_faces_match_the_c_trace() {
     let map = load();
     let expected = golden(MAP_GOLDEN);
 
-    assert_eq!(map.name.as_str(), expected["nombre"].as_str().expect("name"));
+    assert_eq!(
+        map.name.as_str(),
+        expected["nombre"].as_str().expect("name")
+    );
     assert_eq!(
         map.version,
         i32::try_from(expected["version"].as_i64().expect("version")).expect("version fits")
@@ -88,16 +91,46 @@ fn map_counts_bounds_and_faces_match_the_c_trace() {
         usize::try_from(map.face_count).expect("count fits"),
         usize::try_from(expected["face_count"].as_u64().expect("face_count")).expect("count fits")
     );
-    assert_eq!(map.vertices().len(), usize::try_from(map.vertex_count).expect("count fits"));
-    assert_eq!(map.faces().len(), usize::try_from(map.face_count).expect("count fits"));
+    assert_eq!(
+        map.vertices().len(),
+        usize::try_from(map.vertex_count).expect("count fits")
+    );
+    assert_eq!(
+        map.faces().len(),
+        usize::try_from(map.face_count).expect("count fits")
+    );
 
     assert_vector(map.bounds_min, &expected["bounds_min"], "bounds_min");
     assert_vector(map.bounds_max, &expected["bounds_max"], "bounds_max");
 
-    // The room is one "checker" material and every face is triangulated.
+    // The room names the nine PNGs of `assets/textures/` (closed by `M-7`,
+    // finding F-29; the C baseline used one "checker" material for every face)
+    // and every face stays triangulated. The geometry is untouched, so the
+    // rest of the C trace still holds.
+    let expected_textures = [
+        "floor",
+        "ceiling",
+        "wall_north",
+        "wall_south",
+        "wall_east",
+        "wall_west",
+        "box_top",
+        "box_side",
+        "box_side",
+        "box_side",
+        "box_side",
+        "box_side",
+        "box_top",
+        "box_side",
+        "box_side",
+        "box_side",
+        "box_side",
+        "box_side",
+        "ramp",
+    ];
     assert_eq!(map.face_count, 19);
-    for face in map.faces() {
-        assert_eq!(face.texture.as_str(), "checker");
+    for (face, expected) in map.faces().iter().zip(expected_textures) {
+        assert_eq!(face.texture.as_str(), expected);
         assert_eq!(face.vertex_count % 3, 0);
     }
 }
@@ -163,13 +196,23 @@ fn waypoint_graph_matches_the_c_trace() {
             .iter()
             .map(|value| u16::try_from(value.as_u64().expect("index")).expect("index fits"))
             .collect();
-        assert_eq!(actual.connections(), connections.as_slice(), "waypoint {index}");
+        assert_eq!(
+            actual.connections(),
+            connections.as_slice(),
+            "waypoint {index}"
+        );
     }
 
     // Nearest node: O(n) on squared distance, lowest index on a tie.
-    assert_eq!(map.waypoints.nearest(Vec3::new(-170.0, 36.0, -170.0)), Some(0));
+    assert_eq!(
+        map.waypoints.nearest(Vec3::new(-170.0, 36.0, -170.0)),
+        Some(0)
+    );
     assert_eq!(map.waypoints.nearest(Vec3::new(0.0, 36.0, 0.0)), Some(4));
-    assert_eq!(map.waypoints.nearest(Vec3::new(170.0, 36.0, 170.0)), Some(8));
+    assert_eq!(
+        map.waypoints.nearest(Vec3::new(170.0, 36.0, 170.0)),
+        Some(8)
+    );
 }
 
 #[test]
@@ -300,7 +343,6 @@ fn malformed_input_is_rejected() {
         Map::from_json_bytes(untriangulated.as_bytes()),
         Err(MapError::FaceNotTriangulated { face: 0, .. })
     ));
-
 }
 
 #[test]
@@ -332,9 +374,7 @@ fn format_limits_are_enforced() {
     ));
     // Too many connections on one waypoint.
     assert!(matches!(
-        Map::from_json_bytes(
-            br#"{"waypoints":[{"pos":[0,0,0],"conn":[0,0,0,0,0,0,0,0,0]}]}"#
-        ),
+        Map::from_json_bytes(br#"{"waypoints":[{"pos":[0,0,0],"conn":[0,0,0,0,0,0,0,0,0]}]}"#),
         Err(MapError::LimitExceeded {
             what: "waypoint connections",
             ..
@@ -425,7 +465,8 @@ fn validation_reports_broken_invariants() {
 }
 
 fn map_with_faces(face_count: usize) -> String {
-    let face = "{\"textura\":\"c\",\"vertices\":[{\"pos\":[0,0,0]},{\"pos\":[1,0,0]},{\"pos\":[0,0,1]}]}";
+    let face =
+        "{\"textura\":\"c\",\"vertices\":[{\"pos\":[0,0,0]},{\"pos\":[1,0,0]},{\"pos\":[0,0,1]}]}";
     let faces = vec![face; face_count].join(",");
     format!("{{\"nombre\":\"limite\",\"version\":1,\"faces\":[{faces}]}}")
 }

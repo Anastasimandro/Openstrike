@@ -37,7 +37,8 @@ use std::path::PathBuf;
 
 use openstrike::platform::{gl, window::Window};
 use openstrike::renderer::{
-    textures::FALLBACK_INDEX, Camera, Renderer, TEST_ROOM_DRAW_CALL_BUDGET,
+    textures::{FALLBACK_INDEX, FALLBACK_SIZE},
+    Camera, Renderer, TEST_ROOM_DRAW_CALL_BUDGET,
 };
 use openstrike_core::map::Map;
 use openstrike_core::math::Vec3;
@@ -183,7 +184,18 @@ fn the_test_room_draws_without_leaks_or_allocations() {
     renderer
         .load_map(&fallback_map)
         .expect("a missing texture must not abort the load");
-    assert_eq!(renderer.texture_index("does_not_exist"), FALLBACK_INDEX);
+    // The name is registered (so it has its own slot), but its PNG does not
+    // exist: the slot must carry the 64x64 checkerboard, not a loaded image.
+    let missing = renderer.texture_index("does_not_exist");
+    assert_ne!(
+        missing, FALLBACK_INDEX,
+        "a named material gets its own slot"
+    );
+    assert_eq!(
+        renderer.textures().size(missing),
+        Some((FALLBACK_SIZE, FALLBACK_SIZE)),
+        "a missing PNG must keep the checkerboard fallback"
+    );
     renderer.draw_frame(&camera, 0.0);
     assert!(renderer.draw_calls() > 0);
 }

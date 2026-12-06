@@ -29,7 +29,7 @@
 
 use core::fmt;
 
-use openstrike_core::map::{Map, MapVertex};
+use openstrike_core::map::{Map, MapFace, MapVertex};
 
 use super::textures::MAX_MATERIALS;
 
@@ -98,50 +98,78 @@ impl std::error::Error for BatchError {}
 /// which they were registered, i.e. first appearance in the file) and faces in
 /// file order inside each material.
 pub fn build(map: &Map, texture_index: impl Fn(&str) -> usize) -> Result<BatchSet, BatchError> {
-    let mut set = BatchSet {
-        vertices: Vec::with_capacity(map.vertices().len()),
-        batches: [Batch::default(); MAX_MATERIALS],
-        batch_count: 0,
-    };
-    // Material index → slot in `set.batches`; `MAX_MATERIALS` marks "unused".
-    let mut slots = [MAX_MATERIALS; MAX_MATERIALS];
+    let faces = map.faces();
     let vertices = map.vertices();
 
-    for (face_index, face) in map.faces().iter().enumerate() {
+    // Pass 1: validate every face range and count the vertices per material.
+    let mut totals = [0_usize; MAX_MATERIALS];
+    let mut total_vertices = 0_usize;
+    for (face_index, face) in faces.iter().enumerate() {
         let material = texture_index(face.texture.as_str()).min(MAX_MATERIALS - 1);
-        let start = usize::try_from(face.vertex_start)
-            .map_err(|_| BatchError::RangeOutOfBounds { face: face_index })?;
-        let count = usize::try_from(face.vertex_count)
-            .map_err(|_| BatchError::RangeOutOfBounds { face: face_index })?;
-        let end = start
-            .checked_add(count)
-            .ok_or(BatchError::RangeOutOfBounds { face: face_index })?;
-        let range = vertices
-            .get(start..end)
-            .ok_or(BatchError::RangeOutOfBounds { face: face_index })?;
-
-        let slot = slots[material];
-        let slot = if slot == MAX_MATERIALS {
-            let slot = set.batch_count;
-            slots[material] = slot;
-            set.batch_count += 1;
-            set.batches[slot] = Batch {
-                first_vertex: i32::try_from(set.vertices.len())
-                    .map_err(|_| BatchError::TooManyVertices)?,
-                vertex_count: 0,
-                material,
-            };
-            slot
-        } else {
-            slot
-        };
-
-        set.vertices.extend_from_slice(range);
-        let count = i32::try_from(count).map_err(|_| BatchError::TooManyVertices)?;
-        set.batches[slot].vertex_count += count;
+        let range = face_range(face, vertices, face_index)?;
+        totals[material] = totals[material]
+            .checked_add(range.len())
+            .ok_or(BatchError::TooManyVertices)?;
+        total_vertices = total_vertices
+            .checked_add(range.len())
+            .ok_or(BatchError::TooManyVertices)?;
     }
 
-    Ok(set)
+    // Pass 2: one batch per material, in ascending material index, with the
+    // offset that material takes in the reordered array.
+    let mut batches = [Batch::default(); MAX_MATERIALS];
+    let mut cursors = [0_usize; MAX_MATERIALS];
+    let mut batch_count = 0;
+    let mut offset = 0_usize;
+    for (material, total) in totals.iter().enumerate() {
+        if *total == 0 {
+            continue;
+        }
+        batches[batch_count] = Batch {
+            first_vertex: i32::try_from(offset).map_err(|_| BatchError::TooManyVertices)?,
+            vertex_count: i32::try_from(*total).map_err(|_| BatchError::TooManyVertices)?,
+            material,
+        };
+        cursors[material] = offset;
+        offset += *total;
+        batch_count += 1;
+    }
+
+    // Pass 3: copy every face range next to the faces of its own material, so
+    // `first_vertex..first_vertex + vertex_count` covers exactly one material.
+    let mut ordered = vec![MapVertex::default(); total_vertices];
+    for (face_index, face) in faces.iter().enumerate() {
+        let material = texture_index(face.texture.as_str()).min(MAX_MATERIALS - 1);
+        let range = face_range(face, vertices, face_index)?;
+        let start = cursors[material];
+        let end = start + range.len();
+        ordered[start..end].copy_from_slice(range);
+        cursors[material] = end;
+    }
+
+    Ok(BatchSet {
+        vertices: ordered,
+        batches,
+        batch_count,
+    })
+}
+
+/// Bounds-checked vertex range of one face.
+fn face_range<'a>(
+    face: &MapFace,
+    vertices: &'a [MapVertex],
+    face_index: usize,
+) -> Result<&'a [MapVertex], BatchError> {
+    let start = usize::try_from(face.vertex_start)
+        .map_err(|_| BatchError::RangeOutOfBounds { face: face_index })?;
+    let count = usize::try_from(face.vertex_count)
+        .map_err(|_| BatchError::RangeOutOfBounds { face: face_index })?;
+    let end = start
+        .checked_add(count)
+        .ok_or(BatchError::RangeOutOfBounds { face: face_index })?;
+    vertices
+        .get(start..end)
+        .ok_or(BatchError::RangeOutOfBounds { face: face_index })
 }
 
 #[cfg(test)]
