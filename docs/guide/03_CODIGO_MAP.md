@@ -106,7 +106,10 @@ Openstrike/
 | `app/src/platform/{mod,gl,window}.rs`, `app/src/renderer/{mod,batch,textures}.rs` | ✅ created | `M-7` |
 | `app/tests/gl_smoke.rs`, `app/tests/support/counting_alloc.rs`, CI job `gl-smoke` | ✅ created | `M-7` |
 | `app/src/platform/audio.rs`, `app/tests/{audio_optional,audio_dummy}.rs` | ✅ created | `M-8` |
-| `app/src/main.rs` (real loop) | ⬜ | `M-9` |
+| `app/src/main.rs` (64 Hz loop, input, logger, `--version`, `--selftest`) | ✅ | `M-9` |
+| `app/src/platform/file_log.rs` (log file + panic hook) | ✅ | `M-9` |
+| `app/tests/gl_asan.rs` (GL wrappers under ASan) | ✅ created | `I-1` |
+| `.github/workflows/fuzz.yml`, `scripts/new_fuzz_target.sh`, `docs/QUALITY.md` | ✅ created | `I-1` |
 | `net/src/*` (`openstrike-net`) | ⬜ | `13a-1`+ |
 
 ### M-3 — core foundations (implemented, repo `0.0.5`, 2026-12-04)
@@ -241,6 +244,43 @@ Openstrike/
 | Windows packaging | `SDL2_mixer.dll` and `libxmp.dll` were already pinned in `ci/pins.env` (`M-2`) and copied next to the exe (`M-7`); `M-8` moves the import-table gate **after** packaging, so it now checks the exe and the four shipped DLLs (5 binaries, PASS) |
 | CI | run `47641327602` on `b95aebc`: every job green, including clippy, Tests on Linux and Windows (both audio tests execute and pass on each), the Windows 7 build with the extended gate, Wine, GL smoke, Miri and the legacy C build |
 | Not done (finding) | `--audio-selftest` is not implemented: `M-8` §6 asks for it but §7 does not allow `crates/openstrike/src/main.rs`. The device tests it was meant to drive run in CI instead; the decision belongs to `M-9` or the user |
+
+### M-9 — the 64 Hz loop, the input and the log file (implemented, repo `0.0.13`, 2026-12-06)
+
+| Item | Real API / value |
+|---|---|
+| `main.rs` constants | `TEST_ROOM` `assets/maps/sala_prueba.json`, `TICK_MS 15.625` (f64, `1000 / 64`), `MAX_FRAME_MS 250`, `SENSITIVITY 0.15`, `PITCH_MAX 89`, `MIN_WISH_LENGTH 0.001`, `SELFTEST_TICKS 640` (`10 · TICK_RATE`) |
+| `banner()` | `OpenStrike <VERSION> (commit <sha>, toolchain <pin>, core <version>)`; `VERSION` is `env!("CARGO_PKG_VERSION")` (kept equal to `VERSION` by the `version-check` job), the commit and the toolchain come from `option_env!("OPENSTRIKE_GIT_COMMIT"/"OPENSTRIKE_TOOLCHAIN")` set in `ci.yml`, with `unknown` as the fallback of a local build |
+| `--version` | Prints the banner and returns **before** SDL (the `M-2` Wine gate runs it without a display) |
+| `--selftest` | 640 ticks of the real loop with no SDL and no GL: walks with `W`, presses SPACE at tick 64 and releases it at 320, requires **exactly one** jump, requires the player to have moved and the position to be finite, prints `ticks`, `ms`, `us/tick` and the final position, then `ok`. Run by the `wine-smoke` job; it is the H-13 instrument |
+| `run()` | Init order of `main.c`: `sdl2::init` (audio handle) → `Window::new` → `load_gl` → `Renderer::new` → `Map::load` → `Broadphase::build` → `load_map` → `Audio::new` (+ the test WAV, `F-36` makes it a warning) → `Simulation::new` (spawn CT 0 + `resolve_penetration`, `F-32`) → event pump → relative mouse. Shutdown is the reverse declaration order (audio → renderer/textures → context/window) |
+| `Accumulator` | `milliseconds: f64`; `advance(frame_ms) -> u32` clamps every frame to `0..=250` ms, treats a non-finite frame as 0, and subtracts whole ticks in a loop (a 60 s pause owes 16 ticks, not 3,840); `alpha()` is the leftover fraction handed to `Renderer::draw_frame` (reserved by `F-22`/`14b-1`) |
+| `Clock` | `Instant`-based replacement of `SDL_GetTicks64`; `advance()` returns the ticks due and `alpha()` the fraction |
+| `InputState` | Event-driven (no `SDL_GetKeyboardState`): `KeyDown`/`KeyUp` set `W/A/S/D`, `LCtrl`, `LShift`; `MouseMotion` accumulates `mouse_dx/dy`; `WindowEvent::FocusLost` releases every key. SPACE sets `jump_edge` only on the rising edge (`pressed && !jump_held`), so an X11 auto-repeat is not a press |
+| Jump edge | `Simulation::tick` builds `PhysInput { wish_dir, jump: jump_edge, jump_held, crouch, walk }`, runs `PhysPlayer::tick` and then calls `InputState::clear_jump_edge`; the second tick of a frame therefore cannot jump — the bhop nerf of `3-b` |
+| `Look` | `yaw`, `pitch` in degrees; `apply_mouse` adds `dx · 0.15`, subtracts `dy · 0.15`, clamps the pitch to ±89 and consumes the delta **per tick** (the C `update`); `wish` builds `{sin, 0, −cos}` / `{cos, 0, sin}` through `core::math` (`libm`) and normalises with `MIN_WISH_LENGTH` |
+| `Simulation` | `map`, `broadphase`, `player`; `new` starts `on_ground = true` (as `init`) and then probes the floor through `resolve_penetration`; `eye()` is `pos.y + view_height()`; `tick` is the only place that calls `PhysPlayer::tick` |
+| `platform::file_log` | `init() -> bool` opens `openstrike.log` in `executable_directory()` with `File::create` (truncation = the rotation), installs the single `Log` (level `Info`, `Mutex<Option<File>>`, a poisoned lock drops the record), sets the max level; `install_panic_hook()` writes `crash.txt` (version, thread, location, message, `RUST_BACKTRACE` note) and then calls the previous hook; `executable_directory()` falls back to `.` |
+| Windows release | `#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]`: no console (finding A.7); the log file and `crash.txt` are the only evidence |
+| `ci.yml` | Workflow env `OPENSTRIKE_GIT_COMMIT`/`OPENSTRIKE_TOOLCHAIN` and the `wine-smoke` step `wine64 openstrike.exe --selftest` |
+| Tests | 9 unit tests in `main.rs` (accumulator: 15.625 ms → 1 tick, 31.25 ms → 2, 60 s → 16, negative/NaN → 0; SPACE edge only on the press; second tick of a frame does not jump; mouse delta applied and consumed; pitch clamp; yaw convention; zero wish; focus loss) and 2 in `file_log.rs` |
+| CI | run `47646361853` on `3d42a21`: all jobs green (fmt, clippy, tests on Linux and Windows, Miri, deny, fuzz smoke, gl-smoke, version-check, legacy C, win7-build, wine-smoke). The first run of the port, `47645528062`, failed only `clippy`: `Box::new` of the panic hook (`clippy.toml` bans it for the loop; the hook is start-up only, scoped `#[allow]`), `trivially_copy_pass_by_ref` on the 8-byte `Look` and `while_float` on the accumulator. Wine evidence: `OpenStrike 0.0.13 (commit 3d42a21e…, toolchain nightly-2026-10-14, core 0.0.13)` and `--selftest: 640 ticks at 64 Hz in 0.658 ms (1.029 us/tick), 1 jump(s)` |
+| Not in scope | `F1` physics-log toggle (the Rust log is a buffered no-op, `D-40`), HUD, menus, interpolation time (`14b-1`), the H-13 measurement itself |
+
+### I-1 — the quality gates (implemented, repo `0.0.14`, 2026-12-06)
+
+| Item | Real value |
+|---|---|
+| CI job `asan` | `RUSTFLAGS=-Zsanitizer=address`, `-Zbuild-std`, `--target x86_64-unknown-linux-gnu`, `cargo test -p openstrike --features gl-smoke` under `xvfb-run` + Mesa; `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:detect_odr_violation=0`; `LSAN_OPTIONS` is set on the step (a job-level `env` cannot read `runner.temp`) and points at `$RUNNER_TEMP/lsan.supp`, written by the job with **system-library entries only** (`libGL`, `libgallium`, `libLLVM`, `libdrm`, `libX11`, `libxcb`, `libxshmfence`, `libSDL2`, `libasound`, `libdbus`, `libpulse`) |
+| CI job `no-alloc` | `cargo test -p openstrike-core --release --test no_alloc` — the release profile, the one the game ships |
+| CI job `miri` | `cargo miri test -p openstrike-core --lib --tests`: the unit tests of every module plus the integration tests; the long sweeps stay cut down under `cfg(miri)` (`tests/collision.rs`) |
+| `summary` gate | `asan` and `no-alloc` are in the `needs` list and in the failure chain, like the other required jobs |
+| `app/tests/gl_asan.rs` | The GL wrappers under ASan: vertex buffer (create + re-upload), 4×4 texture plus the size check that rejects a short buffer, both shader sources and their 1 KiB info logs, the `-1` guards of `set_matrix`/`set_int`, one `draw_arrays`, `read_rgba_pixels` of the whole viewport, `swap`/`event_pump`, and `LiveObjects` back to its starting value. Gated by the `gl-smoke` feature and `target_os = "linux"`, like `gl_smoke.rs` |
+| `.github/workflows/fuzz.yml` | Mondays 03:00 UTC and `workflow_dispatch`; job `targets` reads `fuzz/fuzz_targets/*.rs` into the matrix, so a new target needs no workflow edit; 600 s and `rss_limit_mb=2048` per target; the crashing input is uploaded as `fuzz-crash-<target>` (30 days) |
+| `scripts/new_fuzz_target.sh` | `fuzz_<name>` → GPLv3 header, `fuzz_targets/<name>.rs`, the `[[bin]]` of `fuzz/Cargo.toml`, `corpus/<name>/`; prints the three manual steps |
+| `docs/QUALITY.md` | One row per gate, the local command of each, the suppression policy, the per-task fuzz rule, and why the core is not under ASan |
+| Proof (throw-away branch `i1-proof`, never merged) | Hidden `Vec::push` in `PhysPlayer::tick`: `no-alloc` fails with *10 000 heap allocation(s)* (run `47653337329`). One byte written past a stack buffer in `gl_asan`: ASan reports `stack-buffer-overflow` in the same run. Panic on any JSON object in `fuzz_map_load`: `fuzz.yml` reports `libFuzzer: deadly signal` and writes `crash-102580ad…` (run `47653340715`) |
+| Not covered | Windows sanitizers (out of scope), the `sdl2`/`SDL2_mixer` internals (only reached through the audio tests), and the frame path of `Renderer::draw_frame`, which the allocation check of `gl-smoke` covers instead |
 
 ---
 
@@ -582,7 +622,7 @@ opens a 6-tick (~94 ms) frictionless window. XZ cap 320 every air tick.
 | F-31 | **No head clearance while walking.** `phys_check_ceiling` has exactly one call site (`pmove.c:131`), the “want to stand up” branch of the crouch update. A standing player can walk under an overhang lower than 72 u with the head inside it, and `try_step_up` can climb into it: the step-up probe only looks downwards. Frozen parity: `pmove::tick` reproduces it by design. | **Open** — tracked by task `M-6c`, blocked by `PD-5` (block vs auto-crouch) |
 | F-32 | **No positional resolution at rest.** `collision_bloquear_pared` returns early when `|vel_xz| < 0.001` (`collision.c:140`), so a player standing still inside geometry is never pushed out; the frozen `step_32u_box` case shows it (starts at x = −100, inside the box, and walks out). Frozen parity: `block_walls` reproduces it. | **Closed by `M-6d`**: `collision::resolve_penetration` + `PhysPlayer::resolve_penetration`; `M-9` wires the call on spawn and teleport. The tick keeps the frozen behaviour (parity) |
 | F-31 | `SV_STEPSIZE` 18 → 32 on `origin/main` contradicts `06` | **PD-1** (user) |
-| F-32 | README stale (walls/step-up/ramps listed as pending; SDL2_mixer/libxmp steps missing) | `M-9` (rewrites README) |
+| F-32 | README stale (walls/step-up/ramps listed as pending; SDL2_mixer/libxmp steps missing) | **Closed by `M-9`**: README rewritten (run, controls, flags, logs, CI build, Windows 7 note, licence) |
 | F-33 | Guide used absolute user paths and had BOM/mojibake in `01_FLUJO_AGENTE.md` | Fixed in this rewrite |
 | F-34 | Board counted 12 completed while 3 more were ✅ inside the executable count | Fixed in `02_TAREAS.md` |
 | F-35 | `06` says defuse progress is kept if released, task `10c` says it is lost | `D-42` (resolved: lost) |

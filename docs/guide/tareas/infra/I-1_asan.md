@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `I-1` · Infrastructure · Status: ⬜ pending
+- ID: `I-1` · Infrastructure · Status: ✅ completed (2026-12-06, repo `0.0.14`)
 - File: `tareas/infra/I-1_asan.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -60,11 +60,11 @@ Add the Rust quality gates that catch what the compiler cannot: AddressSanitizer
 
 ## 10. Acceptance criteria
 
-- [ ] `asan`, `miri`, `no-alloc` and the scheduled fuzz run exist; `main` is green.
-- [ ] Each gate is proven to fail on a deliberately introduced defect (run links in the report).
-- [ ] The normal build is unchanged.
-- [ ] `docs/QUALITY.md` documents every gate.
-- [ ] Common Rust gates: `cargo fmt --check` and `cargo clippy -D warnings` clean; tests green on Linux and Windows CI; the Windows 7 build job green (import gate included); no `unsafe` in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`; the `no_alloc` test still passes.
+- [x] `asan`, `miri`, `no-alloc` and the scheduled fuzz run exist; `main` is green.
+- [x] Each gate is proven to fail on a deliberately introduced defect (run links in the report).
+- [x] The normal build is unchanged.
+- [x] `docs/QUALITY.md` documents every gate.
+- [x] Common Rust gates: `cargo fmt --check` and `cargo clippy -D warnings` clean; tests green on Linux and Windows CI; the Windows 7 build job green (import gate included); no `unsafe` in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`; the `no_alloc` test still passes.
 
 ## 11. Tests
 
@@ -90,4 +90,25 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+
+---
+
+## Result
+
+- Status: ✅ completed, repo `0.0.14` (guide `3.6.0`).
+- Commits: `edab0a6` (the two jobs, `gl_asan.rs`, `fuzz.yml`, `new_fuzz_target.sh`, `QUALITY.md`, the version bump) and `d5e98a1` (the `runner.temp` fix of the workflow); the bookkeeping of this session follows them.
+- CI: run `47653218801` on `d5e98a1` is **green in all sixteen jobs**, including `ASan (unsafe glue)` — its log shows `the_gl_wrappers_are_clean_under_asan ... ok` and `the_test_room_draws_without_leaks_or_allocations ... ok` — the extended `Miri (UB check)` and `No allocation (release)`. `Summary` reports success.
+- Proof that each gate fails (throw-away branch `i1-proof`, never merged):
+  - a `Vec::push` inside `PhysPlayer::tick` → `No allocation (release)` fails with *body made 10000 heap allocation(s); the game loop must not allocate* (run `47653337329`);
+  - one byte written past a stack buffer in `tests/gl_asan.rs` → `AddressSanitizer: stack-buffer-overflow` in the `gl_asan` binary (same run);
+  - a panic on any JSON object in `fuzz_map_load` → `fuzz.yml` reports `libFuzzer: deadly signal` and writes `fuzz/artifacts/fuzz_map_load/crash-102580adf98dfe05115f17dd6a3ae3edc475c92f`, uploaded as the `fuzz-crash-fuzz_map_load` artifact (run `47653340715`).
+- Files: `C:\Users\A\Proyectos\Openstrike\.github\workflows\ci.yml`, `C:\Users\A\Proyectos\Openstrike\.github\workflows\fuzz.yml`, `C:\Users\A\Proyectos\Openstrike\crates\openstrike\tests\gl_asan.rs`, `C:\Users\A\Proyectos\Openstrike\scripts\new_fuzz_target.sh`, `C:\Users\A\Proyectos\Openstrike\docs\QUALITY.md`, plus `VERSION`, `Cargo.toml`, `CHANGELOG.md`, `GUIDE_VERSION`, `docs/guide/**`.
+- Tests: the normal pipeline (fmt, clippy, both test jobs, Miri, deny, fuzz smoke, GL smoke, Windows 7 build with the import gate, Wine, legacy C) plus the two jobs added here; the proof runs above are the negative controls.
+- Findings:
+  - the first push (`edab0a6`) was rejected by GitHub in 0 s with no jobs: `runner.temp` is **not** an available context in `jobs.<id>.env`. The file is now written through `$RUNNER_TEMP` and `LSAN_OPTIONS` is set on the step. `gh run view` showed nothing; the signature is a run with zero jobs.
+  - the LSan suppression file is written inside the job, not committed, so it cannot grow without a visible change to `ci.yml`; every entry names a system library (`docs/QUALITY.md` §2).
+  - `scripts/new_fuzz_target.sh` is committed with mode `100644`, like `scripts/download_build.sh`, so it is invoked as `bash scripts/new_fuzz_target.sh`; changing the mode of the scripts is a repository-wide decision, not this task's.
+  - `fuzz-smoke` still runs only `fuzz_map_load` (the 60 s per-push run is unchanged); the weekly `fuzz.yml` is the one that discovers every target, so a future task that adds a decoder still adds its smoke line there.
+- Not covered: sanitizers on Windows (out of scope), the `sdl2`/`SDL2_mixer` internals, and the frame path of `Renderer::draw_frame` (covered by the allocation check of `gl-smoke`).
+- Build: `C:\Users\A\Proyectos\openstrike-juego\v0.0.14_2026-12-06_run-47653218801` (`scripts/download_build.sh ci.yml 47653218801`).
 

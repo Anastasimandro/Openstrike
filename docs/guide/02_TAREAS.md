@@ -111,8 +111,16 @@ Rules:
 | `M-6d` | Positional resolution: a player inside geometry is pushed out (`F-32`) | `M-6b` | ✅ | `tareas/fase0/M-6d_resolucion_spawn.md` |
 | `M-7` | Platform glue and renderer: window, GL 2.1 loader, shaders, map draw, PNG textures | `M-4`, `M-2` | ✅ | `tareas/fase0/M-7_plataforma_renderer.md` |
 | `M-8` | Audio port with non-fatal initialisation | `M-7` | ✅ | `tareas/fase0/M-8_audio.md` |
-| `M-9` | Main loop at 64 Hz, input and the parity gate | `M-6`, `M-7`, `M-8` | ⬜ | `tareas/fase0/M-9_bucle_y_puerta_paridad.md` |
+| `M-9` | Main loop at 64 Hz, input and the parity gate | `M-6`, `M-7`, `M-8` | 🟡 | `tareas/fase0/M-9_bucle_y_puerta_paridad.md` |
 | `M-10` | Retire the frozen C code (requires user authorisation) | `M-9`, `W7-1` | ⬜ | `tareas/fase0/M-10_retirar_c.md` |
+
+> `M-9` is 🟡 with the code, the tests and CI run `47646361853` green: gate items 1–4 and 7
+> are checked, **item 5 (H-13, Rust vs C tick and frame time, three runs each on one
+> machine) is pending** because the session could only build on GitHub. The instrument is
+> `openstrike --selftest` (`us/tick`, headless); the Rust half already reads 1.029 µs/tick
+> under Wine on the `ubuntu-latest` runner (provisional, not the target hardware). One
+> measurement session on one machine closes the gate and flips this row to ✅. Until then the
+> global gate keeps phases 2–4 closed.
 
 ---
 
@@ -207,7 +215,7 @@ Rules:
 
 | ID | Name | Depends on | Status | File |
 |---|---|---|---|---|
-| `I-1` | Rust quality gates: ASan, Miri, no-alloc test | `M-1` | ⬜ | `tareas/infra/I-1_asan.md` |
+| `I-1` | Rust quality gates: ASan, Miri, no-alloc test | `M-1` | ✅ | `tareas/infra/I-1_asan.md` |
 | `I-2` | Reproducible local toolchain (optional) | `I-1` | ⬜ | `tareas/infra/I-2_toolchain.md` |
 | `W7-1` | Manual Windows 7 verification on a real machine or VM | `M-9` | ⬜ | `tareas/infra/W7-1_verificacion_win7.md` |
 | `REL-01` | Portable packaging | `20`, the 5 maps, `12c`, `W7-1` | ⬜ | `tareas/release/REL-01_empaquetado.md` |

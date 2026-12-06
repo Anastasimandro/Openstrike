@@ -3,6 +3,18 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.6.0] — 2026-12-06
+- `I-1` implemented (repo `0.0.14`, commit `edab0a6`): the gates the compiler cannot give are required in CI. Job `asan` rebuilds `std` with `-Zsanitizer=address` and runs the whole `openstrike` crate under Xvfb + Mesa (`halt_on_error`, leak detection on, `LSAN_OPTIONS` naming system libraries only); `app/tests/gl_asan.rs` drives every buffer of the GL wrappers (vertex buffer, texture, both shader sources with their 1 KiB info logs, draw, framebuffer readback). Job `no-alloc` runs the allocation harness in **release**, and `miri` now covers `--lib --tests`, i.e. every module of the core. Both are `needs` of `summary`, so they are required.
+- New `.github/workflows/fuzz.yml` (Mondays 03:00 UTC and `workflow_dispatch`, 600 s and `rss_limit_mb=2048` per target, the matrix read from `fuzz/fuzz_targets/*.rs`, crashing input uploaded as `fuzz-crash-<target>`), `scripts/new_fuzz_target.sh`, `docs/QUALITY.md`, and the fuzz rule of `04_REFERENCIA_C99.md` §12: a decoder without a fuzz target is an incomplete task.
+- Every gate was proven to fail on the throw-away branch `i1-proof` (never merged): a `Vec::push` in `PhysPlayer::tick` makes `no-alloc` fail with *10 000 heap allocation(s)* and a byte past a stack buffer makes ASan report `stack-buffer-overflow` in `gl_asan` (run `47653337329`); a panic in `fuzz_map_load` makes `fuzz.yml` report `libFuzzer: deadly signal` and write `crash-102580ad…` (run `47653340715`).
+- `02_TAREAS.md` (I-1 ✅), `03_CODIGO_MAP.md` (I-1 block, status rows and the `gl_asan`/workflow/script files), `08_HIPOTESIS_PRUEBAS.md` (H-18 now required) and the task file's Result updated. Repo `GUIDE_VERSION` and `docs/guide/` follow this MINOR (3.6.0).
+
+## [3.5.2] — 2026-12-06
+- `M-9` implemented (repo `0.0.13`, commits `e7a5623`…`3d42a21`, CI run `47646361853`): `main.rs` ports the loop of `main.c` (init/shutdown order, 250 ms clamp, event-driven input, SPACE edge consumed after the tick, camera from `view_height`, penetration push on spawn), `platform/file_log.rs` adds `openstrike.log` + `crash.txt`, and `--version`/`--selftest` are wired into `ci.yml` (commit and toolchain through `option_env!`, the self-test into `wine-smoke`).
+- The task stays 🟡 on purpose: parity gate item 5 (H-13, Rust vs C on one machine, three runs) is the only open item, because the session could only build on GitHub; `openstrike --selftest` prints `us/tick` and is the instrument. Items 1–4, 6 and 7 are done, including the README rewrite (the stale-README `F-32` label is closed).
+- `02_TAREAS.md`, the task file, `03_CODIGO_MAP.md` (Part B `M-9` block and status rows) and `08_HIPOTESIS_PRUEBAS.md` (H-13 blocked with its instrument, H-18/H-19 CI evidence) updated.
+- Repo `GUIDE_VERSION` and `docs/guide/VERSION` follow this PATCH (3.5.2); the `version-check` job is green with the new `0.0.13`.
+
 ## [3.5.1] — 2026-12-05
 - `M-6d` closed: `collision::resolve_penetration` pushes a box that overlaps the map out through the nearest face (`F-32`), `PhysPlayer::resolve_penetration` applies the push, filters the velocity and re-probes the floor, and the tick keeps the frozen behaviour so the 14 `physics_step18` traces are untouched. Only a face the box straddles counts, so a correction is bounded (a wall by `2 · PLAYER_RADIUS`) and cannot tunnel a player standing next to a thin brush through it; the first CI run of the task proved that rule necessary.
 - `03_CODIGO_MAP.md` Part B gains the `M-6d` block (API, box model, depth per face, bounds, tests) and the status table row for `tests/penetration.rs`; the findings log closes `F-32`.

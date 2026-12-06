@@ -247,6 +247,20 @@ clock.
 Never disable a test (`#[ignore]`, `cfg`, commenting out an `assert!`) to make
 CI pass: that is a task failure (`01_FLUJO_AGENTE.md` §3).
 
+**Fuzz rule (added by `I-1`).** Every new decoder or parser adds its fuzz target
+in its own task, with a seed corpus, through the script of the repository:
+
+```bash
+scripts/new_fuzz_target.sh fuzz_decode_<thing> "what it fuzzes"
+```
+
+It writes `fuzz/fuzz_targets/<name>.rs` (GPLv3 header, `fuzz_target!` skeleton),
+the `[[bin]]` section of `fuzz/Cargo.toml` and `fuzz/corpus/<name>/`. The
+scheduled `.github/workflows/fuzz.yml` discovers the file by itself and runs it
+for ten minutes every week; the same task adds the 60 s run to the `fuzz-smoke`
+job of `ci.yml`. **A decoder without a fuzz target is an incomplete task**, and
+the gate is proven to fail on purpose (run `47653340715`).
+
 ---
 
 ## 13. Reading the legacy C (only for `legacy-c/`)
