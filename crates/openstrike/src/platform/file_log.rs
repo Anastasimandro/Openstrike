@@ -126,6 +126,10 @@ pub fn init() -> bool {
 ///
 /// The report is written before the default hook speaks to the console, so a
 /// build without a console still leaves evidence of the crash.
+// `std::panic::set_hook` takes an owned `Box<dyn Fn>`, so this one `Box::new`
+// cannot be avoided. It runs once at start-up, never in the loop, which is the
+// kind of allocation the project rule allows (`AGENTS.md` §4).
+#[allow(clippy::disallowed_methods)]
 pub fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
