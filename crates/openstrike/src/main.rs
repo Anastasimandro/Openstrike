@@ -126,6 +126,8 @@ fn main() {
 
     let result = if arguments.iter().any(|argument| argument == "--selftest") {
         selftest()
+    } else if arguments.iter().any(|argument| argument == "--bench") {
+        bench()
     } else {
         run()
     };
@@ -449,6 +451,81 @@ impl Accumulator {
     fn alpha(&self) -> f32 {
         (self.milliseconds / TICK_MS) as f32
     }
+}
+
+/// Headless benchmark of the loop (`--bench`), the H-13 instrument of `M-9b`.
+///
+/// It times the same workload as `legacy-c/tests/bench.c`: 10,000 ticks and
+/// 3,840 frames (60 s at 64 Hz) of the accumulator on the test room, with a
+/// steady mouse delta so the yaw trigonometry runs on every tick. The renderer
+/// is excluded on both sides (`D-48`): H-13 compares the CPU loop, and the GPU
+/// frame pacing stays with `V-12`.
+fn bench() -> Result<(), Box<dyn std::error::Error>> {
+    /// Ticks of the tick phase, as in the C bench.
+    const BENCH_TICKS: u32 = 10_000;
+    /// Frames of the frame phase: 60 s at 64 Hz, as in the C bench.
+    const BENCH_FRAMES: u32 = 60 * TICK_RATE;
+    /// Ticks before the clock starts (page faults, first touch).
+    const WARMUP_TICKS: u32 = 500;
+
+    let map = Map::load(TEST_ROOM)?;
+    let broadphase = Broadphase::build(&map);
+    let mut simulation = Simulation::new(&map, &broadphase, map.spawn_ct(0));
+    let mut input = InputState::default();
+    input.set_key(Keycode::W, true);
+    let mut look = Look::default();
+
+    println!(
+        "bench: map '{}' (core {})",
+        map.name.as_str(),
+        openstrike_core::version()
+    );
+
+    for _ in 0..WARMUP_TICKS {
+        input.add_mouse(1, 0);
+        look.apply_mouse(&mut input);
+        simulation.tick(&mut input, look);
+    }
+
+    let started = Instant::now();
+    for _ in 0..BENCH_TICKS {
+        input.add_mouse(1, 0);
+        look.apply_mouse(&mut input);
+        simulation.tick(&mut input, look);
+    }
+    let ticks_elapsed_ms = started.elapsed().as_secs_f64() * 1e3;
+    let us_per_tick = ticks_elapsed_ms * 1e3 / f64::from(BENCH_TICKS);
+    println!(
+        "bench ticks: {BENCH_TICKS} ticks in {ticks_elapsed_ms:.3} ms \
+         ({us_per_tick:.3} us/tick)"
+    );
+
+    let mut accumulator = Accumulator::default();
+    let started = Instant::now();
+    for _ in 0..BENCH_FRAMES {
+        let ticks = accumulator.advance(TICK_MS);
+        for _ in 0..ticks {
+            input.add_mouse(1, 0);
+            look.apply_mouse(&mut input);
+            simulation.tick(&mut input, look);
+        }
+        // The camera of the frame, as the loop builds it before drawing.
+        std::hint::black_box(Camera::new(simulation.eye(), look.yaw, look.pitch));
+    }
+    let frames_elapsed_ms = started.elapsed().as_secs_f64() * 1e3;
+    let us_per_frame = frames_elapsed_ms * 1e3 / f64::from(BENCH_FRAMES);
+    println!(
+        "bench frames: {BENCH_FRAMES} frames in {frames_elapsed_ms:.3} ms \
+         ({us_per_frame:.3} us/frame, {:.4} ms/frame)",
+        us_per_frame / 1e3
+    );
+
+    let position = std::hint::black_box(simulation.player.pos);
+    println!(
+        "bench final: pos ({:.9}, {:.9}, {:.9}) yaw {:.9}",
+        position.x, position.y, position.z, look.yaw
+    );
+    Ok(())
 }
 
 /// Headless self-test of the loop (`--selftest`, run by the CI Wine job).

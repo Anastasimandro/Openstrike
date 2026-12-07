@@ -145,3 +145,35 @@ if(WIN32)
 else()
     target_link_libraries(physics_test m)
 endif()
+
+# ---- H-13 benchmark target (console, no SDL) -------------------------------
+# Task M-9b: times the same workload as `openstrike --bench` on the Rust side.
+# The frozen sources are compiled read-only here; no .c/.h is modified.
+add_executable(h13_bench tests/bench.c
+    src/physics/pmove.c
+    src/physics/collision.c
+    src/physics/broadphase.c
+    src/physics/phys_log.c
+    src/map/map_load.c
+    src/map/map_zones.c
+    src/map/waypoints.c
+)
+
+target_include_directories(h13_bench PRIVATE
+    csrc
+    src
+)
+
+target_compile_definitions(h13_bench PRIVATE
+    SV_STEPSIZE=${SV_STEPSIZE}
+    ASSETS_ROOT="${CMAKE_SOURCE_DIR}/../assets"
+)
+
+# A benchmark must run at the optimisation level of the build it represents.
+target_compile_options(h13_bench PRIVATE -Wall -Wextra -O2)
+
+if(WIN32)
+    target_link_libraries(h13_bench m)
+else()
+    target_link_libraries(h13_bench m)
+endif()

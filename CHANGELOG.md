@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [0.0.16] — 2026-12-07
+- M-9b: the `H-13` instruments. `legacy-c/tests/bench.c` plus the `h13_bench` CMake target time the C reference's per-tick body (`update`: yaw/pitch, wish, `phys_tick`, jump-edge consumption, camera) inside its 64 Hz accumulator, built `-O2` with `SV_STEPSIZE=18`; the frozen `legacy-c/src/**` files are compiled, never edited (`D-48`). `openstrike --bench` times the same workload over the real `Simulation`, `Look`, `InputState`, `Accumulator` and `Camera`: 10,000 ticks, 3,840 frames, 1 px of mouse per tick and 500 untimed warm-up ticks.
+- Result on the target hardware (i3-330M @ 2.13 GHz, 4 GB, Windows 10 19044), 7 runs each: median **2.698 µs/tick** Rust vs **6.549 µs/tick** C and **2.641 µs/frame** vs **6.487 µs/frame**, i.e. **0.41×** on both, so `H-13` holds well inside its 1.10× threshold and the parity gate of `M-9` closes (guide 3.8.0). Both binaries end at the same position and yaw, which is what makes the two workloads comparable; the renderer is excluded on both sides and GPU frame pacing stays with `V-12`.
+
 ## [0.0.15] — 2026-12-07
 - I-2: the optional local toolchain is documented and checked, never installed. `docs/BUILD.md` lists the pinned versions and one command per target (Linux build and tests, Windows 10/11 through vcpkg, the Windows 7 cross build) plus the local equivalent of every CI job; `scripts/bootstrap.sh` and `scripts/bootstrap.ps1` report each required, Windows-7-only and optional tool as `ok`/`MISS`/`todo`/`warn` with the command to run yourself, and `--checks` / `-Checks` runs fmt, clippy, the workspace tests, the release `no_alloc` test, `cargo deny` and `scripts/check_version.sh` in one command; `cargo check-all` was added beside `cargo win7`.
 - No crate, asset or workflow changed: the task adds two check-only scripts, one document and one alias, so every gate keeps its previous result.
