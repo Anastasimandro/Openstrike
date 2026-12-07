@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [0.0.15] — 2026-12-07
+- I-2: the optional local toolchain is documented and checked, never installed. `docs/BUILD.md` lists the pinned versions and one command per target (Linux build and tests, Windows 10/11 through vcpkg, the Windows 7 cross build) plus the local equivalent of every CI job; `scripts/bootstrap.sh` and `scripts/bootstrap.ps1` report each required, Windows-7-only and optional tool as `ok`/`MISS`/`todo`/`warn` with the command to run yourself, and `--checks` / `-Checks` runs fmt, clippy, the workspace tests, the release `no_alloc` test, `cargo deny` and `scripts/check_version.sh` in one command; `cargo check-all` was added beside `cargo win7`.
+- No crate, asset or workflow changed: the task adds two check-only scripts, one document and one alias, so every gate keeps its previous result.
+
 ## [0.0.14] — 2026-12-06
 - I-1: the gates the compiler cannot give. Job `asan` runs the `openstrike` crate (the only `unsafe` is `platform/gl.rs`) with `-Zsanitizer=address` and `-Zbuild-std` under Xvfb + Mesa, `halt_on_error=1`, leak detection on with LSan suppressions that name system libraries only; `tests/gl_asan.rs` drives the vertex buffer, the texture, both shader sources with their 1 KiB info logs, one draw and a full framebuffer readback.
 - Job `no-alloc` runs the allocation harness in **release** (the profile the game ships) and `miri` now covers `--lib --tests`, i.e. every module of the core, with the long randomised sweeps cut under `cfg(miri)`. Both are part of the `summary` gate.

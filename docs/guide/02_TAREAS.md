@@ -216,7 +216,7 @@ Rules:
 | ID | Name | Depends on | Status | File |
 |---|---|---|---|---|
 | `I-1` | Rust quality gates: ASan, Miri, no-alloc test | `M-1` | ✅ | `tareas/infra/I-1_asan.md` |
-| `I-2` | Reproducible local toolchain (optional) | `I-1` | ⬜ | `tareas/infra/I-2_toolchain.md` |
+| `I-2` | Reproducible local toolchain (optional) | `I-1` | ✅ | `tareas/infra/I-2_toolchain.md` |
 | `W7-1` | Manual Windows 7 verification on a real machine or VM | `M-9` | ⬜ | `tareas/infra/W7-1_verificacion_win7.md` |
 | `REL-01` | Portable packaging | `20`, the 5 maps, `12c`, `W7-1` | ⬜ | `tareas/release/REL-01_empaquetado.md` |
 

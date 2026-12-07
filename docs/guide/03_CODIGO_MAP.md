@@ -110,6 +110,7 @@ Openstrike/
 | `app/src/platform/file_log.rs` (log file + panic hook) | ✅ | `M-9` |
 | `app/tests/gl_asan.rs` (GL wrappers under ASan) | ✅ created | `I-1` |
 | `.github/workflows/fuzz.yml`, `scripts/new_fuzz_target.sh`, `docs/QUALITY.md` | ✅ created | `I-1` |
+| `docs/BUILD.md`, `scripts/bootstrap.sh`, `scripts/bootstrap.ps1`, alias `check-all` in `.cargo/config.toml` | ✅ created | `I-2` |
 | `net/src/*` (`openstrike-net`) | ⬜ | `13a-1`+ |
 
 ### M-3 — core foundations (implemented, repo `0.0.5`, 2026-12-04)

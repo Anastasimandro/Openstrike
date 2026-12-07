@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `I-2` · Infrastructure · Status: ⬜ pending
+- ID: `I-2` · Infrastructure · Status: ✅ completed (2026-12-07, repo `0.0.15`)
 - File: `tareas/infra/I-2_toolchain.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.

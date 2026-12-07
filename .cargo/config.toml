@@ -16,6 +16,11 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 [alias]
+# I-2: the cargo half of the CI gate in one command — every test target of the
+# workspace, built against the committed Cargo.lock. `scripts/bootstrap.sh
+# --checks` (or `scripts/bootstrap.ps1 -Checks` on Windows) runs the whole local
+# gate, which also covers `fmt --check`, clippy and the release no_alloc test.
+check-all = "test --workspace --locked --all-targets"
 win7 = "build -Zbuild-std=std,panic_abort --target x86_64-win7-windows-gnu --release --locked"
 
 [target.x86_64-win7-windows-gnu]
