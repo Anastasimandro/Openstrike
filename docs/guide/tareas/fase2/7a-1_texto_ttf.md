@@ -97,7 +97,8 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 ## Result
 
 **TASK:** `7a-1` — TTF text
-**STATUS:** ✅ done (2026-12-08) · repo `0.0.18` · guide 3.9.2
+**STATUS:** ✅ done (2026-12-08) · repo `0.0.18` (`d899347`) · guide 3.9.2 ·
+CI run `48057731926` green
 
 ### What was done
 
@@ -141,9 +142,21 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
   `"OpenStrike 0123"` at 20 pt measures 129×26, `blended` + `RGBA32` gives
   pitch 516 and 311 opaque white texels of 3,354 — the channel order of the
   upload is R, G, B, A as the shader expects.
-- CI: `gl-smoke` (the text block), `clippy`, `test-linux`, `test-windows`,
-  `win7-build` (import gate) and the rest of the pipeline — see the commit line
-  of this section.
+- CI: run `48057731926` on `d899347`, **all 15 jobs green** (`fmt`, `clippy`,
+  `test-linux`, `test-windows`, `miri`, `asan`, `no-alloc`, `deny`,
+  `fuzz-smoke`, `gl-smoke`, `version-check`, `win7-build`, `wine-smoke`,
+  `legacy-c` and the lockfile job).
+- `gl-smoke` measured on llvmpipe at 1280×720: 114 vertices, 9 batches,
+  10 materials; the text line changed **669** pixels of its **3,354**-pixel quad;
+  731,064 of 921,600 pixels are not the clear colour; 1 test passed.
+- **Filter decision (`GL_NEAREST` kept):** the job's screenshot artifact
+  `gl-smoke-screenshot` shows `OpenStrike 0123` crisp and legible at 1:1, with no
+  resampling blur; `GL_LINEAR` would only interpolate a quad that is never scaled,
+  so it would soften the glyph edges for nothing.
+- **BUILD:** `C:\Users\A\Proyectos\openstrike-juego\v0.0.18_2026-12-08_run-48057731926`
+  (`SDL2_ttf.dll` and `assets/fonts/` included; `exe` sha256
+  `9e6c790d…d7c8bb`).
+- **Version record:** guide `3.9.2` · repo `0.0.18` + `d899347` · builds-layout `1`.
 
 ### Findings (out of scope, not fixed here)
 

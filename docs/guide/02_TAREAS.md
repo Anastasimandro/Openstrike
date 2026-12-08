@@ -197,7 +197,8 @@ Rules:
 > and the disabled instance. No value of `06` and no invariant moved. Next unit
 > in board order is `7a-1` (TTF text, `M-7` ✅).
 >
-> **2026-12-08 — `7a-1` done (guide 3.9.2, repo `0.0.18`).** TTF text in
+> **2026-12-08 — `7a-1` done (guide 3.9.2, repo `0.0.18`, CI run `48057731926` green,
+> build `v0.0.18_2026-12-08_run-48057731926`).** TTF text in
 > `crates/openstrike/src/renderer/text.rs`: the `SDL2_ttf` context sits in a
 > `OnceLock`, so `Font<'static, 'static>` is an ordinary owned field — no
 > self-referential struct and no `unsafe` outside `platform/gl.rs`. One
