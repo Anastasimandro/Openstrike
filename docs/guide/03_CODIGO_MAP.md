@@ -262,7 +262,8 @@ Openstrike/
 | Shape of the call | `play_step(material, entity, position)` and `play_jump(...)` take the entity and the `Position` the game computes once per event; the tick never allocates and never waits for the mixer |
 | Not wired yet | `main.rs` is outside §7 of the task, so the loop still plays the single test WAV. The step/jump call sites belong to the movement and HUD tasks that own the input loop, and the sound assets are the asset owner's (`F-36`) |
 | Tests | In `platform/audio.rs`: the mixer angle convention (front/right/behind/left), the wrap at 0/360, non-finite inputs, all 360 directions landing in `0..360`, distance 0/half/cutoff/beyond/`NaN`, `from_relative` with a right/left/front/behind offset, a yaw of 90°, height alone not attenuating, the material names, the default fallback, the table size and a disabled instance built without SDL making every new call a no-op. `app/tests/audio_positional.rs` (own process, `SDL_AUDIODRIVER=dummy`): a default step plays and registers its entity, `set_entity_position` moves that channel and no other, 64 repositionings and 8 positional plays make **0** heap allocations, 40 sounds fill at most the 32 channels, `release_entity` frees the slot, a flat `play` leaves the table untouched and the cutoff distance is silence |
-| CI | run `<pending — filled when the run is green>` |
+| CI | run `48046403423` on `1066412`: every job green (`fmt`, `clippy`, `Tests (Linux)`/`(Windows)`, `miri`, `deny`, `no-alloc`, `GL smoke`, `ASan`, `Fuzz smoke`, `Windows 7 Build`, `Wine Smoke Test`, `version-check`, `Legacy C Build`). The first run (`48042247764` on `f09fe2e`) exposed 12 clippy errors and one real bug — `distance_value(f32::INFINITY)` returned 0 instead of `SILENT_DISTANCE` — both fixed in `1066412` |
+| Build | `v0.0.17_2026-12-08_run-48046403423` |
 
 ### M-9 — the 64 Hz loop, the input and the log file (implemented, repo `0.0.13`, 2026-12-06)
 

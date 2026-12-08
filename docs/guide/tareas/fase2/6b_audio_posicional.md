@@ -100,9 +100,21 @@ updated, report written and **stop**. Do not start another task.
 ## 16. Result
 
 - **Status:** ✅ implemented (repo `0.0.17`, guide `3.9.1`, 2026-12-08).
-- **CI:** `Rust CI` run `<pending — filled when the run is green>`. The session
-  machine has no MSVC linker and the project builds only on GitHub (AGENTS §6),
-  so nothing was compiled locally; `cargo fmt` was the only local gate.
+- **Commits:** `f09fe2e` (implementation) and `1066412` (the CI fixes below).
+- **CI:** `Rust CI` run **`48046403423`** on `1066412`: **every job green**
+  (`fmt`, `clippy`, `Tests (Linux)`, `Tests (Windows)`, `miri`, `deny`,
+  `no-alloc`, `GL smoke`, `ASan`, `Fuzz smoke`, `Windows 7 Build` with the import
+  gate, `Wine Smoke Test`, `version-check`, `Legacy C Build`).
+  `BUILD: C:\Users\A\Proyectos\openstrike-juego\v0.0.17_2026-12-08_run-48046403423`.
+- **First run `48042247764` (on `f09fe2e`) was red, and this is what it caught:**
+  12 `clippy -D warnings` errors of the new surface (`doc_link_code` on the
+  `channel_entity` doc, `absurd_extreme_comparisons` on `>= SILENT_DISTANCE`,
+  three `suboptimal_flops`, one `needless_range_loop`, six
+  `missing_const_for_fn`) and one **real bug**: `distance_value(f32::INFINITY)`
+  returned 0 because the finiteness guard ran first, so an infinitely far sound
+  would have been played at full volume instead of silence. The second commit
+  fixes all thirteen; the session machine has no MSVC linker and the project
+  builds only on GitHub (AGENTS §6), so nothing was compiled locally.
 - **Files**
   - `C:\Users\A\Proyectos\Openstrike\crates\openstrike\src\platform\audio.rs`
     (the only file with code; `M-8`'s API is unchanged)

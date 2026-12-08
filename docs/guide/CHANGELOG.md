@@ -21,6 +21,11 @@ the content of `VERSION` (`10_VERSIONES.md` §7).
   deviation: the helpers live in the app crate because §7 allows no new core file).
 - No value of `06`, no invariant and no network/gameplay decision moved; `M-10`, `W7-1`,
   `M-6c` and every other unit keep their state. Next unit in board order is `7a-1`.
+- CI: `Rust CI` run `48046403423` on `1066412` is green in all sixteen jobs; the first
+  run (`48042247764` on `f09fe2e`) was red with 12 clippy errors of the new surface and
+  one real bug — `distance_value(f32::INFINITY)` returned 0 (full volume) instead of
+  `SILENT_DISTANCE` — both fixed in `1066412`. Build downloaded as
+  `v0.0.17_2026-12-08_run-48046403423`.
 
 ## [3.9.0] — 2026-12-08
 - `PD-3` resolved by the user: **phases 2–4 are authorised**, recorded as **`D-49`**. The game
