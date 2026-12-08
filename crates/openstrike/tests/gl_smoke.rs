@@ -327,7 +327,7 @@ fn the_test_room_draws_without_leaks_or_allocations() {
     // ---- 7b: HUD -----------------------------------------------------------
     // The whole HUD is one shape batch plus one call per line already cached.
     let mut hud = Hud::new();
-    let mut state = HudState::stub();
+    let state = HudState::stub();
     let layout = HudLayout::new(width, height);
     let (centre_x, centre_y) = (layout.centre.0 as u32, layout.centre.1 as u32);
 
