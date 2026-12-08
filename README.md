@@ -7,7 +7,7 @@ and no telemetry.
 
 - **Language:** Rust (the old C99 implementation is frozen in `legacy-c/`)
 - **Renderer:** OpenGL 2.1 (GLSL 1.20), one static VBO, no VAOs
-- **Window / input / audio:** SDL2 (+ SDL2_mixer)
+- **Window / input / audio / text:** SDL2 (+ SDL2_mixer, SDL2_ttf)
 - **Physics:** fixed 64 Hz, own `pmove` port with CS:GO constants
 - **Licence:** GPL v3
 - **Assets:** our own — no Valve content
@@ -38,9 +38,10 @@ Command-line flags:
 |---|---|
 | `--version` | Prints the game version, the commit and the pinned toolchain, then exits without touching SDL |
 | `--selftest` | Runs 640 ticks of the real loop headless (no window, no GL), checks that holding SPACE jumps exactly once and prints the time per tick, then exits |
+| `--bench` | Headless timing of the CPU loop (10,000 ticks, 3,840 frames), the instrument of the Rust-vs-C measurement (`H-13`) |
 
-Both are used by CI: `--version` by the Wine gate and `--selftest` by the
-`wine-smoke` job.
+`--version` is used by the Wine gate in CI and `--selftest` by the `wine-smoke`
+job.
 
 ## Controls
 
@@ -105,7 +106,15 @@ checklist on a real machine or VM is task `W7-1`.
 | Collision queries and integrated broadphase (`M-5`) | ✅ |
 | Map JSON: geometry, zones, spawns, waypoints and A* (`M-4`) | ✅ |
 | Audio with non-fatal initialisation (`M-8`) | ✅ |
-| HUD, weapons, rounds, economy, network, bots | planned (phases 2–4) |
+| Positional audio, per-surface footsteps (`6b`) | ✅ |
+| TTF text and 2D shapes, one draw call per shape batch (`7a-1`, `7a-2`) | ✅ |
+| Basic HUD: health, armour, money, ammo, dynamic crosshair, damage flash (`7b`) | ✅ (weapon, health and round data are stubs until `8*`/`10*`) |
+| Radar, kill feed, scoreboard, weapons, grenades, rounds, economy, menus | planned (phase 2, next unit `7c-1`) |
+| Multiplayer (ENet host/client, prediction), bots, the five maps | planned (phases 3–4) |
+
+The Rust loop takes about 0.41× the CPU time of the frozen C reference
+(measured on the target i3-330M, `H-13`). Windows 7 on a real machine (`W7-1`) is
+still unverified.
 
 ## Licence
 
