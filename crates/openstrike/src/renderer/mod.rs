@@ -34,6 +34,7 @@
 #![allow(clippy::missing_const_for_fn)]
 
 pub mod batch;
+pub mod text;
 pub mod textures;
 
 use core::ffi::CStr;
@@ -45,6 +46,7 @@ use openstrike_core::math::{Mat4, Vec3};
 
 use crate::platform::gl;
 use batch::{Batch, BatchSet};
+use text::Text;
 use textures::Textures;
 
 /// Maximum number of simultaneous materials, re-exported for the renderer.
@@ -185,6 +187,8 @@ pub struct Renderer {
     locations: Locations,
     projection: Mat4,
     textures: Textures,
+    /// TTF interface text (`7a-1`); disabled, never fatal, when the font is gone.
+    text: Text,
     draw_calls: u32,
 }
 
@@ -213,6 +217,7 @@ impl Renderer {
             diffuse: gl::uniform_location(program, UNIFORM_DIFFUSE),
         };
         let textures = Textures::new()?;
+        let text = Text::new(text::FONT_PATH, text::FONT_POINT_SIZE)?;
         gl::configure_3d_state();
         Ok(Self {
             program,
@@ -224,6 +229,7 @@ impl Renderer {
             locations,
             projection: Mat4::perspective(FOV_DEG, aspect_ratio(width, height), NEAR_Z, FAR_Z),
             textures,
+            text,
             draw_calls: 0,
         })
     }
@@ -290,7 +296,44 @@ impl Renderer {
         self.draw_calls = gl::draw_calls();
     }
 
-    /// Draw calls issued by the last [`Self::draw_frame`].
+    /// Draws one line of interface text with its top-left corner at `(x, y)`, in
+    /// pixels from the top-left corner of the drawable (`7a-1`).
+    ///
+    /// Call it **after** [`Self::draw_frame`], which is what owns the clear of
+    /// the frame: the 2D state (depth and culling off, alpha blending on) is
+    /// selected here and the world state is restored before returning, because
+    /// GL 2.1 has no `glPushAttrib` in this project's path. Returns whether a
+    /// quad was issued; one line costs one draw call, and a line that does not
+    /// change costs no upload at all (the texture cache answers).
+    pub fn draw_text(&mut self, text: &str, x: i32, y: i32, color: [f32; 4]) -> bool {
+        if !self.text.available() {
+            return false;
+        }
+        gl::configure_text_state();
+        self.text.begin(self.size);
+        let drawn = self.text.draw(text, x, y, color);
+        self.text.end();
+        gl::restore_world_state();
+        if drawn {
+            self.draw_calls = self.draw_calls.saturating_add(1);
+        }
+        drawn
+    }
+
+    /// Pixel size of one line of interface text, for HUD alignment.
+    #[must_use]
+    pub fn measure_text(&self, text: &str) -> (u32, u32) {
+        self.text.measure(text)
+    }
+
+    /// Cache counters of the text module ([`text::TextStats`]).
+    #[must_use]
+    pub fn text_stats(&self) -> text::TextStats {
+        self.text.stats()
+    }
+
+    /// Draw calls issued by [`Self::draw_frame`] plus every text quad of the
+    /// frame.
     #[must_use]
     pub fn draw_calls(&self) -> u32 {
         self.draw_calls

@@ -104,9 +104,11 @@ Openstrike/
 | `core/tests/penetration.rs` | ✅ created | `M-6d` |
 | `app/src/lib.rs` (library target the integration tests drive) | ✅ created | `M-7` |
 | `app/src/platform/{mod,gl,window}.rs`, `app/src/renderer/{mod,batch,textures}.rs` | ✅ created | `M-7` |
-| `app/tests/gl_smoke.rs`, `app/tests/support/counting_alloc.rs`, CI job `gl-smoke` | ✅ created | `M-7` |
+| `app/tests/gl_smoke.rs`, `app/tests/support/counting_alloc.rs`, CI job `gl-smoke` | ✅ created (text block added by `7a-1`) | `M-7` |
 | `app/src/platform/audio.rs`, `app/tests/{audio_optional,audio_dummy}.rs` | ✅ created | `M-8` |
 | `app/tests/audio_positional.rs` (positioning, entity table and surfaces on the dummy driver) | ✅ created | `6b` |
+| `app/src/renderer/text.rs` (TTF text, ortho quad, 32-line cache) | ✅ created | `7a-1` |
+| `assets/fonts/{Rajdhani-Regular.ttf,OFL.txt,CREDITS.md}` (OFL 1.1 font, credited and hash-pinned) | ✅ created | `7a-1` |
 | `app/src/main.rs` (64 Hz loop, input, logger, `--version`, `--selftest`) | ✅ | `M-9` |
 | `app/src/platform/file_log.rs` (log file + panic hook) | ✅ | `M-9` |
 | `app/tests/gl_asan.rs` (GL wrappers under ASan) | ✅ created | `I-1` |
@@ -264,6 +266,24 @@ Openstrike/
 | Tests | In `platform/audio.rs`: the mixer angle convention (front/right/behind/left), the wrap at 0/360, non-finite inputs, all 360 directions landing in `0..360`, distance 0/half/cutoff/beyond/`NaN`, `from_relative` with a right/left/front/behind offset, a yaw of 90°, height alone not attenuating, the material names, the default fallback, the table size and a disabled instance built without SDL making every new call a no-op. `app/tests/audio_positional.rs` (own process, `SDL_AUDIODRIVER=dummy`): a default step plays and registers its entity, `set_entity_position` moves that channel and no other, 64 repositionings and 8 positional plays make **0** heap allocations, 40 sounds fill at most the 32 channels, `release_entity` frees the slot, a flat `play` leaves the table untouched and the cutoff distance is silence |
 | CI | run `48046403423` on `1066412`: every job green (`fmt`, `clippy`, `Tests (Linux)`/`(Windows)`, `miri`, `deny`, `no-alloc`, `GL smoke`, `ASan`, `Fuzz smoke`, `Windows 7 Build`, `Wine Smoke Test`, `version-check`, `Legacy C Build`). The first run (`48042247764` on `f09fe2e`) exposed 12 clippy errors and one real bug — `distance_value(f32::INFINITY)` returned 0 instead of `SILENT_DISTANCE` — both fixed in `1066412` |
 | Build | `v0.0.17_2026-12-08_run-48046403423` |
+
+### 7a-1 — TTF text (implemented, repo `0.0.18`, 2026-12-08)
+
+| Item | Real API / value |
+|---|---|
+| `renderer::text::Text` | `new(font_path, point_size) -> Result<Self, gl::GlError>` (a missing font is a **warning**, not an error), `available`, `begin(viewport)`, `draw(&str, x, y, color) -> bool`, `end`, `measure(&str) -> (u32, u32)`, `stats() -> TextStats`, `clear_cache`; `Drop` deletes the cached textures, the quad buffer and the program. `TextStats { hits, misses, cached, rejected }` |
+| `SDL2_ttf` context | One `static TTF_CONTEXT: OnceLock<Sdl2TtfContext>`: `Font<'ttf, 'rwops>` borrows its context for its whole life, so anchoring the context in a `OnceLock` (which outlives every renderer) lets the font be an ordinary owned field — no self-referential struct and no `unsafe` outside `platform/gl.rs`. `TTF_Quit` runs at process exit; the font, its textures, the program and the buffer are freed by `Text`'s `Drop` |
+| Font | `assets/fonts/Rajdhani-Regular.ttf` (OFL 1.1, full text in `assets/fonts/OFL.txt`, credit + SHA-256 in `assets/fonts/CREDITS.md`, the face of `sistemas/07` §1), `FONT_POINT_SIZE` 20. A missing or unreadable file logs one warning and disables text |
+| Shaders | Inline GLSL 1.20 constants, no asset file: `a_unit` ∈ `0..1`, `u_proj` (ortho), `u_rect` (`x, y, w, h` in pixels), `u_color`, `u_text`; the fragment multiplies the `blended` glyph RGB and alpha by `u_color` |
+| Projection | `ortho_2d(width, height)`, column-major with the origin at the **top left** and `y` down: `x_ndc = 2x/w − 1`, `y_ndc = −2y/h + 1`; rebuilt per batch from the drawable size |
+| Geometry | One static unit-quad VBO (`[f32; 8]`, `GL_TRIANGLE_STRIP`, 4 vertices) created once in `Text::new`; a line is four uniforms, one texture bind and **one draw call** |
+| Cache | `[CachedText; MAX_CACHED_TEXTS]`, `MAX_CACHED_TEXTS` 32, `MAX_CACHED_TEXT_LEN` 48 bytes, LRU by use stamp; a hit allocates nothing, a miss renders and uploads, and an evicted line deletes its texture |
+| Texture limits | `MAX_TEXT_TEXTURE_SIZE` 512 and `MAX_TEXT_HEIGHT` 128 guard the 512×512 rule of `AGENTS.md` §4 before any upload; the surface is converted with `PixelFormatEnum::RGBA32` (byte-order-correct alias — `ABGR8888` on little-endian, memory order R, G, B, A) and copied row by row with the SDL pitch into a fixed `512·128·4` staging buffer allocated once |
+| Filter and wrap | `GL_NEAREST` + `GL_CLAMP_TO_EDGE`, no mipmaps: the quad is drawn 1:1 with the pixels the font rasterised, so nearest sampling resamples nothing, and clamping keeps a glyph quad from repeating its edge texel. Evidence: the `gl-smoke` screenshot artifact |
+| `platform::gl` additions | `create_float_buffer`, `enable_float_vertex_attribute` and `disable_vertex_attribute` (the map attribute now shares the private `enable_float_attribute`), `set_float4` (`glUniform4f`), `draw_triangle_strip` (counted like `draw_arrays`), `configure_text_state` (depth and culling off, `SRC_ALPHA`/`ONE_MINUS_SRC_ALPHA` blending on), `restore_world_state` (blending off, then `configure_3d_state`), `create_text_texture` (the private `sampled_texture` takes filter and wrap; `create_texture` keeps `NEAREST`/`REPEAT`) |
+| `renderer::Renderer` additions | `draw_text(&str, x, y, color) -> bool` (call **after** `draw_frame`, which owns the clear; selects the 2D state, draws and restores the world state by hand, adds one draw call), `measure_text(&str) -> (u32, u32)`, `text_stats()`. `Renderer::new` creates the `Text` after the textures |
+| Tests | Four unit tests without GL (the four ortho corners, a 0×0 viewport, the staging size, the quad); `tests/gl_smoke.rs` draws `"OpenStrike 0123"` over the test room and asserts the repaint inside the quad, `misses` 1 / `hits` 10 for eleven draws, 0 allocations over ten cached draws, exactly one texture for a new line and unchanged `LiveObjects` afterwards |
+| Not covered | No HUD or menu uses it yet (`7b`, `12b`); multi-line wrapping and glyph atlases are out of scope; `main.rs` is unchanged, so the game window itself still draws no text |
 
 ### M-9 — the 64 Hz loop, the input and the log file (implemented, repo `0.0.13`, 2026-12-06)
 

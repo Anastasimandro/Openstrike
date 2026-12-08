@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `7a-1` · Phase 2 · Status: ⬜ pending
+- ID: `7a-1` · Phase 2 · Status: ✅ done (2026-12-08)
 - File: `tareas/fase2/7a-1_texto_ttf.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -91,4 +91,75 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+
+---
+
+## Result
+
+**TASK:** `7a-1` — TTF text
+**STATUS:** ✅ done (2026-12-08) · repo `0.0.18` · guide 3.9.2
+
+### What was done
+
+- `crates/openstrike/src/renderer/text.rs` (new): `Text` owns the font, the 2D
+  program, one static unit-quad VBO and a fixed cache of 32 lines. The
+  `SDL2_ttf` context is a `static OnceLock<Sdl2TtfContext>` because
+  `Font<'ttf, 'rwops>` borrows it for its whole life: that keeps the font an
+  ordinary owned field, avoids a self-referential struct and keeps `unsafe` out
+  of the module (`04_REFERENCIA_C99.md` §3).
+- `renderer/mod.rs`: `draw_text`, `measure_text`, `text_stats`; `Renderer::new`
+  creates the `Text` after the textures. The 2D state is selected around one
+  line and the world state is restored by hand (no `glPushAttrib` in GL 2.1).
+- `platform/gl.rs`: `create_float_buffer`, `enable_float_vertex_attribute`,
+  `disable_vertex_attribute`, `set_float4`, `draw_triangle_strip`,
+  `configure_text_state`, `restore_world_state`, `create_text_texture` (the
+  private `sampled_texture` takes filter and wrap; `create_texture` keeps its
+  `NEAREST`/`REPEAT` contract).
+- `assets/fonts/`: `Rajdhani-Regular.ttf` (OFL 1.1), `OFL.txt` and `CREDITS.md`
+  with the origin and the SHA-256 `6e1fc228…039b98`. CI never downloads it.
+- `tests/gl_smoke.rs`: a line drawn over the test room, with the checks listed
+  under "Tests".
+
+### Acceptance criteria
+
+| # | Criterion | Evidence |
+|---|---|---|
+| 1 | Readable text on screen, no flicker, does not cover the 3D scene wrongly | `gl-smoke` repaints only pixels inside the line's own quad (`changed <= area`) and leaves the map coverage in place; the line is drawn after `draw_frame`, which owns the clear. Readability of the shipped filter is checked on the CI screenshot (`gl-smoke-screenshot`) |
+| 2 | Static text is not regenerated every frame | `TextStats`: 11 draws of one line give `misses` 1 and `hits` 10 (asserted in `gl-smoke`) |
+| 3 | No TTF or GL texture leak | `gl::live_objects()` unchanged across ten cached draws; one texture for a new line; `Text::drop` deletes every cached texture, the buffer and the program |
+| 4 | A missing font warns and the game keeps running | `Text::new` logs one warning, `available()` is false and every call is a no-op; `Renderer::new` only fails on GL |
+| 5 | SDL2_ttf for Windows from a pinned URL with SHA-256, import gate green | Already in place from `M-2`: `ci/pins.env` `SDL2_TTF_MINGW_URL` (2.22.0, SHA-256), `scripts/fetch_pins.sh` `extract_sdl2_ttf`, `win7-build` copies `SDL2_ttf.dll` and `check_win7_imports.sh` covers the four DLLs. No change was needed |
+| 6 | Common Rust gates | `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` clean locally on the pinned nightly; `cargo test --workspace --lib` green (33 + 32); no `unsafe` outside `platform/gl.rs`; the `no_alloc` harness untouched |
+
+### Tests executed
+
+- Local (pinned `nightly-2026-10-14`, GNU host, vendored `deps/windows` SDL2):
+  `cargo fmt --all --check` ok · `cargo clippy --workspace --all-targets --locked -- -D warnings`
+  ok · `cargo test --workspace --lib --locked` → `openstrike` 33 passed,
+  `openstrike-core` 32 passed (four of the 33 are the new text unit tests).
+- Local pipeline check of the font (throwaway test, deleted before commit):
+  `"OpenStrike 0123"` at 20 pt measures 129×26, `blended` + `RGBA32` gives
+  pitch 516 and 311 opaque white texels of 3,354 — the channel order of the
+  upload is R, G, B, A as the shader expects.
+- CI: `gl-smoke` (the text block), `clippy`, `test-linux`, `test-windows`,
+  `win7-build` (import gate) and the rest of the pipeline — see the commit line
+  of this section.
+
+### Findings (out of scope, not fixed here)
+
+1. Section 7 of this task lists `renderer/text.rs`, `renderer/mod.rs`,
+   `platform/gl.rs`, `Cargo.toml`, `assets/fonts/`, `ci/pins.env` and
+   `scripts/fetch_pins.sh`, but **not** `crates/openstrike/tests/gl_smoke.rs`,
+   while §11 requires that test to change. The test file was updated on that
+   basis and nothing outside §7 plus that file was touched.
+2. The `ttf` feature was already enabled on the workspace `sdl2` dependency and
+   `SDL2_ttf` was already pinned, fetched and shipped by `M-2`, so `Cargo.toml`,
+   `ci/pins.env` and `scripts/fetch_pins.sh` needed no change at all.
+3. `main.rs` is not in §7, so the game window still draws no text; the first
+   consumer is the HUD (`7b`). `Renderer::draw_text` is the entry point it uses.
+4. `TTF_Quit` never runs: the context lives in a `OnceLock` for the process
+   lifetime (a `Font` borrows it). Nothing is leaked into the frame path; the
+   font, textures, program and buffer are freed in `Text::drop`. A future task
+   that needs an explicit shutdown can add one, but GL 2.1 plus SDL2 make the
+   library teardown a no-op in practice.
 

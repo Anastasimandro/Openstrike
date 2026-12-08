@@ -271,6 +271,20 @@ pub fn delete_program(program: u32) {
 ///
 /// The data is uploaded once per map load (`GL_STATIC_DRAW`), never per frame.
 pub fn create_vertex_buffer(vertices: &[MapVertex]) -> Result<u32, GlError> {
+    create_static_buffer(size_of_val(vertices), vertices.as_ptr().cast::<c_void>())
+}
+
+/// Creates a static vertex buffer over a tightly packed `f32` array.
+///
+/// Used by the interface (`7a-1`) for the unit quad of the text: two floats per
+/// vertex, uploaded once when the module is created.
+pub fn create_float_buffer(data: &[f32]) -> Result<u32, GlError> {
+    create_static_buffer(size_of_val(data), data.as_ptr().cast::<c_void>())
+}
+
+/// Allocates a buffer, fills it with `size` bytes from `pointer` and restores
+/// the array-buffer binding to none.
+fn create_static_buffer(size: usize, pointer: *const c_void) -> Result<u32, GlError> {
     let mut buffer: u32 = 0;
     // SAFETY: `buffer` is a valid out-pointer for one `GLuint`.
     unsafe { gl::GenBuffers(1, ptr::from_mut(&mut buffer)) };
@@ -278,7 +292,16 @@ pub fn create_vertex_buffer(vertices: &[MapVertex]) -> Result<u32, GlError> {
         return Err(GlError::ObjectCreate);
     }
     LIVE_BUFFERS.fetch_add(1, Ordering::Relaxed);
-    upload_vertices(buffer, vertices)?;
+    let size = isize::try_from(size).map_err(|_| GlError::ObjectCreate)?;
+    // SAFETY: `buffer` is a live buffer name, the target is the array buffer
+    // and `pointer` is readable for `size` bytes during the call, because the
+    // callers pass a live slice they keep for the whole statement.
+    unsafe {
+        gl::BindBuffer(gl::ARRAY_BUFFER, buffer);
+        gl::BufferData(gl::ARRAY_BUFFER, size, pointer, gl::STATIC_DRAW);
+        gl::BindBuffer(gl::ARRAY_BUFFER, 0);
+    }
+    check_error("create_static_buffer");
     Ok(buffer)
 }
 
@@ -322,6 +345,29 @@ pub fn delete_buffer(buffer: u32) {
 /// Creates an RGBA texture with the fixed sampling state of the 310M target:
 /// `GL_NEAREST` filtering and `GL_REPEAT` wrapping, no mipmaps.
 pub fn create_texture(width: u32, height: u32, rgba: &[u8]) -> Result<u32, GlError> {
+    sampled_texture(width, height, rgba, gl::NEAREST, gl::REPEAT)
+}
+
+/// Creates the RGBA texture of one cached line of text (`7a-1`).
+///
+/// Same size check and 310M filtering as [`create_texture`], but
+/// `GL_CLAMP_TO_EDGE` wrapping: a text quad samples `0..1` exactly once and
+/// must never repeat the edge texel into a visible stripe. `GL_NEAREST` keeps
+/// the glyphs pixel-exact because the quad is drawn at the font's own pixel
+/// size (the orthographic projection is 1:1), so no resampling happens at all —
+/// confirmed on the `gl-smoke` screenshot of the CI job.
+pub fn create_text_texture(width: u32, height: u32, rgba: &[u8]) -> Result<u32, GlError> {
+    sampled_texture(width, height, rgba, gl::NEAREST, gl::CLAMP_TO_EDGE)
+}
+
+/// Uploads one RGBA texture with the given `filter` and `wrap` parameters.
+fn sampled_texture(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    filter: u32,
+    wrap: u32,
+) -> Result<u32, GlError> {
     let width = i32::try_from(width).map_err(|_| GlError::ObjectCreate)?;
     let height = i32::try_from(height).map_err(|_| GlError::ObjectCreate)?;
     let expected = usize::try_from(width)
@@ -342,18 +388,10 @@ pub fn create_texture(width: u32, height: u32, rgba: &[u8]) -> Result<u32, GlErr
     // readable for `width * height * 4` bytes, which the check above proves,
     // and the parameters are the constants of `sistemas/01` §4.
     unsafe {
-        gl::TexParameteri(
-            gl::TEXTURE_2D,
-            gl::TEXTURE_MIN_FILTER,
-            gl::NEAREST.cast_signed(),
-        );
-        gl::TexParameteri(
-            gl::TEXTURE_2D,
-            gl::TEXTURE_MAG_FILTER,
-            gl::NEAREST.cast_signed(),
-        );
-        gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, gl::REPEAT.cast_signed());
-        gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, gl::REPEAT.cast_signed());
+        gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, filter.cast_signed());
+        gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, filter.cast_signed());
+        gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, wrap.cast_signed());
+        gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, wrap.cast_signed());
         gl::TexImage2D(
             gl::TEXTURE_2D,
             0,
@@ -366,7 +404,7 @@ pub fn create_texture(width: u32, height: u32, rgba: &[u8]) -> Result<u32, GlErr
             rgba.as_ptr().cast::<c_void>(),
         );
     }
-    check_error("create_texture");
+    check_error("sampled_texture");
     Ok(texture)
 }
 
@@ -410,12 +448,24 @@ pub fn uniform_location(program: u32, name: &CStr) -> i32 {
 /// inside every vertex of the buffer; a location of `-1` (the shader optimised
 /// the attribute away) is a no-op, as in the legacy renderer.
 pub fn enable_map_vertex_attribute(location: i32, components: i32, offset: usize) {
+    enable_float_attribute(location, components, size_of::<MapVertex>(), offset);
+}
+
+/// Points one attribute at a tightly packed array of `f32`, offset 0.
+///
+/// Same contract as [`enable_map_vertex_attribute`] for the unit quad of the
+/// interface (`7a-1`), which has no per-vertex structure of its own.
+pub fn enable_float_vertex_attribute(location: i32, components: i32, stride_bytes: usize) {
+    enable_float_attribute(location, components, stride_bytes, 0);
+}
+
+fn enable_float_attribute(location: i32, components: i32, stride_bytes: usize, offset: usize) {
     let Ok(index) = u32::try_from(location) else {
         return;
     };
-    let stride = i32::try_from(size_of::<MapVertex>()).unwrap_or(0);
-    // SAFETY: a buffer with `MapVertex` data is bound; `stride` is the size of
-    // `MapVertex` and `offset` is a field offset inside it, so every read stays
+    let stride = i32::try_from(stride_bytes).unwrap_or(0);
+    // SAFETY: a buffer of `f32` data is bound; `stride` is the size of one
+    // vertex and `offset` is a field offset inside it, so every read stays
     // inside the buffer. `GL_FLOAT` matches the type of every field.
     unsafe {
         gl::VertexAttribPointer(
@@ -430,13 +480,19 @@ pub fn enable_map_vertex_attribute(location: i32, components: i32, offset: usize
     }
 }
 
-/// Disables an attribute array enabled by [`enable_map_vertex_attribute`].
-pub fn disable_map_vertex_attribute(location: i32) {
+/// Disables an attribute array enabled by [`enable_map_vertex_attribute`] or
+/// [`enable_float_vertex_attribute`].
+pub fn disable_vertex_attribute(location: i32) {
     let Ok(index) = u32::try_from(location) else {
         return;
     };
     // SAFETY: `index` was enabled by this module; disabling it again is legal.
     unsafe { gl::DisableVertexAttribArray(index) };
+}
+
+/// Disables an attribute array enabled by [`enable_map_vertex_attribute`].
+pub fn disable_map_vertex_attribute(location: i32) {
+    disable_vertex_attribute(location);
 }
 
 /// Selects a program; `0` unbinds the current one.
@@ -462,6 +518,15 @@ pub fn set_int(location: i32, value: i32) {
     }
     // SAFETY: `location` came from `uniform_location` on the program in use.
     unsafe { gl::Uniform1i(location, value) };
+}
+
+/// Uploads a four-component vector to a `vec4` uniform.
+pub fn set_float4(location: i32, values: [f32; 4]) {
+    if location < 0 {
+        return;
+    }
+    // SAFETY: `location` came from `uniform_location` on the program in use.
+    unsafe { gl::Uniform4f(location, values[0], values[1], values[2], values[3]) };
 }
 
 /// Sets the viewport and the clear colour of the frame.
@@ -496,12 +561,49 @@ pub fn configure_3d_state() {
     check_error("configure_3d_state");
 }
 
+/// Selects the 2D state of the interface (`7a-1`): depth test and culling off,
+/// source-alpha blending on.
+///
+/// GL 2.1 has no `glPushAttrib` in this project's path, so the previous state is
+/// restored by [`restore_world_state`] instead of a stack: the interface is
+/// always drawn between two world frames and never interleaved with them.
+pub fn configure_text_state() {
+    // SAFETY: capability toggles and one blend function are state-only calls of
+    // the GL 2.1 core; `SRC_ALPHA`/`ONE_MINUS_SRC_ALPHA` is the usual glyph
+    // blend, which keeps the antialiased edges of the TTF rasteriser.
+    unsafe {
+        gl::Disable(gl::DEPTH_TEST);
+        gl::Disable(gl::CULL_FACE);
+        gl::Enable(gl::BLEND);
+        gl::BlendFunc(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
+    }
+    check_error("configure_text_state");
+}
+
+/// Restores the 3D state after a batch of interface quads.
+pub fn restore_world_state() {
+    // SAFETY: disabling blending is a state-only call of the GL 2.1 core.
+    unsafe { gl::Disable(gl::BLEND) };
+    configure_3d_state();
+}
+
 /// Issues one `glDrawArrays(GL_TRIANGLES)` and counts it.
 pub fn draw_arrays(first: i32, count: i32) {
     // SAFETY: the current program, the bound buffer and the enabled attribute
     // arrays describe `[first, first + count)` inside the buffer; the renderer
     // builds both from the same map.
     unsafe { gl::DrawArrays(gl::TRIANGLES, first, count) };
+    DRAW_CALLS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Issues one `glDrawArrays(GL_TRIANGLE_STRIP)` and counts it.
+///
+/// The interface draws its unit quad this way (`7a-1`): four vertices, one draw
+/// call, inside the 150-call budget of `AGENTS.md` §4.
+pub fn draw_triangle_strip(first: i32, count: i32) {
+    // SAFETY: the current program and the bound quad buffer describe
+    // `[first, first + count)` as a strip; the text module owns both.
+    unsafe { gl::DrawArrays(gl::TRIANGLE_STRIP, first, count) };
     DRAW_CALLS.fetch_add(1, Ordering::Relaxed);
 }
 

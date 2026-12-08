@@ -3,6 +3,30 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.9.2] — 2026-12-08
+- `7a-1` implemented (repo `0.0.18`), second unit of `D-49`: TTF text in
+  `app/src/renderer/text.rs`. The `SDL2_ttf` context lives in a `OnceLock` because
+  `Font<'ttf, 'rwops>` borrows it for its whole life, so the font is an ordinary
+  owned `Font<'static, 'static>` field — no self-referential struct and no `unsafe`
+  outside `platform/gl.rs`. `Rajdhani-Regular.ttf` (OFL 1.1, credited and
+  hash-pinned in `assets/fonts/`) at 20 pt; `render(...).blended` →
+  `PixelFormatEnum::RGBA32` → rows copied with the SDL pitch into a fixed 512×128
+  staging buffer → one `GL_NEAREST` + `GL_CLAMP_TO_EDGE` texture per line, drawn as
+  one `GL_TRIANGLE_STRIP` over a single static unit-quad VBO under an orthographic
+  projection with the origin at the top left. A fixed LRU cache of 32 lines
+  (`MAX_CACHED_TEXT_LEN` 48) answers a repeat with four uniforms and one draw call
+  and zero allocations; a line over 512 px wide or 128 px tall is refused instead
+  of breaking the 512×512 rule. A missing font only warns (`available()` false,
+  every call a no-op) and the 2D state is restored by hand, since GL 2.1 has no
+  `glPushAttrib` in this path. New `platform/gl.rs` wrappers: `create_float_buffer`,
+  `enable_float_vertex_attribute`, `disable_vertex_attribute`, `set_float4`,
+  `draw_triangle_strip`, `configure_text_state`, `restore_world_state`,
+  `create_text_texture`; `renderer::Renderer` gains `draw_text`, `measure_text` and
+  `text_stats`. `tests/gl_smoke.rs` draws a line over the test room (cache hits,
+  zero allocations, unchanged GL object counters, repaint bounded by its own quad).
+  `02_TAREAS.md` row `7a-1` ✅, `03_CODIGO_MAP.md` §`7a-1`. `main.rs` is outside the
+  scope, so the HUD wiring stays with `7b`.
+
 ## [3.9.1] — 2026-12-08
 - `6b` implemented (repo `0.0.17`), the first unit of `D-49`: positional audio in
   `app/src/platform/audio.rs` — `Position` (the `Mix_SetPosition` pair, angle 0–360 and

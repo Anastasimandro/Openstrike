@@ -158,7 +158,7 @@ Rules:
 | ID | Name | Depends on | Status | File |
 |---|---|---|---|---|
 | `6b` | Positional audio | `M-8` | ✅ | `tareas/fase2/6b_audio_posicional.md` |
-| `7a-1` | TTF text | `M-7` | ⬜ | `tareas/fase2/7a-1_texto_ttf.md` |
+| `7a-1` | TTF text | `M-7` | ✅ | `tareas/fase2/7a-1_texto_ttf.md` |
 | `7a-2` | 2D shapes | `7a-1` | ⬜ | `tareas/fase2/7a-2_formas_2d.md` |
 | `7b` | Basic HUD | `7a-2`, `M-6` | ⬜ | `tareas/fase2/7b_hud_basico.md` |
 | `7c-1` | Radar and kill feed | `7b`, `M-4` | ⬜ | `tareas/fase2/7c-1_radar_killfeed.md` |
@@ -196,6 +196,32 @@ Rules:
 > plays) plus unit tests for the maths, the wrap at 0/360, the material names
 > and the disabled instance. No value of `06` and no invariant moved. Next unit
 > in board order is `7a-1` (TTF text, `M-7` ✅).
+>
+> **2026-12-08 — `7a-1` done (guide 3.9.2, repo `0.0.18`).** TTF text in
+> `crates/openstrike/src/renderer/text.rs`: the `SDL2_ttf` context sits in a
+> `OnceLock`, so `Font<'static, 'static>` is an ordinary owned field — no
+> self-referential struct and no `unsafe` outside `platform/gl.rs`. One
+> `Rajdhani-Regular.ttf` (OFL 1.1, credited in `assets/fonts/CREDITS.md`) at 20 pt,
+> `render(text).blended` → `PixelFormatEnum::RGBA32` → rows copied with the SDL
+> pitch into a fixed 512×128 staging buffer → one `GL_NEAREST` +
+> `GL_CLAMP_TO_EDGE` texture per line, drawn as a `GL_TRIANGLE_STRIP` of one static
+> unit quad under an orthographic projection with the origin at the top left. A
+> fixed cache of 32 lines (`MAX_CACHED_TEXT_LEN` 48, LRU) answers a repeat with four
+> uniforms and one draw call and **zero** allocations; a line wider than 512 px or
+> taller than 128 px is refused instead of breaking the 512×512 rule. A missing font
+> or a missing `SDL2_ttf` only warns (`available() == false`, every call a no-op),
+> and the 2D state (depth and culling off, `SRC_ALPHA` blending) is restored by hand
+> because GL 2.1 has no `glPushAttrib` in this path. New wrappers in
+> `platform/gl.rs`: `create_float_buffer`, `enable_float_vertex_attribute`,
+> `disable_vertex_attribute`, `set_float4`, `draw_triangle_strip`,
+> `configure_text_state`, `restore_world_state`, `create_text_texture`;
+> `renderer::Renderer` gains `draw_text`, `measure_text` and `text_stats`.
+> `tests/gl_smoke.rs` draws a line over the test room and asserts the repaint inside
+> the quad, `misses` 1 / `hits` 10 for eleven draws, 0 allocations over ten cached
+> draws, one texture for a new line and an unchanged `LiveObjects` afterwards. No
+> value of `06`, no invariant, no tick rate and no frequency moved. `main.rs` is
+> outside the scope, so wiring the HUD stays with `7b`. Next unit in board order is
+> `7a-2` (2D shapes, `7a-1` ✅).
 
 ---
 

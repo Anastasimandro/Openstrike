@@ -37,6 +37,7 @@ use std::path::PathBuf;
 
 use openstrike::platform::{gl, window::Window};
 use openstrike::renderer::{
+    text,
     textures::{FALLBACK_INDEX, FALLBACK_SIZE},
     Camera, Renderer, TEST_ROOM_DRAW_CALL_BUDGET,
 };
@@ -117,7 +118,67 @@ fn the_test_room_draws_without_leaks_or_allocations() {
         "{draw_calls} draw calls exceed the {TEST_ROOM_DRAW_CALL_BUDGET} budget"
     );
 
+    // ---- 7a-1: TTF text ---------------------------------------------------
+    let line = "OpenStrike 0123";
+    let origin = (48, 48);
+    assert!(
+        renderer.measure_text(line).0 > 0,
+        "the font must measure a line"
+    );
+    let without_text = gl::read_rgba_pixels(width, height).expect("readback without text");
+    let objects_before = gl::live_objects();
+    assert!(
+        renderer.draw_text(line, origin.0, origin.1, text::TEXT_WHITE),
+        "the first line of text must be drawn"
+    );
+    let objects_after = gl::live_objects();
+    assert_eq!(
+        objects_after.textures,
+        objects_before.textures + 1,
+        "a new line must upload exactly one texture"
+    );
+    // The cached size is the size of the uploaded texture, so it bounds the
+    // pixels the quad may change: glyph pads are transparent.
+    let (text_width, text_height) = renderer.measure_text(line);
+    assert!(text_width <= text::MAX_TEXT_TEXTURE_SIZE);
+    assert!(text_height <= text::MAX_TEXT_HEIGHT);
+
+    // The same line ten more times must hit the cache: no allocation, no
+    // upload, no GL object.
+    let allocations = counting_alloc::measure_allocations(|| {
+        for _ in 0..10 {
+            assert!(renderer.draw_text(line, origin.0, origin.1, text::TEXT_WHITE));
+        }
+    });
+    assert_eq!(
+        allocations, 0,
+        "cached text made {allocations} heap allocation(s) over 10 draws"
+    );
+    let stats = renderer.text_stats();
+    assert_eq!(stats.misses, 1, "only the first draw renders the line");
+    assert_eq!(stats.hits, 10, "the other ten draws must be cache hits");
+    assert_eq!(stats.cached, 1);
+    assert_eq!(stats.rejected, 0);
+    assert_eq!(
+        gl::live_objects(),
+        objects_after,
+        "redrawing a cached line leaked a GL object"
+    );
+
     let pixels = gl::read_rgba_pixels(width, height).expect("framebuffer readback");
+    let mut changed = 0_usize;
+    for (with_text, without) in pixels.chunks_exact(4).zip(without_text.chunks_exact(4)) {
+        if with_text != without {
+            changed += 1;
+        }
+    }
+    let area = usize::try_from(text_width).unwrap_or(0) * usize::try_from(text_height).unwrap_or(0);
+    eprintln!("gl-smoke: the text line changed {changed} pixel(s) of its {area}-pixel quad");
+    assert!(changed > 100, "the text line did not paint any pixel");
+    assert!(
+        changed <= area,
+        "the text painted {changed} pixels, more than its {area}-pixel quad"
+    );
     let expected = (width as usize) * (height as usize);
     assert_eq!(
         pixels.len(),
