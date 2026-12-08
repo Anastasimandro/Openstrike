@@ -63,7 +63,9 @@ use sdl2::keyboard::Keycode;
 use openstrike::platform::audio::Audio;
 use openstrike::platform::file_log;
 use openstrike::platform::window::Window;
+use openstrike::renderer::hud::Hud;
 use openstrike::renderer::{Camera, Renderer};
+use openstrike_core::hud_state::HudState;
 use openstrike_core::map::Map;
 use openstrike_core::math::{cos_deg, sin_deg, Vec3};
 use openstrike_core::physics::{Broadphase, PhysInput, PhysPlayer};
@@ -176,6 +178,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut input = InputState::default();
     let mut look = Look::default();
     let mut clock = Clock::new();
+    // The interface layer of `7b`: it reads the confirmed state and draws it
+    // after the world frame, so the HUD is the last thing on the screen.
+    let mut hud = Hud::new();
+    // No system owns health, weapons, money or rounds yet (`8e`, `8a`, `10b`,
+    // `10a`), so the game reports the documented placeholder of the state.
+    let mut hud_state = HudState::stub();
     let mut pump = window.event_pump()?;
     window.set_relative_mouse(true);
     log::info!(
@@ -222,10 +230,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         for _ in 0..ticks {
             look.apply_mouse(&mut input);
             simulation.tick(&mut input, look);
+            // The HUD reads the confirmed state: the crouch flag is the one the
+            // physics produced (`M-6`, `M-9`). There is no weapon yet (`8b-1`),
+            // so nothing counts as shooting and the crosshair only follows the
+            // movement.
+            hud_state.crouched = simulation.player.crouched;
+            hud_state.tick(simulation.horizontal_speed(), false);
         }
 
         let camera = Camera::new(simulation.eye(), look.yaw, look.pitch);
         renderer.draw_frame(&camera, clock.alpha());
+        hud.draw(&mut renderer, &hud_state);
         window.swap();
     }
 
@@ -272,6 +287,15 @@ impl<'world> Simulation<'world> {
         // The edge belongs to one tick: the second tick of the same frame sees
         // `jump_edge == false`, so holding SPACE never auto-jumps.
         input.clear_jump_edge();
+    }
+
+    /// Horizontal speed of the player in units per second, for the crosshair
+    /// of the HUD (`7b`).
+    fn horizontal_speed(&self) -> f32 {
+        let velocity = self.player.vel;
+        // The length of the XZ part of the velocity, through the deterministic
+        // vector maths of the core crate.
+        Vec3::new(velocity.x, 0.0, velocity.z).length()
     }
 
     /// Eye position of the first-person camera: feet plus `view_height`.

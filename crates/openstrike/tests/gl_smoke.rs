@@ -37,10 +37,12 @@ use std::path::PathBuf;
 
 use openstrike::platform::{gl, window::Window};
 use openstrike::renderer::{
+    hud::{Hud, HudLayout},
     text,
     textures::{FALLBACK_INDEX, FALLBACK_SIZE},
     Camera, Renderer, TEST_ROOM_DRAW_CALL_BUDGET,
 };
+use openstrike_core::hud_state::{HudState, HUD_FLASH_TICKS};
 use openstrike_core::map::Map;
 use openstrike_core::math::Vec3;
 
@@ -320,6 +322,116 @@ fn the_test_room_draws_without_leaks_or_allocations() {
     assert_eq!(
         allocations, 0,
         "the 2D shapes made {allocations} heap allocation(s) over 60 frames"
+    );
+
+    // ---- 7b: HUD -----------------------------------------------------------
+    // The whole HUD is one shape batch plus one call per line already cached.
+    let mut hud = Hud::new();
+    let mut state = HudState::stub();
+    let layout = HudLayout::new(width, height);
+    let (centre_x, centre_y) = (layout.centre.0 as u32, layout.centre.1 as u32);
+
+    renderer.draw_frame(&camera, 0.0);
+    let without_hud = gl::read_rgba_pixels(width, height).expect("readback before the HUD");
+    let calls_before = renderer.draw_calls();
+    let hud_calls = hud.draw(&mut renderer, &state);
+    assert_eq!(
+        hud_calls,
+        renderer.draw_calls() - calls_before,
+        "the counter must be the draw calls of this HUD frame"
+    );
+    assert!(
+        (2..=12).contains(&hud_calls),
+        "the HUD must stay near ten draw calls, saw {hud_calls}"
+    );
+    assert!(
+        hud.quads() >= 8,
+        "the bar, a track, its fill and four arms are at least eight quads, saw {}",
+        hud.quads()
+    );
+    let with_hud = gl::read_rgba_pixels(width, height).expect("readback after the HUD");
+
+    // The bottom bar covers the bottom-right corner of the viewport.
+    assert_ne!(
+        pixel_at(&with_hud, width, height, width - 6, height - 6),
+        pixel_at(&without_hud, width, height, width - 6, height - 6),
+        "the bottom bar was not drawn"
+    );
+    // The stub has 100/100 health, so its bar is painted at the left.
+    assert_ne!(
+        pixel_at(&with_hud, width, height, 40, height - 50),
+        pixel_at(&without_hud, width, height, 40, height - 50),
+        "the health bar is not painted"
+    );
+    // The crosshair: an arm is drawn and the middle stays free to aim.
+    assert_ne!(
+        pixel_at(&with_hud, width, height, centre_x, centre_y - 7),
+        pixel_at(&without_hud, width, height, centre_x, centre_y - 7),
+        "the upper crosshair arm was not drawn"
+    );
+    assert_eq!(
+        pixel_at(&with_hud, width, height, centre_x, centre_y),
+        pixel_at(&without_hud, width, height, centre_x, centre_y),
+        "the crosshair must not cover its centre"
+    );
+
+    // The damage flash covers the screen and then disappears with its timer.
+    let mut hurt_state = state;
+    hurt_state.hurt(25);
+    assert!(hurt_state.flash.alpha() > 0.0);
+    renderer.draw_frame(&camera, 0.0);
+    let without_flash = gl::read_rgba_pixels(width, height).expect("readback before the flash");
+    hud.draw(&mut renderer, &hurt_state);
+    let with_flash = gl::read_rgba_pixels(width, height).expect("readback after the flash");
+    assert_ne!(
+        pixel_at(&with_flash, width, height, 8, 8),
+        pixel_at(&without_flash, width, height, 8, 8),
+        "the damage flash did not paint the top-left corner"
+    );
+    for _ in 0..HUD_FLASH_TICKS {
+        hurt_state.tick(0.0, false);
+    }
+    assert_eq!(hurt_state.flash.alpha(), 0.0);
+    renderer.draw_frame(&camera, 0.0);
+    let before_gone = gl::read_rgba_pixels(width, height).expect("readback before the fade");
+    hud.draw(&mut renderer, &hurt_state);
+    let after_gone = gl::read_rgba_pixels(width, height).expect("readback after the fade");
+    assert_eq!(
+        pixel_at(&after_gone, width, height, 8, 8),
+        pixel_at(&before_gone, width, height, 8, 8),
+        "the damage flash must disappear when its timer runs out"
+    );
+
+    // The C4 indicator appears only when the bomb is planted (`10c`).
+    let mut bomb_state = state;
+    bomb_state.bomb_active = true;
+    let bomb_y = (layout.bomb.corners[0][1] + 4.0) as u32;
+    renderer.draw_frame(&camera, 0.0);
+    let without_bomb = gl::read_rgba_pixels(width, height).expect("readback before the bomb");
+    hud.draw(&mut renderer, &bomb_state);
+    let with_bomb = gl::read_rgba_pixels(width, height).expect("readback after the bomb");
+    assert_ne!(
+        pixel_at(&with_bomb, width, height, centre_x, bomb_y),
+        pixel_at(&without_bomb, width, height, centre_x, bomb_y),
+        "the C4 indicator was not drawn"
+    );
+    assert_eq!(
+        pixel_at(&with_bomb, width, height, centre_x, centre_y),
+        pixel_at(&without_bomb, width, height, centre_x, centre_y),
+        "the C4 indicator must stay above the crosshair"
+    );
+
+    // The steady-state HUD frame allocates nothing: the first draw uploads the
+    // lines it does not have yet, every later one is a cache hit.
+    hud.draw(&mut renderer, &state);
+    let allocations = counting_alloc::measure_allocations(|| {
+        for _ in 0..60 {
+            hud.draw(&mut renderer, &state);
+        }
+    });
+    assert_eq!(
+        allocations, 0,
+        "the HUD made {allocations} heap allocation(s) over 60 frames"
     );
 
     // Ten reloads must leave the GL object counters and the batches unchanged.

@@ -40,6 +40,7 @@
 )]
 
 pub mod fixed;
+pub mod hud_state;
 pub mod map;
 pub mod math;
 pub mod physics;

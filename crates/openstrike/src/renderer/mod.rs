@@ -40,6 +40,7 @@
 
 pub mod batch;
 pub mod draw2d;
+pub mod hud;
 pub mod text;
 pub mod textures;
 

@@ -24,6 +24,7 @@ mod counting_alloc;
 
 use counting_alloc::{assert_no_alloc, measure_allocations, CountingAlloc};
 use openstrike_core::fixed::{FixedStr, FixedVec, Ring};
+use openstrike_core::hud_state::{format_i32, HudState, HUD_NUMBER_MAX};
 use openstrike_core::map::waypoints::{AStarWork, WP_MAX_NODES};
 use openstrike_core::map::Map;
 use openstrike_core::math::{atan2_deg, cos_deg, sin_deg, sqrt, Mat4, Vec3};
@@ -203,6 +204,41 @@ fn collision_queries_do_not_allocate() {
         // step-up finds no step above the floor.
         assert!(!blocked && !stepped && !ceiling);
     });
+}
+
+/// The HUD state, its timers and its number formatter allocate nothing (`7b`).
+#[test]
+fn the_hud_state_and_number_formatting_do_not_allocate() {
+    let mut state = HudState::stub();
+    let mut buffer = FixedStr::<HUD_NUMBER_MAX>::new();
+
+    assert_no_alloc(|| {
+        for tick in 0..1_000_u32 {
+            // A full mix: moving, shooting, crouching and being hit.
+            state.crouched = tick % 2 == 0;
+            state.hurt(if tick % 100 == 0 { 25 } else { 0 });
+            state.tick(
+                if tick % 3 == 0 { 250.0 } else { 0.0 },
+                tick % 7 == 0,
+            );
+            let money = format_i32(i32::from(state.money), &mut buffer);
+            assert!(!money.is_empty());
+            let ammo = format_i32(i32::from(state.ammo_mag), &mut buffer);
+            assert!(!ammo.is_empty());
+            let health = state.health_fraction();
+            let armour = state.armour_fraction();
+            let gap = state.crosshair.gap();
+            let flash = state.flash.alpha();
+            assert!((0.0..=1.0).contains(&health));
+            assert!((0.0..=1.0).contains(&armour));
+            assert!(gap > 0.0);
+            assert!((0.0..=1.0).contains(&flash));
+        }
+    });
+
+    // The result stays observable, so the loop is not optimised away.
+    assert!(!state.weapon.is_empty());
+    assert!(state.flash.ticks_left() <= 1);
 }
 
 /// The movement tick allocates nothing over 10,000 ticks (`M-6`, `D-38`).
