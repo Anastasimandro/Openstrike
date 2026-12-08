@@ -282,9 +282,51 @@ pub fn create_float_buffer(data: &[f32]) -> Result<u32, GlError> {
     create_static_buffer(size_of_val(data), data.as_ptr().cast::<c_void>())
 }
 
-/// Allocates a buffer, fills it with `size` bytes from `pointer` and restores
-/// the array-buffer binding to none.
+/// Creates a `GL_DYNAMIC_DRAW` vertex buffer over a tightly packed `f32` array.
+///
+/// Used by the 2D shape batch (`7a-2`), whose contents change every frame. The
+/// initial upload is the zeroed fixed buffer of the batch, so the driver-side
+/// size is fixed at creation and [`upload_floats`] never reallocates it.
+pub fn create_dynamic_float_buffer(data: &[f32]) -> Result<u32, GlError> {
+    create_buffer(
+        size_of_val(data),
+        data.as_ptr().cast::<c_void>(),
+        gl::DYNAMIC_DRAW,
+    )
+}
+
+/// Replaces the contents of a dynamic `f32` vertex buffer.
+///
+/// Same contract as [`upload_vertices`] for the interleaved 2D vertices
+/// (`7a-2`): the buffer keeps its size, so this uploads at most the floats the
+/// buffer was created with.
+pub fn upload_floats(buffer: u32, data: &[f32]) -> Result<(), GlError> {
+    let size = isize::try_from(size_of_val(data)).map_err(|_| GlError::ObjectCreate)?;
+    // SAFETY: `buffer` is a live buffer name created by this module, the bound
+    // target is the array buffer and `data` is readable for `size` bytes
+    // during the call.
+    unsafe {
+        gl::BindBuffer(gl::ARRAY_BUFFER, buffer);
+        gl::BufferData(
+            gl::ARRAY_BUFFER,
+            size,
+            data.as_ptr().cast::<c_void>(),
+            gl::DYNAMIC_DRAW,
+        );
+        gl::BindBuffer(gl::ARRAY_BUFFER, 0);
+    }
+    check_error("upload_floats");
+    Ok(())
+}
+
+/// Allocates a static buffer, fills it with `size` bytes from `pointer` and
+/// restores the array-buffer binding to none.
 fn create_static_buffer(size: usize, pointer: *const c_void) -> Result<u32, GlError> {
+    create_buffer(size, pointer, gl::STATIC_DRAW)
+}
+
+/// Allocates a buffer with the given `usage`, fills it and unbinds it.
+fn create_buffer(size: usize, pointer: *const c_void, usage: u32) -> Result<u32, GlError> {
     let mut buffer: u32 = 0;
     // SAFETY: `buffer` is a valid out-pointer for one `GLuint`.
     unsafe { gl::GenBuffers(1, ptr::from_mut(&mut buffer)) };
@@ -298,10 +340,10 @@ fn create_static_buffer(size: usize, pointer: *const c_void) -> Result<u32, GlEr
     // callers pass a live slice they keep for the whole statement.
     unsafe {
         gl::BindBuffer(gl::ARRAY_BUFFER, buffer);
-        gl::BufferData(gl::ARRAY_BUFFER, size, pointer, gl::STATIC_DRAW);
+        gl::BufferData(gl::ARRAY_BUFFER, size, pointer, usage);
         gl::BindBuffer(gl::ARRAY_BUFFER, 0);
     }
-    check_error("create_static_buffer");
+    check_error("create_buffer");
     Ok(buffer)
 }
 
@@ -448,7 +490,7 @@ pub fn uniform_location(program: u32, name: &CStr) -> i32 {
 /// inside every vertex of the buffer; a location of `-1` (the shader optimised
 /// the attribute away) is a no-op, as in the legacy renderer.
 pub fn enable_map_vertex_attribute(location: i32, components: i32, offset: usize) {
-    enable_float_attribute(location, components, size_of::<MapVertex>(), offset);
+    enable_interleaved_vertex_attribute(location, components, size_of::<MapVertex>(), offset);
 }
 
 /// Points one attribute at a tightly packed array of `f32`, offset 0.
@@ -456,17 +498,28 @@ pub fn enable_map_vertex_attribute(location: i32, components: i32, offset: usize
 /// Same contract as [`enable_map_vertex_attribute`] for the unit quad of the
 /// interface (`7a-1`), which has no per-vertex structure of its own.
 pub fn enable_float_vertex_attribute(location: i32, components: i32, stride_bytes: usize) {
-    enable_float_attribute(location, components, stride_bytes, 0);
+    enable_interleaved_vertex_attribute(location, components, stride_bytes, 0);
 }
 
-fn enable_float_attribute(location: i32, components: i32, stride_bytes: usize, offset: usize) {
+/// Points one attribute at `offset_bytes` inside an interleaved vertex of
+/// `stride_bytes` and enables the array (`7a-2`).
+///
+/// The 2D shape batch is one array of `x y r g b a` floats per vertex: the
+/// position starts at byte 0 and the colour at byte 8, so both attributes read
+/// the same buffer with an explicit offset.
+pub fn enable_interleaved_vertex_attribute(
+    location: i32,
+    components: i32,
+    stride_bytes: usize,
+    offset_bytes: usize,
+) {
     let Ok(index) = u32::try_from(location) else {
         return;
     };
     let stride = i32::try_from(stride_bytes).unwrap_or(0);
     // SAFETY: a buffer of `f32` data is bound; `stride` is the size of one
-    // vertex and `offset` is a field offset inside it, so every read stays
-    // inside the buffer. `GL_FLOAT` matches the type of every field.
+    // vertex and `offset_bytes` is a field offset inside it, so every read
+    // stays inside the buffer. `GL_FLOAT` matches the type of every field.
     unsafe {
         gl::VertexAttribPointer(
             index,
@@ -474,7 +527,7 @@ fn enable_float_attribute(location: i32, components: i32, stride_bytes: usize, o
             gl::FLOAT,
             gl::FALSE,
             stride,
-            offset as *const c_void,
+            offset_bytes as *const c_void,
         );
         gl::EnableVertexAttribArray(index);
     }

@@ -28,12 +28,18 @@
 //!
 //! Nothing here allocates inside [`Renderer::draw_frame`]: the batches live in
 //! a fixed array and the per-frame path only calls the `gl` wrappers.
+//!
+//! The interface layer sits on top of the world frame: `7a-1` draws text and
+//! `7a-2` draws the panels, frames, bars and separators behind it through
+//! [`Renderer::begin_2d`] and [`Renderer::end_2d`]. Both restore the 3D state by
+//! hand, so the next `draw_frame` is unaffected.
 
 // Whether an accessor is `const` is not part of the `M-7` contract and the
 // answer differs between nightlies, as in `openstrike-core/src/map/mod.rs`.
 #![allow(clippy::missing_const_for_fn)]
 
 pub mod batch;
+pub mod draw2d;
 pub mod text;
 pub mod textures;
 
@@ -46,6 +52,7 @@ use openstrike_core::math::{Mat4, Vec3};
 
 use crate::platform::gl;
 use batch::{Batch, BatchSet};
+use draw2d::Draw2d;
 use text::Text;
 use textures::Textures;
 
@@ -189,6 +196,8 @@ pub struct Renderer {
     textures: Textures,
     /// TTF interface text (`7a-1`); disabled, never fatal, when the font is gone.
     text: Text,
+    /// Panels, frames, bars and separators of the interface (`7a-2`).
+    shapes: Draw2d,
     draw_calls: u32,
 }
 
@@ -218,6 +227,7 @@ impl Renderer {
         };
         let textures = Textures::new()?;
         let text = Text::new(text::FONT_PATH, text::FONT_POINT_SIZE)?;
+        let shapes = Draw2d::new()?;
         gl::configure_3d_state();
         Ok(Self {
             program,
@@ -230,6 +240,7 @@ impl Renderer {
             projection: Mat4::perspective(FOV_DEG, aspect_ratio(width, height), NEAR_Z, FAR_Z),
             textures,
             text,
+            shapes,
             draw_calls: 0,
         })
     }
@@ -332,6 +343,36 @@ impl Renderer {
         self.text.stats()
     }
 
+    /// Starts a batch of 2D shapes for the interface (`7a-2`).
+    ///
+    /// The 2D state (depth and culling off, alpha blending on) is selected here
+    /// and the world state is restored by [`Self::end_2d`]: GL 2.1 has no
+    /// `glPushAttrib` in this project's path. Every shape pushed between the
+    /// two calls lands in one fixed vertex buffer and is drawn with **one**
+    /// draw call, so a whole HUD panel costs one call, not one per rectangle.
+    ///
+    /// Call it **after** [`Self::draw_frame`], which owns the clear of the
+    /// frame, and draw text after [`Self::end_2d`], so panels sit under labels.
+    pub fn begin_2d(&mut self) -> &mut Draw2d {
+        gl::configure_text_state();
+        self.shapes.begin(self.size);
+        &mut self.shapes
+    }
+
+    /// Draws the batch of [`Self::begin_2d`], restores the world state and adds
+    /// its draw calls to the frame counter.
+    pub fn end_2d(&mut self) {
+        let calls = self.shapes.end();
+        gl::restore_world_state();
+        self.draw_calls = self.draw_calls.saturating_add(calls);
+    }
+
+    /// Read-only view of the shape batch (counters for tests and the report).
+    #[must_use]
+    pub fn shapes(&self) -> &Draw2d {
+        &self.shapes
+    }
+
     /// Draw calls issued by [`Self::draw_frame`] plus every text quad of the
     /// frame.
     #[must_use]
@@ -383,6 +424,7 @@ impl fmt::Debug for Renderer {
             .field("batch_count", &self.batch_count)
             .field("materials", &self.textures.material_count())
             .field("draw_calls", &self.draw_calls)
+            .field("shapes", &self.shapes)
             .finish_non_exhaustive()
     }
 }

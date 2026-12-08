@@ -159,7 +159,7 @@ Rules:
 |---|---|---|---|---|
 | `6b` | Positional audio | `M-8` | ✅ | `tareas/fase2/6b_audio_posicional.md` |
 | `7a-1` | TTF text | `M-7` | ✅ | `tareas/fase2/7a-1_texto_ttf.md` |
-| `7a-2` | 2D shapes | `7a-1` | ⬜ | `tareas/fase2/7a-2_formas_2d.md` |
+| `7a-2` | 2D shapes | `7a-1` | ✅ | `tareas/fase2/7a-2_formas_2d.md` |
 | `7b` | Basic HUD | `7a-2`, `M-6` | ⬜ | `tareas/fase2/7b_hud_basico.md` |
 | `7c-1` | Radar and kill feed | `7b`, `M-4` | ⬜ | `tareas/fase2/7c-1_radar_killfeed.md` |
 | `7c-2` | Round timer and scoreboard | `7b`, `10a` | ⬜ | `tareas/fase2/7c-2_timer_marcador.md` |
@@ -223,6 +223,30 @@ Rules:
 > value of `06`, no invariant, no tick rate and no frequency moved. `main.rs` is
 > outside the scope, so wiring the HUD stays with `7b`. Next unit in board order is
 > `7a-2` (2D shapes, `7a-1` ✅).
+>
+> **2026-12-08 — `7a-2` done (guide 3.9.3, repo `0.0.19`, third unit of `D-49`).**
+> 2D shapes in `crates/openstrike/src/renderer/draw2d.rs` (new): one GLSL 1.20
+> solid-colour program over a fixed interleaved `Box<[f32]>` (position + RGBA,
+> 4 096 vertices = 682 quads = 96 KiB) allocated once. `rect`, `border`, `line`
+> and `bar` only append triangles; `flush` uploads the batch once and draws it
+> with **one** `glDrawArrays`, so a whole panel layer costs one draw call, not one
+> per rectangle. `bar` draws its background and clamps the fraction to `0..=1`
+> (0 draws the background alone); a border clamps its thickness to half the
+> smaller side and drops the side quads when no inner gap is left. The projection
+> is the pixel one of `7a-1` with the origin at the top left — one unit is one
+> pixel at every drawable size, so an element covers the same pixels at 1280×720
+> and 1024×768 — and is repeated in `draw2d.rs` because `text.rs` is outside §7.
+> Geometry stays pure and unit-tested (`rect_quad`, `border_quads`, `line_quad`,
+> `bar_fill`, `Quad::area`); `platform/gl.rs` gains
+> `create_dynamic_float_buffer`, `upload_floats` and the public
+> `enable_interleaved_vertex_attribute` (the map and text wrappers now call it
+> with their own offset); `Renderer` gains `begin_2d`, `end_2d` (flush +
+> `restore_world_state` + draw-call accounting) and `shapes()`. `tests/gl_smoke.rs`
+> draws a panel, its border, a half-full bar and a separator: 8 quads → 1 draw
+> call, no new GL object, one pixel of each primitive at its layout position, a
+> pixel outside them unchanged and **0** allocations over 60 frames. No value of
+> `06`, no invariant, no tick rate and no frequency moved. Next unit in board
+> order is `7b` (basic HUD, needs `7a-2` and `M-6`, both ✅).
 
 ---
 

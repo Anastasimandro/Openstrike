@@ -108,6 +108,7 @@ Openstrike/
 | `app/src/platform/audio.rs`, `app/tests/{audio_optional,audio_dummy}.rs` | ✅ created | `M-8` |
 | `app/tests/audio_positional.rs` (positioning, entity table and surfaces on the dummy driver) | ✅ created | `6b` |
 | `app/src/renderer/text.rs` (TTF text, ortho quad, 32-line cache) | ✅ created | `7a-1` |
+| `app/src/renderer/draw2d.rs` (2D shapes: pure geometry + one fixed vertex batch) | ✅ created | `7a-2` |
 | `assets/fonts/{Rajdhani-Regular.ttf,OFL.txt,CREDITS.md}` (OFL 1.1 font, credited and hash-pinned) | ✅ created | `7a-1` |
 | `app/src/main.rs` (64 Hz loop, input, logger, `--version`, `--selftest`) | ✅ | `M-9` |
 | `app/src/platform/file_log.rs` (log file + panic hook) | ✅ | `M-9` |
@@ -284,6 +285,20 @@ Openstrike/
 | `renderer::Renderer` additions | `draw_text(&str, x, y, color) -> bool` (call **after** `draw_frame`, which owns the clear; selects the 2D state, draws and restores the world state by hand, adds one draw call), `measure_text(&str) -> (u32, u32)`, `text_stats()`. `Renderer::new` creates the `Text` after the textures |
 | Tests | Four unit tests without GL (the four ortho corners, a 0×0 viewport, the staging size, the quad); `tests/gl_smoke.rs` draws `"OpenStrike 0123"` over the test room and asserts the repaint inside the quad, `misses` 1 / `hits` 10 for eleven draws, 0 allocations over ten cached draws, exactly one texture for a new line and unchanged `LiveObjects` afterwards |
 | Not covered | No HUD or menu uses it yet (`7b`, `12b`); multi-line wrapping and glyph atlases are out of scope; `main.rs` is unchanged, so the game window itself still draws no text |
+
+### 7a-2 — 2D shapes (implemented, repo `0.0.19`, 2026-12-08)
+
+| Item | Real API / value |
+|---|---|
+| `renderer::draw2d::Draw2d` | `new() -> Result<Self, gl::GlError>` (program + fixed buffer), `begin(viewport)`, `rect(x, y, w, h, color)`, `border(x, y, w, h, thickness, color)`, `line(x1, y1, x2, y2, thickness, color)`, `bar(x, y, w, h, fraction, background, fill)`, `flush()`, `end() -> u32` (draw calls of the batch), `quad_count`, `draw_calls`, `is_started`; `Drop` deletes the buffer and the program |
+| Batch | One interleaved `Box<[f32]>` allocated once: `x, y, r, g, b, a` per vertex (`VERTEX_FLOATS` 6, `VERTEX_BYTES` 24, `COLOR_OFFSET` 8), `MAX_BATCH_VERTICES` 4 096, `MAX_BATCH_QUADS` 682 (96 KiB). A quad is two triangles; the batch is uploaded with `GL_DYNAMIC_DRAW` and drawn by **one** `glDrawArrays(GL_TRIANGLES)`. A full batch flushes early, so a long frame costs draw calls, never memory |
+| Shaders | Inline GLSL 1.20, no asset file: `a_pos` (vec2, pixels), `a_color` (vec4), `u_proj` (ortho); the fragment writes the interpolated colour, so the `SRC_ALPHA` blending of `gl::configure_text_state` gives translucent panels |
+| Projection | `ortho_2d(width, height)`, top-left origin, `y` down, **one unit = one pixel** at every drawable size: a 320×96 rectangle covers the same pixels at 1280×720 and at 1024×768. Deliberately repeated from `text.rs`, which is outside the file list of `7a-2` |
+| Geometry (pure) | `Quad { corners }` with `area` (shoelace) and `is_empty` (`NaN` and zero-size quads are skipped); `rect_quad` (normalises negative width/height), `border_quads` (top/bottom + the two sides that still have an inner gap, thickness clamped to half the smaller side, at most `BORDER_QUADS` 4), `line_quad` (half-thickness along the unit normal; zero length, zero and `NaN` thickness → `None`), `bar_fill` (fraction clamped to `0..=1`, non-finite → nothing, 0 → `None`, measured from the same left edge as the background) |
+| `platform::gl` additions | `create_dynamic_float_buffer` (`GL_DYNAMIC_DRAW`), `upload_floats`, `enable_interleaved_vertex_attribute` (public; the map and text wrappers now call it with their own offset); the private `create_static_buffer` delegates to `create_buffer(size, pointer, usage)` |
+| `renderer::Renderer` additions | `begin_2d() -> &mut Draw2d` (selects the 2D state and binds the batch), `end_2d()` (flush, `restore_world_state`, adds the batch draw calls to `draw_calls`), `shapes()`; `Renderer::new` creates the batch after the text, `Drop` order unchanged |
+| Tests | 12 unit tests without GL (the pixel projection at 1280×720 and 1024×768, a rectangle keeping its pixel span at both sizes, negative and zero-size rectangles, the four border sides and the clamped thickness, horizontal and diagonal lines, degenerate lines, fractions 0/0.5/1 and their clamps, the buffer sizes). `tests/gl_smoke.rs`: panel + border + bar + line = 8 quads → 1 draw call, no new GL object, one pixel of each primitive at its layout position, a pixel outside every shape unchanged, 0 allocations over 60 frames |
+| Not covered | No HUD or menu uses it yet (`7b`, `12b`); `main.rs` is outside the scope, so the window still draws no panels. Rounded corners, gradients, icons and vector paths stay out (`7a-2` §8) |
 
 ### M-9 — the 64 Hz loop, the input and the log file (implemented, repo `0.0.13`, 2026-12-06)
 

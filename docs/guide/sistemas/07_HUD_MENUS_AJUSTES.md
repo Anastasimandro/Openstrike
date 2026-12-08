@@ -19,7 +19,10 @@
 
 - `7a-1`: load TTF, render text to a GL texture, draw a 2D quad with an
   orthographic projection; disable depth test and restore state.
-- `7a-2`: solid and bordered rectangles; bars, panels, backgrounds.
+- `7a-2`: solid and bordered rectangles; bars, panels, backgrounds
+  (`renderer/draw2d.rs`: `rect`, `border`, `line`, `bar` on one fixed vertex
+  batch, so a whole panel layer is one draw call; one unit is one pixel at any
+  drawable size, and the 3D state is restored after the batch).
 - Cache text textures that do not change; do not regenerate every frame.
 - Limit the number of glyphs/textures to avoid saturating VRAM.
 - Number formatting uses a stack buffer (`write!` into a fixed `FixedStr`), not

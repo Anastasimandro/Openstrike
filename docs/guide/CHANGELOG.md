@@ -3,6 +3,30 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.9.3] — 2026-12-08
+- `7a-2` implemented (repo `0.0.19`), third unit of `D-49`: 2D shapes in
+  `app/src/renderer/draw2d.rs`. One GLSL 1.20 solid-colour program over a fixed
+  interleaved `Box<[f32]>` (position + RGBA, 4 096 vertices = 682 quads =
+  96 KiB) allocated once; `rect`, `border`, `line` and `bar` only append
+  triangles, and `flush` uploads the batch once and draws it with one
+  `glDrawArrays`, so a whole panel layer costs one draw call. `bar` draws its
+  background and clamps the fraction to `0..=1` (0 leaves the background alone).
+  The projection is the pixel one of `7a-1` with the origin at the top left, so
+  one unit is one pixel at every drawable size and an element covers the same
+  pixels at 1280×720 and 1024×768; it is repeated in `draw2d.rs` because
+  `text.rs` is outside the allowed files of `7a-2`.
+- Geometry stays pure and unit-tested (`rect_quad`, `border_quads`,
+  `line_quad`, `bar_fill`, `Quad::area`); `platform/gl.rs` gains
+  `create_dynamic_float_buffer`, `upload_floats` and the public
+  `enable_interleaved_vertex_attribute` (the map and text wrappers now call it
+  with their own offset), and `Renderer` gains `begin_2d`, `end_2d`
+  (flush + `restore_world_state` + draw-call accounting) and `shapes()`.
+  `tests/gl_smoke.rs` draws a panel, its border, a half-full bar and a
+  separator: 8 quads in 1 draw call, no new GL object, one pixel of each
+  primitive at its layout position, a pixel outside them unchanged and 0
+  allocations over 60 frames. `main.rs` is outside the scope, so the window
+  still draws no panels; `7b` is the first consumer.
+
 ## [3.9.2] — 2026-12-08
 - `7a-1` implemented (repo `0.0.18`), second unit of `D-49`: TTF text in
   `app/src/renderer/text.rs`. The `SDL2_ttf` context lives in a `OnceLock` because

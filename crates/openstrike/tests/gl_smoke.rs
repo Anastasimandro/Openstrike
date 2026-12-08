@@ -57,6 +57,29 @@ fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// RGB of one pixel of a `glReadPixels` buffer.
+///
+/// `glReadPixels` returns the rows bottom-up, so a pixel of the interface (whose
+/// origin is the top left) is at row `height - 1 - y`.
+#[allow(clippy::cast_possible_truncation)] // a viewport pixel index fits a usize
+fn pixel_at(pixels: &[u8], width: u32, height: u32, x: u32, y: u32) -> [i32; 3] {
+    let index = ((height - 1 - y) * width + x) as usize * 4;
+    [
+        i32::from(pixels[index]),
+        i32::from(pixels[index + 1]),
+        i32::from(pixels[index + 2]),
+    ]
+}
+
+/// Whether `actual` is `expected` within `tolerance` per channel.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 0..=255 from a colour
+fn matches_color(actual: [i32; 3], expected: [f32; 4], tolerance: i32) -> bool {
+    (0..3).all(|channel| {
+        let value = (expected[channel] * 255.0).round() as i32;
+        (actual[channel] - value).abs() <= tolerance
+    })
+}
+
 #[test]
 fn the_test_room_draws_without_leaks_or_allocations() {
     let root = workspace_root();
@@ -211,6 +234,91 @@ fn the_test_room_draws_without_leaks_or_allocations() {
         .save_with_format(directory.join("screenshot.png"), image::ImageFormat::Png)
         .expect("screenshot");
     eprintln!("gl-smoke: screenshot written to target/gl-smoke/screenshot.png");
+
+    // ---- 7a-2: 2D shapes ---------------------------------------------------
+    // One batch of eight quads (panel + four border sides + bar background and
+    // fill + separator line) must cost one draw call and create no GL object.
+    const PANEL: [f32; 4] = [0.16, 0.16, 0.20, 1.0];
+    const FRAME: [f32; 4] = [0.95, 0.45, 0.10, 1.0];
+    const BAR_BG: [f32; 4] = [0.05, 0.05, 0.05, 1.0];
+
+    let without_shapes = gl::read_rgba_pixels(width, height).expect("readback before shapes");
+    let objects_before = gl::live_objects();
+    let calls_before = renderer.draw_calls();
+    {
+        let shapes = renderer.begin_2d();
+        shapes.rect(32.0, 32.0, 320.0, 96.0, PANEL);
+        shapes.border(32.0, 32.0, 320.0, 96.0, 3.0, FRAME);
+        shapes.bar(48.0, 100.0, 288.0, 16.0, 0.5, BAR_BG, FRAME);
+        shapes.line(32.0, 160.0, 352.0, 160.0, 2.0, FRAME);
+        assert_eq!(
+            shapes.quad_count(),
+            8,
+            "one panel + 4 sides + 2 bar + 1 line"
+        );
+    }
+    assert_eq!(
+        gl::live_objects(),
+        objects_before,
+        "the 2D shapes must not create a GL object"
+    );
+    assert_eq!(
+        renderer.draw_calls(),
+        calls_before + 1,
+        "eight quads must be batched into one draw call"
+    );
+    let with_shapes = gl::read_rgba_pixels(width, height).expect("readback after shapes");
+
+    // Every primitive must have painted its own rectangle, at the pixel the
+    // layout asked for (the projection maps one unit to one pixel).
+    assert!(
+        matches_color(pixel_at(&with_shapes, width, height, 60, 60), PANEL, 4),
+        "the panel is not filled: {:?}",
+        pixel_at(&with_shapes, width, height, 60, 60)
+    );
+    assert!(
+        matches_color(pixel_at(&with_shapes, width, height, 100, 33), FRAME, 4),
+        "the border is not drawn: {:?}",
+        pixel_at(&with_shapes, width, height, 100, 33)
+    );
+    assert!(
+        matches_color(pixel_at(&with_shapes, width, height, 100, 108), FRAME, 4),
+        "the filled half of the bar is not drawn: {:?}",
+        pixel_at(&with_shapes, width, height, 100, 108)
+    );
+    assert!(
+        matches_color(pixel_at(&with_shapes, width, height, 250, 108), BAR_BG, 4),
+        "the empty half of the bar is not its background: {:?}",
+        pixel_at(&with_shapes, width, height, 250, 108)
+    );
+    assert!(
+        matches_color(pixel_at(&with_shapes, width, height, 200, 160), FRAME, 4),
+        "the separator line is not drawn: {:?}",
+        pixel_at(&with_shapes, width, height, 200, 160)
+    );
+    // Restoring the world state after the batch must leave the map untouched
+    // outside the shapes.
+    assert_eq!(
+        pixel_at(&with_shapes, width, height, 600, 400),
+        pixel_at(&without_shapes, width, height, 600, 400),
+        "a pixel outside every shape changed: the 2D state leaked"
+    );
+
+    // The steady-state frame of the interface allocates nothing.
+    let allocations = counting_alloc::measure_allocations(|| {
+        for _ in 0..60 {
+            let shapes = renderer.begin_2d();
+            shapes.rect(32.0, 32.0, 320.0, 96.0, PANEL);
+            shapes.border(32.0, 32.0, 320.0, 96.0, 3.0, FRAME);
+            shapes.bar(48.0, 100.0, 288.0, 16.0, 0.5, BAR_BG, FRAME);
+            shapes.line(32.0, 160.0, 352.0, 160.0, 2.0, FRAME);
+            renderer.end_2d();
+        }
+    });
+    assert_eq!(
+        allocations, 0,
+        "the 2D shapes made {allocations} heap allocation(s) over 60 frames"
+    );
 
     // Ten reloads must leave the GL object counters and the batches unchanged.
     let before = gl::live_objects();
