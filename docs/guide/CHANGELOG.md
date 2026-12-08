@@ -3,6 +3,42 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.9.4] — 2026-12-08
+- `7b` implemented (repo `0.0.20`), fourth unit of `D-49`: the basic HUD.
+  `core/src/hud_state.rs` (new) holds the read-only state one interface frame
+  draws — `hp`/`hp_max`, `armour`/`armour_max`, `money` (`u16`, the range of
+  `06`), `ammo_mag`/`ammo_reserve` (`u8`, `DatosArma`), the weapon name
+  (`FixedStr<24>`), the crouch flag of the physics, the `HudPhase` of `10a`
+  (`None` until it exists) and the C4 flag of `10c` — plus the two pure timers:
+  `Crosshair` (opens with speed and shots at 3 px/tick, closes at 2 px/tick,
+  resting gap 4 px, widest 20 px of a 26 px ceiling) and `DamageFlash`
+  (16 ticks = 0.25 s, linear fade from 0.42). `format_i32` writes the numbers
+  into a `FixedStr` on the stack, so no `format!` runs in the loop, and
+  `HudState::tick` moves only the two timers: the HUD never writes the state.
+- `renderer/hud.rs` (new) draws it on top of `7a-1`/`7a-2`: `HudLayout` (pixel
+  rectangles anchored to the bottom edge, identical at 1280×720 and 1024×768),
+  `crosshair_arms` (four segments around a centre that stays free to aim),
+  `money_line`/`ammo_line` and `Hud::draw`, whose whole shape layer — bar and
+  frame line, health and armour tracks and fills, crosshair, C4 panel and the
+  full-screen damage flash — is **one** draw call of the `7a-2` batch, plus one
+  per text line already in the `7a-1` cache. A full HUD frame is 8 draw calls of
+  the 150 budget.
+- `main.rs` (the third file of §7) feeds the state from the confirmed state —
+  the crouch flag of `M-6` and the horizontal speed of the tick — and draws the
+  HUD after the world frame. No weapon (`8b-1`), health rule (`8e`), round
+  (`10a`) or bomb (`10c`) exists yet, so the phase, the flash and the C4 stay
+  empty in the game and the rest comes from the documented stub
+  (`HudState::stub`, whose money and AK-47 30/90 come from `06` and whose two
+  100-point full-bar scales are presentation for `8e`).
+- `02_TAREAS.md` §5 marks `7b` ✅ with its session note, `03_CODIGO_MAP.md`
+  gains the `7b` block and two file-status rows, `sistemas/07_HUD_MENUS_AJUSTES.md`
+  §3 records what the implementation did, and the task file carries the verified
+  criteria and its Result (including the wiring deviation: `pub mod hud_state;`
+  in `core/src/lib.rs` and `pub mod hud;` in `renderer/mod.rs` are one line each
+  and are outside §7).
+- No value of `06`, no invariant, no tick rate and no frequency moved. Next unit
+  in board order is `7c-1` (radar and kill feed, `7b` ✅ and `M-4` ✅).
+
 ## [3.9.3] — 2026-12-08
 - `7a-2` implemented (repo `0.0.19`), third unit of `D-49`: 2D shapes in
   `app/src/renderer/draw2d.rs`. One GLSL 1.20 solid-colour program over a fixed

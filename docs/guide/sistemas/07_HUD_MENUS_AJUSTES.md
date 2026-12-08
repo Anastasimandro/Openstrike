@@ -46,6 +46,22 @@ Design:
 - `HudState` decoupled from `PhysPlayer` so systems are not coupled.
 - The HUD reads confirmed state; on the network, it does not invent values.
 
+**Implemented in `7b` (repo `0.0.20`).** `HudState` is
+`crates/openstrike-core/src/hud_state.rs`: the read-only view of one frame, with the
+field types `06` already fixes (`u8` health/ammo, `u16` money, the weapon name in a
+`FixedStr<24>`), the `HudPhase` of `10a` (`None` until that task exists) and the two
+pure timers — the dynamic `Crosshair` (opens with speed and shots, closes when still)
+and the `DamageFlash` (16 ticks, linear fade). The drawing is
+`crates/openstrike/src/renderer/hud.rs`: one shape batch of `7a-2` for the bottom bar,
+both bar tracks and fills, the crosshair, the C4 panel and the full-screen flash, plus
+one cached line of `7a-1` per label and number — eight draw calls for a full frame.
+`HudLayout` anchors the bar to the bottom edge and works in whole pixels, so the layout
+is identical at 1280×720 and 1024×768. `main.rs` feeds the crouch flag and the
+horizontal speed of the tick; until `8e`, `8a`, `10b`, `10a` and `10c` exist, everything
+else comes from the documented `HudState::stub()` (800 money and the AK-47 30/90 of
+`06`; the two 100-point full-bar scales are presentation and belong to `8e`).
+The radar, the kill feed, the timer and the scoreboard stay with `7c-1`/`7c-2`.
+
 ## 4. Radar and kill feed (7c-1)
 
 - Radar: team positions on a mini-map; uses map bounds and zones.

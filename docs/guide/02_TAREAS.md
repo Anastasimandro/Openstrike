@@ -160,7 +160,7 @@ Rules:
 | `6b` | Positional audio | `M-8` | ✅ | `tareas/fase2/6b_audio_posicional.md` |
 | `7a-1` | TTF text | `M-7` | ✅ | `tareas/fase2/7a-1_texto_ttf.md` |
 | `7a-2` | 2D shapes | `7a-1` | ✅ | `tareas/fase2/7a-2_formas_2d.md` |
-| `7b` | Basic HUD | `7a-2`, `M-6` | ⬜ | `tareas/fase2/7b_hud_basico.md` |
+| `7b` | Basic HUD | `7a-2`, `M-6` | ✅ | `tareas/fase2/7b_hud_basico.md` |
 | `7c-1` | Radar and kill feed | `7b`, `M-4` | ⬜ | `tareas/fase2/7c-1_radar_killfeed.md` |
 | `7c-2` | Round timer and scoreboard | `7b`, `10a` | ⬜ | `tareas/fase2/7c-2_timer_marcador.md` |
 | `8a` | Weapon table | `06` | ⬜ | `tareas/fase2/8a_tabla_armas.md` |
@@ -250,6 +250,50 @@ Rules:
 > only `GL smoke` because the test never closed the batch; fixed in `2f671a5`),
 > build `v0.0.19_2026-12-08_run-48071357973`. Next unit in board order is `7b`
 > (basic HUD, needs `7a-2` and `M-6`, both ✅).
+>
+> **2026-12-08 — `7b` done (guide 3.9.4, repo `0.0.20`, fourth unit of `D-49`).** Basic
+> HUD. `crates/openstrike-core/src/hud_state.rs` (new) is the read-only state one interface
+> frame draws — `hp`/`hp_max`, `armour`/`armour_max` (`u8`), `money` (`u16`, the range of
+> `DINERO_INICIAL`/`DINERO_MAXIMO`), `ammo_mag`/`ammo_reserve` (`u8`, the `cargador`/
+> `reserva` of `DatosArma`), the weapon name (`FixedStr<24>`), the crouch flag of the
+> physics, the `HudPhase` of `10a` (`None` until it exists) and the C4 flag of `10c` — plus
+> the two pure timers: `Crosshair` (opens with speed and shots at 3 px/tick, closes at
+> 2 px/tick, resting gap 4 px, widest 20 px of a 26 px defensive ceiling) and
+> `DamageFlash` (16 ticks = 0.25 s, linear fade from 0.42). `format_i32` writes every
+> number into a `FixedStr` on the stack, so no `format!` runs in the loop, and
+> `HudState::tick` moves only the timers: the HUD never writes the state.
+> `crates/openstrike/src/renderer/hud.rs` (new) draws the bottom bar, its frame line, both
+> bar tracks and fills, the four arms of the crosshair, the C4 panel and the full-screen
+> flash in **one** draw call of the `7a-2` batch, plus one per cached text line of `7a-1`
+> (8 calls for a full frame, of the 150 budget); `HudLayout` anchors everything to the
+> bottom edge so the layout lands on the same pixels at 1280×720 and 1024×768, and
+> `crosshair_arms` keeps the middle of the screen free to aim. `main.rs` feeds the state
+> from the confirmed state (the crouch flag of `M-6` and the horizontal speed of the tick)
+> and draws it after the world frame; no weapon (`8b-1`), health rule (`8e`), round (`10a`)
+> or bomb (`10c`) exists, so the phase, the flash and the C4 stay empty in the game and the
+> rest comes from the documented stub (`HudState::stub`: 800 money and the AK-47 30/90 of
+> the VERIFIED row of `06`, plus two 100-point full-bar scales that `8e` replaces).
+> `core/tests/no_alloc.rs` gains the HUD scenario (1 000 ticks of state, timers and
+> formatting with 0 allocations) and `tests/gl_smoke.rs` draws the HUD over the test room
+> (the bar, the health bar, a crosshair arm and the C4 panel paint the pixels they own,
+> the middle of the crosshair stays clear, the flash paints the screen and disappears
+> after its 16 ticks, 60 steady frames allocate nothing). The two module declarations the
+> new files need (`pub mod hud_state;` in `core/src/lib.rs`, `pub mod hud;` in
+> `renderer/mod.rs`) are one line each and are outside §7 of the task; recorded in its
+> Result. No value of `06`, no invariant, no tick rate and no frequency moved. Next unit
+> in board order is `7c-1` (radar and kill feed, needs `7b` and `M-4`, both ✅).
+>
+> **2026-12-08 — `7b` CI and build.** Two runs were needed after the first push:
+> `48087439118` (`0f3d401`) failed `GL smoke` and `ASan` on `unused_mut` in the new
+> `gl-smoke` block (that test is `cfg(target_os = "linux")`, so the Windows clippy
+> pass never compiles it) and `48089597990` (`9f1bbf0`) failed `GL smoke` on the
+> steady-state allocation check — 60 allocations over 60 frames, one per frame,
+> because the empty phase line was measured and `Renderer::measure_text` asks the
+> font for a line it has not cached. Run **`48091783749` on `8f6ffd9`, all 15 jobs
+> green** (`fmt`, `clippy`, `Tests (Linux)`, `Tests (Windows)`, `miri`, `asan`,
+> `no-alloc`, `deny`, `fuzz-smoke`, `gl-smoke`, `version-check`, `win7-build`,
+> `wine-smoke`, `Legacy C Build` and the lockfile job). Build downloaded as
+> `v0.0.20_2026-12-08_run-48091783749`.
 
 ---
 

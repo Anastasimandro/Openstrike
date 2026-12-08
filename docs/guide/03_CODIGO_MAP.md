@@ -109,6 +109,8 @@ Openstrike/
 | `app/tests/audio_positional.rs` (positioning, entity table and surfaces on the dummy driver) | ✅ created | `6b` |
 | `app/src/renderer/text.rs` (TTF text, ortho quad, 32-line cache) | ✅ created | `7a-1` |
 | `app/src/renderer/draw2d.rs` (2D shapes: pure geometry + one fixed vertex batch) | ✅ created | `7a-2` |
+| `core/src/hud_state.rs` (HUD data model, crosshair and flash timers, stack number formatting) | ✅ created | `7b` |
+| `app/src/renderer/hud.rs` (bottom bar, crosshair, damage flash, C4 indicator: one shape batch) | ✅ created | `7b` |
 | `assets/fonts/{Rajdhani-Regular.ttf,OFL.txt,CREDITS.md}` (OFL 1.1 font, credited and hash-pinned) | ✅ created | `7a-1` |
 | `app/src/main.rs` (64 Hz loop, input, logger, `--version`, `--selftest`) | ✅ | `M-9` |
 | `app/src/platform/file_log.rs` (log file + panic hook) | ✅ | `M-9` |
@@ -299,6 +301,25 @@ Openstrike/
 | `renderer::Renderer` additions | `begin_2d() -> &mut Draw2d` (selects the 2D state and binds the batch), `end_2d()` (flush, `restore_world_state`, adds the batch draw calls to `draw_calls`), `shapes()`; `Renderer::new` creates the batch after the text, `Drop` order unchanged |
 | Tests | 12 unit tests without GL (the pixel projection at 1280×720 and 1024×768, a rectangle keeping its pixel span at both sizes, negative and zero-size rectangles, the four border sides and the clamped thickness, horizontal and diagonal lines, degenerate lines, fractions 0/0.5/1 and their clamps, the buffer sizes). `tests/gl_smoke.rs`: panel + border + bar + line = 8 quads → 1 draw call, no new GL object, one pixel of each primitive at its layout position, a pixel outside every shape unchanged, 0 allocations over 60 frames |
 | Not covered | No HUD or menu uses it yet (`7b`, `12b`); `main.rs` is outside the scope, so the window still draws no panels. Rounded corners, gradients, icons and vector paths stay out (`7a-2` §8) |
+
+### 7b — basic HUD (implemented, repo `0.0.20`, 2026-12-08)
+
+| Item | Real API / value |
+|---|---|
+| `core::hud_state::HudState` | `hp`/`hp_max`, `armour`/`armour_max` (`u8`), `money` (`u16`), `ammo_mag`/`ammo_reserve` (`u8`), `weapon: FixedStr<24>`, `crouched`, `phase: HudPhase`, `bomb_active`, `crosshair: Crosshair`, `flash: DamageFlash`; `new()` (empty), `stub()` (the documented placeholder), `tick(speed, shooting)`, `hurt(damage)`, `health_fraction()`, `armour_fraction()`; `Copy`. The HUD only reads it — nothing here writes health, money, ammo or the phase |
+| `HudState::stub()` | Placeholder of `7b`: 100/100 health and 100 armour (presentation scales that `8e` replaces), 800 money = `DINERO_INICIAL`, AK-47 30/90 = the VERIFIED row of `06`, `HudPhase::None`, no bomb and no flash. Pinned by a unit test |
+| `Crosshair` | `CROSSHAIR_CLOSED` 4 px, `CROSSHAIR_MOVE` 10 px at `CROSSHAIR_SPEED_REFERENCE` 250 u/s (`SPEED_RUN` of `06`, presentation only), `CROSSHAIR_SHOT` 6 px, `CROSSHAIR_MAX` 26 px (defensive ceiling; the three targets add up to 20 px), opens 3 px/tick, closes 2 px/tick; `new()`, `gap()`, `update(speed, shooting)`; a negative or non-finite speed counts as still, and a closing tick never goes below the resting gap |
+| `DamageFlash` | `HUD_FLASH_TICKS` 16 (0.25 s at 64 Hz) and `HUD_FLASH_ALPHA` 0.42 with a linear fade; `new()`, `trigger(damage)` (zero or less changes nothing, a second hit restarts the timer), `tick()` (`saturating_sub`), `is_active()`, `ticks_left()`, `alpha()` |
+| `HudPhase` | The four phases of `06` (`Freeze`/`Buy`/`Live`/`Post`) plus `None` for "no round system yet" (`10a`); `label()` → `""`/`FREEZE`/`BUY`/`LIVE`/`POST`; `Default = None`. No phase value is invented |
+| `hud_state::format_i32` | Decimal into a `FixedStr<12>` on the stack, no `format!`/`to_string`; `i32::unsigned_abs` covers `i32::MIN`, and ten digits plus a sign always fit |
+| `renderer::hud::Hud` | `new()`, `draw(&mut Renderer, &HudState) -> u32` (the draw calls of the HUD frame), `draw_calls()`, `quads()`; `Copy`/`Default`. Call it **after** `Renderer::draw_frame`, which owns the clear |
+| `HudLayout` | `new(width, height)` → `size`, `bar`, `health`, `armour`, `bomb` (pixel `Quad`s), `health_label`/`health_value`, `armour_label`/`armour_value`, `money_text`, `crouch_text`, `weapon_y`, `ammo_y`, `right_edge`, `phase_y`, `centre`. `HUD_BAR_HEIGHT` 84 px at every drawable size, `HUD_MARGIN` 16, `HUD_BAR_WIDTH` 200, health 12 px / armour 8 px, `HUD_COLUMN_FRACTION` 0.34, `HUD_BOMB_WIDTH`/`HEIGHT` 66×26, `HUD_CROSSHAIR_ARM` 7 px and `HUD_CROSSHAIR_THICKNESS` 2 px |
+| Pure helpers | `crosshair_arms(centre, gap) -> [[f32; 4]; 4]` (up, down, left and right; a negative or `NaN` gap is zero), `money_line(state, scratch, out)` (`"$800"`), `ammo_line(state, scratch, out)` (`"30 / 90"`), `bounds(quad)`, `px(f32)` (rounded pixel, never panics) |
+| Draw cost | One shape-batch call (`7a-2`) for the bar and its frame line, both bar tracks and fills, the four arms, the C4 panel and the flash, plus one call per text line already cached (`7a-1`): 8 for a full frame, of the 150 of `AGENTS.md` §4. Nothing allocates on the steady state |
+| Colours | `HUD_BAR_BG` 0.07/0.07/0.09 α 0.78, `HUD_FRAME` orange 0.95/0.45/0.10, `HUD_TRACK`, `HUD_HEALTH_FILL` 0.86/0.30/0.16, `HUD_ARMOUR_FILL` 0.38/0.60/0.95, `HUD_TEXT`, `HUD_TEXT_DIM`, `HUD_CROSSHAIR_COLOR`, `HUD_BOMB_BG`/`HUD_BOMB_FRAME`, `HUD_FLASH_RGB` 0.62/0.02/0.02 (the black/grey/orange palette of `sistemas/07` §1) |
+| Wiring | `main.rs`: `HudState::stub()` and `Hud::new()` before the loop, `hud_state.crouched = player.crouched` and `hud_state.tick(horizontal_speed(), false)` inside the tick loop, `hud.draw(&mut renderer, &hud_state)` after `draw_frame`. `Simulation::horizontal_speed()` is the XZ length of the velocity through `core::math`; there is no weapon yet, so nothing counts as shooting (`8b-1`) |
+| Tests | 10 unit tests in `hud_state.rs` (crosshair open/close/shot/range, flash appear/fade/disappear, bar fractions, the tick moving only the timers, the stub values, the phase labels, the formatter) and 7 in `hud.rs` (bar and both tracks inside it at 1280×720 and 1024×768, the fill quad, the arms and their clear centre, both text lines, the label rows, the flash alpha, pixel rounding); `no_alloc` HUD scenario (1 000 ticks, 0 allocations); `gl_smoke` HUD block |
+| Not covered | Radar and kill feed (`7c-1`), timer and scoreboard (`7c-2`), menus (`12*`), real weapons (`8*`), economy (`10b`), rounds (`10a`), C4 (`10c`) and the network HUD (`13*`). Rounded corners, icons and vector art stay out |
 
 ### M-9 — the 64 Hz loop, the input and the log file (implemented, repo `0.0.13`, 2026-12-06)
 
