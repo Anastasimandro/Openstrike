@@ -257,6 +257,8 @@ fn the_test_room_draws_without_leaks_or_allocations() {
             "one panel + 4 sides + 2 bar + 1 line"
         );
     }
+    // Ends the batch: one upload and one draw call, world state restored.
+    renderer.end_2d();
     assert_eq!(
         gl::live_objects(),
         objects_before,
