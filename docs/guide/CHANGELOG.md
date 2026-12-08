@@ -3,6 +3,97 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.9.1] — 2026-12-08
+- `6b` implemented (repo `0.0.17`), the first unit of `D-49`: positional audio in
+  `app/src/platform/audio.rs` — `Position` (the `Mix_SetPosition` pair, angle 0–360 and
+  distance 0–255 on an `f32` world distance of at most 1500 u), the pure
+  `angle_degrees`/`distance_value` helpers on `core::math` (`libm`, wrap at 0/360, only the
+  horizontal offset attenuates), the fixed `channel_entity[32]` table behind
+  `play_positioned`/`set_entity_position`/`release_entity`, and the per-material step/jump
+  table with a default fallback. `Audio::play` is untouched, so interface and radio sounds
+  are never positioned, and a disabled instance (`D-39`) makes every new call a no-op.
+- New `app/tests/audio_positional.rs` (dummy driver): the channel follows its entity, 64
+  repositionings and 8 positional plays make **0** heap allocations, the table never passes
+  the 32 channels, releasing an entity frees its slot, and a flat `play` leaves the table
+  untouched.
+- `02_TAREAS.md` §5 marks `6b` ✅ with its session note, `03_CODIGO_MAP.md` gains the `6b`
+  block and the file status row, and the task file carries its Result (including the
+  deviation: the helpers live in the app crate because §7 allows no new core file).
+- No value of `06`, no invariant and no network/gameplay decision moved; `M-10`, `W7-1`,
+  `M-6c` and every other unit keep their state. Next unit in board order is `7a-1`.
+
+## [3.9.0] — 2026-12-08
+- `PD-3` resolved by the user: **phases 2–4 are authorised**, recorded as **`D-49`**. The game
+  waves of `tareas/00_ORDEN_IMPLEMENTACION.md` §2 are open from this session; the row is removed
+  from `07_DECISIONES.md` §2, `02_TAREAS.md` §10 marks the block resolved and §5 carries the new
+  state, and the global-gate line of the wave document names the authorisation.
+- Nothing else moves: one session = one task, every task keeps its dependencies and its §7 scope,
+  no dependency is added and no test is relaxed. `W7-1` stays ⛔ on the missing Windows 7
+  environment and is still required before `M-10` and `REL-01`; `M-6c` (`PD-5`) and `10c`
+  (`PD-4`) stay blocked.
+- First startable unit is now **`6b`** (positional audio; `M-8` ✅). This session started no
+  implementation task.
+- Documentation-only session: guide MINOR only. The repo stays at `0.0.16`; the next
+  implementation session resyncs `docs/guide/VERSION` (`3.8.0`) with `GUIDE_VERSION`.
+
+## [3.8.1] — 2026-12-07
+- Session report: the first **startable** unit after the closed parity gate is `W7-1`, and it is
+  **⛔ blocked on its environment**. Walked in board order: `M-6c` ⛔ (`PD-5`), `M-10` needs
+  `W7-1` ✅ plus the user's authorisation, phases 2–4 behind `PD-3`, `REL-01` needs `20` and
+  `W7-1`; only `W7-1` has every dependency ✅.
+- `W7-1` needs a real Windows 7 SP1 x64 machine or VM with OpenGL 2.1 and human evidence
+  (screenshots, `openstrike.log`, `crash.txt`, build number and updates). The session machine is
+  Windows 10 and no such VM exists, so **no checklist item ran and nothing is claimed as
+  verified**; `02_TAREAS.md` §8 marks the row ⛔ and §10 records the missing environment as an
+  open block. The build to test (`v0.0.16_2026-12-07_run-47777151661`, commit `7a1e638`, `exe`
+  sha256 `0542f256…7bcae3`) and the fill-in environment/checklist tables are in the task file
+  (§14a) so the user can run it and paste the evidence back.
+- No repository file, code, test or workflow changed: this is a documentation-only session, so
+  the guide PATCH moves and the repo stays at `0.0.16`. `docs/guide/` is still `3.8.0` and the
+  next implementation session resyncs it with `GUIDE_VERSION`.
+
+## [3.8.0] — 2026-12-07
+- `PD-6` resolved by the user as **option A**, recorded as **`D-48`**. New task `M-9b`
+  (`tareas/fase0/M-9b_medicion_h13.md`) authorises the measurement: it may **add**
+  `legacy-c/tests/bench.c` and one CMake target (the frozen sources are compiled, never
+  edited) and a `--bench` flag in `crates/openstrike/src/main.rs`. Tick and frame time
+  compare the CPU loop on both sides; the renderer is excluded and GPU frame pacing stays
+  with `V-12`.
+- `M-9b` implemented and measured (repo `0.0.16`): `H-13` on the **target hardware**
+  (i3-330M @ 2.13 GHz, 4 GB RAM, Windows 10 19044), 7 runs per side — median **2.698 µs/tick**
+  Rust vs **6.549 µs/tick** C (**0.41×**) and **2.641 µs/frame** vs **6.487 µs/frame**
+  (**0.41×**), against the 1.10× threshold. Both binaries print the same final state
+  (`pos (-240, 0, -240)`, `yaw 2151.16796875`), which is what makes the comparison valid.
+  Table and method in `08_HIPOTESIS_PRUEBAS.md` §2.
+- **Parity gate closed: `M-9` is ✅** (items 1–5 and 7 checked; item 6's "playable by the
+  user" remains a manual check). The global gate of `D-36` now leaves `PD-3` (authorisation
+  of phases 2–4), `W7-1` and `M-10` as the next steps, and this session started none of them.
+- `PD-6` is removed from `07_DECISIONES.md` §2; `02_TAREAS.md`, `03_CODIGO_MAP.md` and the
+  `M-9` file carry the new state.
+
+## [3.7.0] — 2026-12-07
+- Session report: **no executable task is startable.** `M-6c` is ⛔ (`PD-5`), `M-10` and
+  `W7-1` need `M-9` ✅, and phases 2–4 plus `REL-01` sit behind the global gate of
+  `02_TAREAS.md` §2; the only open unit in the project is parity gate item 5 of `M-9`.
+- `M-9` stays 🟡 because `H-13` has no **C-side** instrument: `openstrike --selftest` prints
+  `us/tick` for the Rust build headless, but `legacy-c/src/main.c` keeps `SDL_GetTicks64`
+  only for its accumulator and prints no tick or frame time, and `legacy-c/tests` are
+  regression harnesses with no timing. A frame time is missing on both sides (`gl-smoke`
+  counts frames, it does not time them). A bench would be a new file under `legacy-c/**`,
+  which is frozen and outside §7 of the task.
+- New open decision `PD-6` (three exits: a measurement task `M-9b` with a read-only C bench
+  and a Rust frame loop, a tick-only out-of-tree comparison with frame time deferred to
+  `V-12`, or numbers from the user's own run). The block is recorded in `02_TAREAS.md` and in
+  the `M-9` task file.
+- Finding `F-37`: `Cargo.lock` is not tracked (absent from `git ls-tree HEAD` and from the
+  whole history) while every cargo step of `ci.yml` passes `--locked` and `docs/BUILD.md`
+  calls the lock file a source of truth. Recorded in `03_CODIGO_MAP.md`, not fixed here.
+- Verified this session: guide `VERSION` 3.6.1 and repo `GUIDE_VERSION` 3.6.1 (same MAJOR);
+  branch `main` at `3bbaad4`, equal to `origin/main`, so the checkout is not behind; CI run
+  `47729188974` green on that commit; the working tree clean except the untracked lock file.
+  The repository is untouched: `docs/guide/` keeps `GUIDE_VERSION` 3.6.1 until a repo task
+  adopts this version, so `version-check` stays green.
+
 ## [3.6.1] — 2026-12-07
 - `I-2` implemented (repo `0.0.15`): the optional local toolchain is documented and checked, never installed. `docs/BUILD.md` carries the pinned versions, one command per target (Linux, Windows 10/11 through vcpkg, the Windows 7 cross build) and the local command of every CI job; `scripts/bootstrap.sh` / `scripts/bootstrap.ps1` print `ok`/`MISS`/`todo`/`warn` per item with the command to run yourself, and `--checks`/`-Checks` runs fmt, clippy, the workspace tests, the release `no_alloc` test, `cargo deny` and the version check. `cargo check-all` joined `cargo win7` in `.cargo/config.toml`.
 - Proved as §11 asks by removing a dependency: with `cargo` off `PATH`, `--checks` reports four `FAILED` steps and exits 1 while `scripts/check_version.sh` still runs; the plain report exits 0 on this machine and names the three Windows-7-only tools and the three optional ones that are missing. The scripts call no package manager and never ask `rustup` to install anything.

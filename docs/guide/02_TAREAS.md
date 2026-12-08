@@ -111,7 +111,8 @@ Rules:
 | `M-6d` | Positional resolution: a player inside geometry is pushed out (`F-32`) | `M-6b` | ✅ | `tareas/fase0/M-6d_resolucion_spawn.md` |
 | `M-7` | Platform glue and renderer: window, GL 2.1 loader, shaders, map draw, PNG textures | `M-4`, `M-2` | ✅ | `tareas/fase0/M-7_plataforma_renderer.md` |
 | `M-8` | Audio port with non-fatal initialisation | `M-7` | ✅ | `tareas/fase0/M-8_audio.md` |
-| `M-9` | Main loop at 64 Hz, input and the parity gate | `M-6`, `M-7`, `M-8` | 🟡 | `tareas/fase0/M-9_bucle_y_puerta_paridad.md` |
+| `M-9` | Main loop at 64 Hz, input and the parity gate | `M-6`, `M-7`, `M-8` | ✅ | `tareas/fase0/M-9_bucle_y_puerta_paridad.md` |
+| `M-9b` | `H-13` measurement: C benchmark vs Rust `--bench` (`PD-6` -> `D-48`) | `M-9` (item 5) | ✅ | `tareas/fase0/M-9b_medicion_h13.md` |
 | `M-10` | Retire the frozen C code (requires user authorisation) | `M-9`, `W7-1` | ⬜ | `tareas/fase0/M-10_retirar_c.md` |
 
 > `M-9` is 🟡 with the code, the tests and CI run `47646361853` green: gate items 1–4 and 7
@@ -121,14 +122,42 @@ Rules:
 > under Wine on the `ubuntu-latest` runner (provisional, not the target hardware). One
 > measurement session on one machine closes the gate and flips this row to ✅. Until then the
 > global gate keeps phases 2–4 closed.
+>
+> **2026-12-07 — nothing startable (guide 3.7.0).** A session with the pinned local toolchain
+> installed re-checked the board: `M-6c` is ⛔ (`PD-5`), `M-10` and `W7-1` need `M-9` ✅, and
+> phases 2–4 plus `REL-01` sit behind the global gate, so the only open unit is this gate
+> item 5. It cannot be closed in scope: `legacy-c/src/main.c` prints no tick or frame time,
+> `legacy-c/tests` are untimed regression harnesses, `legacy-c/**` is frozen and not in §7 of
+> the task, and no frame time is instrumented on the Rust side either. Open decision `PD-6`
+> records the three exits; the row stays 🟡 and the gate stays closed.
+>
+> **2026-12-07 — `PD-6` resolved as option A (`D-48`).** The user authorises the measurement
+> task **`M-9b`**: it may add `legacy-c/tests/bench.c` plus one CMake target (the frozen
+> sources are compiled, never edited) and a `--bench` flag next to `--selftest` in
+> `crates/openstrike/src/main.rs`; the three-run table goes to `08_HIPOTESIS_PRUEBAS.md`.
+> Tick and frame time compare the CPU loop only — no renderer on either side — and GPU frame
+> pacing stays with `V-12`. `M-9` stays 🟡 until the table is in and Rust ≤ 1.10 × C.
+>
+> **2026-12-07 — gate closed (guide 3.8.0, repo `0.0.16`).** `M-9b` measured H-13 on the
+> target hardware (i3-330M @ 2.13 GHz, 4 GB, Windows 10 19044): median 2.698 µs/tick Rust vs
+> 6.549 µs/tick C (0.41×) and 2.641 µs/frame vs 6.487 µs/frame (0.41×), 7 runs each, well
+> under the 1.10× threshold. Table in `08_HIPOTESIS_PRUEBAS.md` §2. **`M-9` is ✅**, so the
+> global gate of `D-36` opens `PD-3` (user authorisation of phases 2–4), `W7-1` and `M-10`;
+> the session that measured stopped there and started none of them.
 
 ---
 
 ## 5. Executable v1 — Phase 2 (22)
 
+> **Open since 2026-12-08 — `PD-3` resolved as `D-49` by the user.** The game
+> waves of `tareas/00_ORDEN_IMPLEMENTACION.md` §2 may now be executed, starting
+> with `6b` in this table's order. `W7-1` stays ⛔ on the missing Windows 7
+> environment and is still required before `M-10` and `REL-01`; `M-6c` stays
+> behind `PD-5`.
+
 | ID | Name | Depends on | Status | File |
 |---|---|---|---|---|
-| `6b` | Positional audio | `M-8` | ⬜ | `tareas/fase2/6b_audio_posicional.md` |
+| `6b` | Positional audio | `M-8` | ✅ | `tareas/fase2/6b_audio_posicional.md` |
 | `7a-1` | TTF text | `M-7` | ⬜ | `tareas/fase2/7a-1_texto_ttf.md` |
 | `7a-2` | 2D shapes | `7a-1` | ⬜ | `tareas/fase2/7a-2_formas_2d.md` |
 | `7b` | Basic HUD | `7a-2`, `M-6` | ⬜ | `tareas/fase2/7b_hud_basico.md` |
@@ -153,6 +182,20 @@ Rules:
 
 > `2b`, `5c` and `6a` (formerly in this table) are now in §3 as legacy
 > completed; their Rust ports are `M-7`, `M-6` and `M-8`.
+
+> **2026-12-08 — `6b` done (guide 3.9.1, repo `0.0.17`, first unit of `D-49`).**
+> Positional audio inside `crates/openstrike/src/platform/audio.rs`: `Position`
+> (the `Mix_SetPosition` angle 0–360 / distance 0–255 pair), the pure
+> `angle_degrees`/`distance_value` helpers on `core::math` (`libm`), the fixed
+> `channel_entity[32]` table behind `play_positioned`/`set_entity_position`/
+> `release_entity`, and the per-material step/jump table with a default
+> fallback. Interface and radio sounds keep using `play`, which registers no
+> entity and is therefore never positioned; the whole surface is a no-op while
+> audio is disabled (`D-39`). New `crates/openstrike/tests/audio_positional.rs`
+> (dummy driver, 0 heap allocations for 64 repositionings and 8 positional
+> plays) plus unit tests for the maths, the wrap at 0/360, the material names
+> and the disabled instance. No value of `06` and no invariant moved. Next unit
+> in board order is `7a-1` (TTF text, `M-7` ✅).
 
 ---
 
@@ -217,8 +260,22 @@ Rules:
 |---|---|---|---|---|
 | `I-1` | Rust quality gates: ASan, Miri, no-alloc test | `M-1` | ✅ | `tareas/infra/I-1_asan.md` |
 | `I-2` | Reproducible local toolchain (optional) | `I-1` | ✅ | `tareas/infra/I-2_toolchain.md` |
-| `W7-1` | Manual Windows 7 verification on a real machine or VM | `M-9` | ⬜ | `tareas/infra/W7-1_verificacion_win7.md` |
+| `W7-1` | Manual Windows 7 verification on a real machine or VM | `M-9` | ⛔ | `tareas/infra/W7-1_verificacion_win7.md` |
 | `REL-01` | Portable packaging | `20`, the 5 maps, `12c`, `W7-1` | ⬜ | `tareas/release/REL-01_empaquetado.md` |
+
+> **2026-12-07 — first startable unit is `W7-1`, blocked on the environment (guide 3.8.1).**
+> With `M-9` ✅ the board was re-walked in order: `M-6c` is ⛔ (`PD-5`), `M-10` needs `W7-1` ✅
+> and the user's authorisation, phases 2–4 stay behind `PD-3`, and `REL-01` needs `20` and
+> `W7-1`. The only unit whose dependencies are complete is `W7-1`, but it is a **manual check on
+> a real Windows 7 SP1 x64 machine or VM with OpenGL 2.1** and the evidence is human: the
+> machine here is Windows 10, so the session could only record the block, the build to test
+> (`v0.0.16_2026-12-07_run-47777151661`, `exe` sha256 `0542f256…7bcae3`) and the fill-in table in
+> the task file. No checklist item was run and nothing is claimed as verified; the row is ⛔
+> until the user provides the environment or the evidence.
+>
+> **2026-12-08 — `PD-3` resolved (`D-49`).** The user authorised phases 2–4, so
+> they are no longer gated; `W7-1` remains ⛔ on its environment and still gates
+> `M-10` and `REL-01`.
 
 ---
 
@@ -244,7 +301,8 @@ Rules:
 | Windows 7 support | Build, release | **Decided** (D-33); verified by `M-2` and `W7-1` |
 | `SV_STEPSIZE` 18 vs 32 | `M-6`, `5a-3` semantics, maps | **Resolved**: **18** u, the value of `06` (PD-1 closed by `D-47`) |
 | Nightly pin date | `M-1`, `M-2` | **OPEN — PD-2** (decided by the `M-2` spike) |
-| Game implementation beyond the migration / Phase H | Phases 2–4 | Blocked until the user authorises it |
+| Windows 7 environment for the manual checklist | `W7-1`, and through it `M-10` and `REL-01` | **OPEN**: needs a real Windows 7 SP1 x64 machine or VM with GL 2.1, or the user's own run of the checklist; no agent can produce that evidence |
+| Game implementation beyond the migration (former "Phase H") | Phases 2–4 | **Resolved**: authorised by the user 2026-12-08 (`D-49`); phases 2–4 open, first unit `6b` |
 
 > Task, phase and project closing criteria: `tareas/00_ORDEN_IMPLEMENTACION.md` §6.
 > The v1 closing is authorised by the user; no agent declares it on its own

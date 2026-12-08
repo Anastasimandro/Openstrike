@@ -82,7 +82,7 @@ Openstrike/
 | `src/renderer/renderer.*` | `renderer/mod.rs` | app | `M-7` |
 | `src/renderer/textures.*`, `csrc/stb_image.*` | `renderer/textures.rs` (`image` crate, PNG) | app | `M-7` |
 | `assets/shaders/*` | unchanged (GLSL 1.20) | app | `M-7` |
-| `src/audio/audio.*` | `platform/audio.rs` | app | `M-8` |
+| `src/audio/audio.*` | `platform/audio.rs` (positional sound added by `6b`) | app | `M-8` |
 | `src/main.c` | `main.rs` | app | `M-9` |
 | `tests/physics_test.c` | `crates/openstrike-core/tests/physics.rs` + golden traces | core | `M-6` |
 
@@ -106,6 +106,7 @@ Openstrike/
 | `app/src/platform/{mod,gl,window}.rs`, `app/src/renderer/{mod,batch,textures}.rs` | ✅ created | `M-7` |
 | `app/tests/gl_smoke.rs`, `app/tests/support/counting_alloc.rs`, CI job `gl-smoke` | ✅ created | `M-7` |
 | `app/src/platform/audio.rs`, `app/tests/{audio_optional,audio_dummy}.rs` | ✅ created | `M-8` |
+| `app/tests/audio_positional.rs` (positioning, entity table and surfaces on the dummy driver) | ✅ created | `6b` |
 | `app/src/main.rs` (64 Hz loop, input, logger, `--version`, `--selftest`) | ✅ | `M-9` |
 | `app/src/platform/file_log.rs` (log file + panic hook) | ✅ | `M-9` |
 | `app/tests/gl_asan.rs` (GL wrappers under ASan) | ✅ created | `I-1` |
@@ -246,6 +247,23 @@ Openstrike/
 | CI | run `47641327602` on `b95aebc`: every job green, including clippy, Tests on Linux and Windows (both audio tests execute and pass on each), the Windows 7 build with the extended gate, Wine, GL smoke, Miri and the legacy C build |
 | Not done (finding) | `--audio-selftest` is not implemented: `M-8` §6 asks for it but §7 does not allow `crates/openstrike/src/main.rs`. The device tests it was meant to drive run in CI instead; the decision belongs to `M-9` or the user |
 
+### 6b — positional audio (implemented, repo `0.0.17`, 2026-12-08)
+
+| Item | Real API / value |
+|---|---|
+| `platform::audio::Position` | `{ angle: i16, distance: u8 }`, exactly the `Mix_SetPosition` arguments; `FRONT`, `is_silent()` (`distance >= SILENT_DISTANCE`) and `from_relative(Vec3, listener_yaw_deg)`, which turns a world offset into the camera-relative angle and the attenuation |
+| Pure helpers | `angle_degrees(right, forward) -> i16`, normalised to `0..360` (0 front, 90 right, 180 behind, 270 left; the negative branch of `atan2` adds the full turn and 360 wraps back to 0), and `distance_value(world) -> u8` = `world / MAX_AUDIBLE_DISTANCE · 255`, rounded, at most 254 just inside the cutoff and exactly `SILENT_DISTANCE` from it on. Both go through `core::math` (`libm`), never the platform maths library |
+| Constants | `SILENT_DISTANCE 255`, `MAX_AUDIBLE_DISTANCE 1500`, `ANGLE_FULL_TURN 360`, `MAX_CHANNELS 32`, `SURFACE_MATERIALS 4` — pinned by unit tests |
+| `EntityId` | `new(u16)` / `get()`; names the entity that started a sound so a moving one can be repositioned |
+| Channel table | `channel_entity: [Option<EntityId>; MAX_CHANNELS]`; `play_positioned(id, entity, position)` registers the channel it got and positions it, `set_entity_position(entity, position)` moves only that entity's channels and drops the slots the mixer no longer plays, `release_channel`, `release_entity` (halts and frees), `positioned_channels`, `channel_entity(i32)` |
+| `Audio::set_position` | wraps `Channel::set_position(angle, distance)`; `Mix_SetPosition`'s 0-on-error already becomes `Err` in the `sdl2` wrapper (`sistemas/04_AUDIO.md` §3). A channel outside the mixer is an `Err`, a disabled instance `Ok` |
+| Interface and radio | `Audio::play` is unchanged and still takes `&self`: it starts a channel **without** registering an entity, so it is never positioned. Documented and asserted in the test |
+| Surfaces | `SurfaceMaterial::{Stone, Metal, Wood, Sand}` with `ALL`, `index()` and `from_material_name(&str)` (case-insensitive, allocation-free). The map format carries no material field — only `MapFace::texture` — so the four families are recognised by name and anything else is `None`; `SurfaceSounds` holds `steps[4]`/`jumps[4]` plus one default each, filled at load time with `set_step`/`set_jump`/`set_default_*`, and `Audio::play_step`/`play_jump` play the material's sound, else the default, else silence |
+| Shape of the call | `play_step(material, entity, position)` and `play_jump(...)` take the entity and the `Position` the game computes once per event; the tick never allocates and never waits for the mixer |
+| Not wired yet | `main.rs` is outside §7 of the task, so the loop still plays the single test WAV. The step/jump call sites belong to the movement and HUD tasks that own the input loop, and the sound assets are the asset owner's (`F-36`) |
+| Tests | In `platform/audio.rs`: the mixer angle convention (front/right/behind/left), the wrap at 0/360, non-finite inputs, all 360 directions landing in `0..360`, distance 0/half/cutoff/beyond/`NaN`, `from_relative` with a right/left/front/behind offset, a yaw of 90°, height alone not attenuating, the material names, the default fallback, the table size and a disabled instance built without SDL making every new call a no-op. `app/tests/audio_positional.rs` (own process, `SDL_AUDIODRIVER=dummy`): a default step plays and registers its entity, `set_entity_position` moves that channel and no other, 64 repositionings and 8 positional plays make **0** heap allocations, 40 sounds fill at most the 32 channels, `release_entity` frees the slot, a flat `play` leaves the table untouched and the cutoff distance is silence |
+| CI | run `<pending — filled when the run is green>` |
+
 ### M-9 — the 64 Hz loop, the input and the log file (implemented, repo `0.0.13`, 2026-12-06)
 
 | Item | Real API / value |
@@ -253,6 +271,7 @@ Openstrike/
 | `main.rs` constants | `TEST_ROOM` `assets/maps/sala_prueba.json`, `TICK_MS 15.625` (f64, `1000 / 64`), `MAX_FRAME_MS 250`, `SENSITIVITY 0.15`, `PITCH_MAX 89`, `MIN_WISH_LENGTH 0.001`, `SELFTEST_TICKS 640` (`10 · TICK_RATE`) |
 | `banner()` | `OpenStrike <VERSION> (commit <sha>, toolchain <pin>, core <version>)`; `VERSION` is `env!("CARGO_PKG_VERSION")` (kept equal to `VERSION` by the `version-check` job), the commit and the toolchain come from `option_env!("OPENSTRIKE_GIT_COMMIT"/"OPENSTRIKE_TOOLCHAIN")` set in `ci.yml`, with `unknown` as the fallback of a local build |
 | `--version` | Prints the banner and returns **before** SDL (the `M-2` Wine gate runs it without a display) |
+| `--bench` | `M-9b` (`D-48`): 10,000 ticks and 3,840 frames of the accumulator on the test room with 1 px of mouse per tick and 500 untimed warm-up ticks; prints `us/tick`, `us/frame` and `ms/frame` from the real `Simulation`, `Look`, `InputState`, `Accumulator` and `Camera`; no SDL and no GL, so it is the CPU half of `H-13` |
 | `--selftest` | 640 ticks of the real loop with no SDL and no GL: walks with `W`, presses SPACE at tick 64 and releases it at 320, requires **exactly one** jump, requires the player to have moved and the position to be finite, prints `ticks`, `ms`, `us/tick` and the final position, then `ok`. Run by the `wine-smoke` job; it is the H-13 instrument |
 | `run()` | Init order of `main.c`: `sdl2::init` (audio handle) → `Window::new` → `load_gl` → `Renderer::new` → `Map::load` → `Broadphase::build` → `load_map` → `Audio::new` (+ the test WAV, `F-36` makes it a warning) → `Simulation::new` (spawn CT 0 + `resolve_penetration`, `F-32`) → event pump → relative mouse. Shutdown is the reverse declaration order (audio → renderer/textures → context/window) |
 | `Accumulator` | `milliseconds: f64`; `advance(frame_ms) -> u32` clamps every frame to `0..=250` ms, treats a non-finite frame as 0, and subtracts whole ticks in a loop (a 60 s pause owes 16 ticks, not 3,840); `alpha()` is the leftover fraction handed to `Renderer::draw_frame` (reserved by `F-22`/`14b-1`) |
@@ -266,7 +285,9 @@ Openstrike/
 | `ci.yml` | Workflow env `OPENSTRIKE_GIT_COMMIT`/`OPENSTRIKE_TOOLCHAIN` and the `wine-smoke` step `wine64 openstrike.exe --selftest` |
 | Tests | 9 unit tests in `main.rs` (accumulator: 15.625 ms → 1 tick, 31.25 ms → 2, 60 s → 16, negative/NaN → 0; SPACE edge only on the press; second tick of a frame does not jump; mouse delta applied and consumed; pitch clamp; yaw convention; zero wish; focus loss) and 2 in `file_log.rs` |
 | CI | run `47646361853` on `3d42a21`: all jobs green (fmt, clippy, tests on Linux and Windows, Miri, deny, fuzz smoke, gl-smoke, version-check, legacy C, win7-build, wine-smoke). The first run of the port, `47645528062`, failed only `clippy`: `Box::new` of the panic hook (`clippy.toml` bans it for the loop; the hook is start-up only, scoped `#[allow]`), `trivially_copy_pass_by_ref` on the 8-byte `Look` and `while_float` on the accumulator. Wine evidence: `OpenStrike 0.0.13 (commit 3d42a21e…, toolchain nightly-2026-10-14, core 0.0.13)` and `--selftest: 640 ticks at 64 Hz in 0.658 ms (1.029 us/tick), 1 jump(s)` |
-| Not in scope | `F1` physics-log toggle (the Rust log is a buffered no-op, `D-40`), HUD, menus, interpolation time (`14b-1`), the H-13 measurement itself |
+| `legacy-c/tests/bench.c` + `h13_bench` | `M-9b` (`D-48`): the C half of `H-13`. Repeats the per-tick body of `main.c` (`update`: yaw/pitch with the ±89 clamp, wish with `sinf`/`cosf`, `phys_tick`, jump-edge consumption, camera eye height) inside the 64 Hz accumulator, 10,000 ticks and 3,840 frames, printing `us/tick` and `us/frame`. Built `-O2` with `SV_STEPSIZE=18`; the frozen `legacy-c/src/**` sources are compiled, never edited. `Map` lives in static storage because it is larger than the default thread stack |
+| H-13 result | `08_HIPOTESIS_PRUEBAS.md` §2, "H-13 — C vs Rust loop measurement" (2026-12-07, i3-330M): median 2.698 µs/tick Rust vs 6.549 µs/tick C and 2.641 µs/frame vs 6.487 µs/frame, **0.41×** on both, threshold 1.10×. Same final position and yaw on both binaries |
+| Not in scope | `F1` physics-log toggle (the Rust log is a buffered no-op, `D-40`), HUD, menus, interpolation time (`14b-1`). The H-13 measurement lives in the separate task `M-9b` (`D-48`), not in `M-9` |
 
 ### I-1 — the quality gates (implemented, repo `0.0.14`, 2026-12-06)
 
@@ -628,3 +649,4 @@ opens a 6-tick (~94 ms) frictionless window. XZ cap 320 every air tick.
 | F-34 | Board counted 12 completed while 3 more were ✅ inside the executable count | Fixed in `02_TAREAS.md` |
 | F-35 | `06` says defuse progress is kept if released, task `10c` says it is lost | `D-42` (resolved: lost) |
 | F-36 | `assets/sounds/test.wav` is not a WAV: its 44-byte header is zeroed (no `RIFF`/`WAVE`, `file` reports "data"), so `Mix_LoadWAV` cannot load it | **Open** — asset owner (`6b`/assets); the `audio_dummy` test uses a generated fixture instead |
+| F-37 | `Cargo.lock` is **not tracked**: it is absent from `git ls-tree HEAD` and has no history at all (`git log -- Cargo.lock` is empty), yet the working tree carries it untracked, while every cargo step of `.github/workflows/ci.yml` passes `--locked` and `docs/BUILD.md` §1 plus `10_VERSIONES.md` treat the lock file as a source of truth. Dependency resolution is therefore not pinned by the repository, whatever the local checkout says | **Open** — infrastructure: commit the lock file (or drop `--locked` and say so); the green runs are not explained by the repository contents. Found on 2026-12-07, not fixed in that session |

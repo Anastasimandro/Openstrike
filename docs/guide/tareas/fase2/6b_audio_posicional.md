@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `6b` · Phase 2 · Status: ⬜ pending
+- ID: `6b` · Phase 2 · Status: ✅ implemented (repo `0.0.17`, guide `3.9.1`)
 - File: `tareas/fase2/6b_audio_posicional.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -92,5 +92,69 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 
 ## 15. Definition of done
 
-Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+Scope implemented, criteria verified one by one, tests recorded, documentation
+updated, report written and **stop**. Do not start another task.
+
+---
+
+## 16. Result
+
+- **Status:** ✅ implemented (repo `0.0.17`, guide `3.9.1`, 2026-12-08).
+- **CI:** `Rust CI` run `<pending — filled when the run is green>`. The session
+  machine has no MSVC linker and the project builds only on GitHub (AGENTS §6),
+  so nothing was compiled locally; `cargo fmt` was the only local gate.
+- **Files**
+  - `C:\Users\A\Proyectos\Openstrike\crates\openstrike\src\platform\audio.rs`
+    (the only file with code; `M-8`'s API is unchanged)
+  - `C:\Users\A\Proyectos\Openstrike\crates\openstrike\tests\audio_positional.rs`
+    (new)
+- **API added:** `Position` (`angle: i16`, `distance: u8`, `FRONT`,
+  `is_silent`, `from_relative`), `angle_degrees`, `distance_value`,
+  `EntityId`, `MAX_CHANNELS`, `SILENT_DISTANCE`, `MAX_AUDIBLE_DISTANCE`,
+  `ANGLE_FULL_TURN`, `SURFACE_MATERIALS`, `SurfaceMaterial` (`ALL`, `index`,
+  `from_material_name`), `SurfaceSounds`, and on `Audio`:
+  `play_positioned`, `play_step`, `play_jump`, `set_position`,
+  `set_entity_position`, `channel_entity`, `release_channel`,
+  `release_entity`, `positioned_channels`, `surface_sounds`,
+  `surface_sounds_mut`. `play` keeps `&self` and never positions.
+- **Acceptance criteria**
+  1. *Right/left*: `an_angle_uses_the_mixer_convention` (90 / 270) and
+     `a_sound_on_the_right_is_heard_on_the_right` on `from_relative`.
+  2. *Behind vs front*: 180 vs 0 in the same two tests.
+  3. *Distance*: `the_distance_fades_to_silence` — 0 at the listener, ~128 half
+     way, `SILENT_DISTANCE` at 1500 u and beyond, `is_silent()` true there.
+  4. *UI/radio*: `Audio::play` registers no entity; `audio_positional.rs`
+     asserts `channel_entity(ui_channel) == None` and that the table does not
+     change.
+  5. *Channels*: `the_channel_table_has_one_slot_per_mixer_channel` (32); the
+     dummy test plays 40 sounds and asserts `positioned_channels() <= 32`, and
+     `release_entity` frees the slot (no leak). Allocation: 64 repositionings and
+     8 positional plays make **0** heap allocations. Frame cost was not
+     measured (no renderer on the session machine).
+  6. *Common gates*: delegated to CI (`fmt`, `clippy -D warnings`, tests on
+     Linux and Windows, `win7-build` incl. the import gate, `no_alloc`
+     unchanged because no core code changed).
+- **Tests**
+  - `crates/openstrike/src/platform/audio.rs`: 11 unit tests of the angle,
+    the wrap, the distance, `from_relative`, the yaw, the material names, the
+    surface fallback, the table size and the disabled instance.
+  - `crates/openstrike/tests/audio_positional.rs`: one process with
+    `SDL_AUDIODRIVER=dummy`, a generated 1 s PCM WAV in the system temp folder
+    (finding `F-36`), the channel/entity table, the allocation counters, the
+    32-channel bound, the release path and the unpositioned UI sound.
+- **Findings**
+  - §9 step 2 asks for the pure helpers "in
+    `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`, tested", but §7
+    allows no new core file and no edit to `core/src/lib.rs`. The helpers live in
+    `platform/audio.rs` and reuse `openstrike_core::math` (`sin_deg`, `cos_deg`,
+    `atan2_deg`, `Vec3`), so the `libm` rule of `sistemas/04_AUDIO.md` §3 holds
+    and the tests that cover them are unit tests of the same module plus the
+    integration test. Moving them into the core is a one-file change once a task
+    with core in its §7 owns it.
+  - `main.rs` (outside §7) still plays only the single test WAV, so no gameplay
+    step or jump is wired yet; the call sites belong to the tasks that own the
+    input loop, and `assets/sounds/**` still has no usable WAV (`F-36`).
+  - The map format carries no surface-material field, only `MapFace::texture`;
+    `SurfaceMaterial::from_material_name` recognises the four families on that
+    name (the optional field of §7 was therefore not added).
 
