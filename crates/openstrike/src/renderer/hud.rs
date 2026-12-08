@@ -314,10 +314,19 @@ impl Hud {
         let money_text = money_line(state, &mut scratch, &mut money_text);
         let ammo_text = ammo_line(state, &mut scratch, &mut ammo_text);
         let phase_text = state.phase.label();
-        let (weapon_width, _) = renderer.measure_text(state.weapon.as_str());
-        let (ammo_width, _) = renderer.measure_text(ammo_text);
-        let (phase_width, _) = renderer.measure_text(phase_text);
-        let (bomb_width, _) = renderer.measure_text(HUD_BOMB_LABEL);
+        // Only the lines that reach the screen are measured: `measure_text`
+        // asks the font for a line it has not cached yet, which costs one
+        // allocation, and the empty phase or the absent bomb would pay it on
+        // every frame without drawing anything.
+        let (weapon_width, _) = measure(renderer, state.weapon.as_str());
+        let (ammo_width, _) = measure(renderer, ammo_text);
+        let (phase_width, _) = measure(renderer, phase_text);
+        let bomb_label = if state.bomb_active {
+            HUD_BOMB_LABEL
+        } else {
+            ""
+        };
+        let (bomb_width, _) = measure(renderer, bomb_label);
 
         self.quads = {
             let shapes = renderer.begin_2d();
@@ -457,6 +466,19 @@ fn bounds(quad: Quad) -> (f32, f32, f32, f32) {
         quad.corners[2][0] - left,
         quad.corners[2][1] - top,
     )
+}
+
+/// Size of a line the HUD is about to draw, or `(0, 0)` when there is none.
+///
+/// [`Renderer::measure_text`] asks the font for a line it has not cached yet,
+/// and the font allocates per query, so the lines the HUD skips (an empty phase
+/// or a bomb that is not planted) are not measured at all.
+fn measure(renderer: &Renderer, text: &str) -> (u32, u32) {
+    if text.is_empty() {
+        (0, 0)
+    } else {
+        renderer.measure_text(text)
+    }
 }
 
 /// Draws one line of text at a pixel anchor; an empty line costs nothing.
