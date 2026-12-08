@@ -111,9 +111,9 @@ impl SoundId {
 /// Identifier of the entity whose sound occupies a mixing channel.
 ///
 /// The mixer only knows channel numbers, so [`Audio`] keeps the table
-/// `channel_entity[`[`MAX_CHANNELS`]`]` that maps a channel back to the entity
-/// that started the sound; that is what lets a moving entity be repositioned
-/// without touching the channels of other sounds.
+/// <code>channel_entity[[MAX_CHANNELS]]</code> that maps a channel back to the
+/// entity that started the sound; that is what lets a moving entity be
+/// repositioned without touching the channels of other sounds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EntityId(u16);
 
@@ -153,9 +153,12 @@ impl Position {
     };
 
     /// Whether the mixer plays this position as silence.
+    ///
+    /// [`SILENT_DISTANCE`] is the maximum of the `u8` the mixer takes, so the
+    /// comparison is an equality.
     #[must_use]
     pub const fn is_silent(self) -> bool {
-        self.distance >= SILENT_DISTANCE
+        self.distance == SILENT_DISTANCE
     }
 
     /// Position of `relative` (sound position minus listener position, in
@@ -167,6 +170,9 @@ impl Position {
     /// `atan2(right, forward)`, which is the convention of
     /// `05_REFERENCIA_LIBS.md` §6. Only the horizontal offset is attenuated: a
     /// sound above the player is still on the same side.
+    // FMA would round differently from the plain products of `core::math`
+    // (`04_REFERENCIA_C99.md` §6); the audio field follows the same arithmetic.
+    #[allow(clippy::suboptimal_flops)]
     #[must_use]
     pub fn from_relative(relative: Vec3, listener_yaw_deg: f32) -> Self {
         let yaw = if listener_yaw_deg.is_finite() {
@@ -222,12 +228,13 @@ pub fn angle_degrees(right: f32, forward: f32) -> i16 {
 ///
 /// The mixer's scale is `0..=255` with 255 as silence, so the world distance
 /// is divided by [`MAX_AUDIBLE_DISTANCE`] and rounded; anything at or beyond
-/// that distance, and a non-finite or negative value, is handled without ever
-/// sending a raw world unit to the mixer.
+/// that distance — including an infinite one — is [`SILENT_DISTANCE`], while a
+/// `NaN` or a negative distance counts as 0. A raw world unit never reaches
+/// the mixer.
 #[inline]
 #[must_use]
 pub fn distance_value(world_distance: f32) -> u8 {
-    if !world_distance.is_finite() || world_distance <= 0.0 {
+    if world_distance.is_nan() || world_distance <= 0.0 {
         return 0;
     }
     let fraction = world_distance / MAX_AUDIBLE_DISTANCE;
@@ -235,8 +242,13 @@ pub fn distance_value(world_distance: f32) -> u8 {
         return SILENT_DISTANCE;
     }
     // The early return leaves `fraction * 255` in `0..255`, so this only
-    // rounds; the value is positive, so no sign is lost.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    // rounds; the value is positive, so no sign is lost. FMA would round
+    // differently from the plain product of `core::math` (`04` §6).
+    #[allow(
+        clippy::suboptimal_flops,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )]
     let scaled = (fraction * f32::from(SILENT_DISTANCE) + 0.5) as u8;
     // 255 is reserved for the silence the cutoff above returns: a sound just
     // inside the cutoff stays audible.
@@ -439,7 +451,8 @@ impl Audio {
     /// SDL call in the mixer; the `sdl2` wrapper already turns that into `Err`
     /// (`sistemas/04_AUDIO.md` §3). A disabled instance returns `Ok`, and a
     /// channel outside the mixer is an error instead of a panic.
-    pub fn set_position(&self, channel: i32, position: Position) -> Result<(), String> {        if !self.open {
+    pub fn set_position(&self, channel: i32, position: Position) -> Result<(), String> {
+        if !self.open {
             return Ok(());
         }
         if !(0..self.channels).contains(&channel) {
@@ -468,19 +481,27 @@ impl Audio {
         if !self.open {
             return 0;
         }
-        let mut moved = 0;
-        for index in 0..MAX_CHANNELS {
-            if self.channel_entity[index] != Some(entity) {
+        // The channels are collected first: the table is borrowed mutably to
+        // drop the slots that finished, and positioning borrows the instance.
+        let mut active = [0_i32; MAX_CHANNELS];
+        let mut count = 0;
+        for (index, slot) in self.channel_entity.iter_mut().enumerate() {
+            if *slot != Some(entity) {
                 continue;
             }
             let Ok(channel) = i32::try_from(index) else {
                 continue;
             };
             if !Channel(channel).is_playing() {
-                self.channel_entity[index] = None;
+                *slot = None;
                 continue;
             }
-            match self.set_position(channel, position) {
+            active[count] = channel;
+            count += 1;
+        }
+        let mut moved = 0;
+        for channel in active.iter().take(count) {
+            match self.set_position(*channel, position) {
                 Ok(()) => moved += 1,
                 Err(message) => log::warn!("channel {channel} cannot be positioned: {message}"),
             }
@@ -503,11 +524,11 @@ impl Audio {
     #[must_use]
     pub fn release_entity(&mut self, entity: EntityId) -> usize {
         let mut stopped = 0;
-        for index in 0..MAX_CHANNELS {
-            if self.channel_entity[index] != Some(entity) {
+        for (index, slot) in self.channel_entity.iter_mut().enumerate() {
+            if *slot != Some(entity) {
                 continue;
             }
-            self.channel_entity[index] = None;
+            *slot = None;
             if let Ok(channel) = i32::try_from(index) {
                 Channel(channel).halt();
                 stopped += 1;
@@ -524,13 +545,13 @@ impl Audio {
 
     /// The per-material step and jump sounds.
     #[must_use]
-    pub fn surface_sounds(&self) -> &SurfaceSounds {
+    pub const fn surface_sounds(&self) -> &SurfaceSounds {
         &self.surface
     }
 
     /// The per-material step and jump sounds, to fill at load time.
     #[must_use]
-    pub fn surface_sounds_mut(&mut self) -> &mut SurfaceSounds {
+    pub const fn surface_sounds_mut(&mut self) -> &mut SurfaceSounds {
         &mut self.surface
     }
 
@@ -647,22 +668,22 @@ impl SurfaceSounds {
     }
 
     /// Sets the step sound of one material.
-    pub fn set_step(&mut self, material: SurfaceMaterial, sound: Option<SoundId>) {
+    pub const fn set_step(&mut self, material: SurfaceMaterial, sound: Option<SoundId>) {
         self.steps[material.index()] = sound;
     }
 
     /// Sets the jump sound of one material.
-    pub fn set_jump(&mut self, material: SurfaceMaterial, sound: Option<SoundId>) {
+    pub const fn set_jump(&mut self, material: SurfaceMaterial, sound: Option<SoundId>) {
         self.jumps[material.index()] = sound;
     }
 
     /// Sets the step sound used by a material without one.
-    pub fn set_default_step(&mut self, sound: Option<SoundId>) {
+    pub const fn set_default_step(&mut self, sound: Option<SoundId>) {
         self.default_step = sound;
     }
 
     /// Sets the jump sound used by a material without one.
-    pub fn set_default_jump(&mut self, sound: Option<SoundId>) {
+    pub const fn set_default_jump(&mut self, sound: Option<SoundId>) {
         self.default_jump = sound;
     }
 
