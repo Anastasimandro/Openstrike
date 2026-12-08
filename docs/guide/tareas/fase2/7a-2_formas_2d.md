@@ -125,7 +125,25 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
   fetches inside CI (`deps/windows` holds SDL2 only), and `deps/windows/**` is
   not to be touched outside a vendoring task. `cargo check`/clippy type-check
   every non-Linux target; `gl-smoke` itself is `cfg(target_os = "linux")`.
-- CI: filled by the follow-up commit of this session together with `BUILD:`.
+- CI: run `48068299172` on `9d603e1` failed only `GL smoke` — and `ASan`,
+  which runs the same `gl-smoke` feature tests — because the test opened the
+  shape batch but never called `end_2d`, so nothing was flushed and the
+  draw-call assertion saw 20 calls instead of 21. Fixed in `2f671a5`.
+- CI: run **`48071357973` on `2f671a5`, all 15 jobs green** (`fmt`, `clippy`,
+  `Tests (Linux)`, `Tests (Windows)`, `miri`, `asan`, `no-alloc`, `deny`,
+  `fuzz-smoke`, `gl-smoke`, `version-check`, `win7-build`, `wine-smoke`,
+  `Legacy C Build` and the lockfile job).
+- `gl-smoke` measured on llvmpipe at 1280×720: 114 vertices, 9 batches,
+  10 materials; the 8 shape quads cost **1 draw call**, the five pixel probes
+  match (panel, top border, bar fill, bar background, separator), the pixel
+  outside every shape is unchanged, **0** allocations over 60 frames, 1 test
+  passed in 2.23 s (the first run's measurement of the map and the text line is
+  unchanged: 669 changed pixels of the line's 3,354-pixel quad, 731,064 of
+  921,600 pixels not the clear colour).
+- **BUILD:** `C:\Users\A\Proyectos\openstrike-juego\v0.0.19_2026-12-08_run-48071357973`
+  (`exe` sha256 `bef3efe2…5a811b`; `SDL2*` DLLs and `assets/` at the folder
+  root, as layout 1 requires).
+- **Version record:** guide `3.9.3` · repo `0.0.19` + `2f671a5` · builds-layout `1`.
 
 ### Findings (out of scope, not fixed here)
 

@@ -245,8 +245,11 @@ Rules:
 > draws a panel, its border, a half-full bar and a separator: 8 quads → 1 draw
 > call, no new GL object, one pixel of each primitive at its layout position, a
 > pixel outside them unchanged and **0** allocations over 60 frames. No value of
-> `06`, no invariant, no tick rate and no frequency moved. Next unit in board
-> order is `7b` (basic HUD, needs `7a-2` and `M-6`, both ✅).
+> `06`, no invariant, no tick rate and no frequency moved. CI run `48071357973`
+> on `2f671a5` is green in all 15 jobs (the first run, `48068299172`, failed
+> only `GL smoke` because the test never closed the batch; fixed in `2f671a5`),
+> build `v0.0.19_2026-12-08_run-48071357973`. Next unit in board order is `7b`
+> (basic HUD, needs `7a-2` and `M-6`, both ✅).
 
 ---
 
