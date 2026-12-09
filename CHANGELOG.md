@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.23] — 2026-12-09
+- 7b: the large HUD figures use the real bold face. `assets/fonts/Rajdhani-Bold.ttf` (OFL 1.1, hash-pinned in `assets/fonts/CREDITS.md`) is loaded by the large `Text` instance through the new `text::FONT_BOLD_PATH`, and the two-pass fake bold of 0.0.22 (`HUD_BOLD_OFFSET`) is gone, so each figure is one draw call again. A missing bold file is not fatal: the figures become a no-op and the rest of the HUD still draws.
+
 ## [0.0.22] — 2026-12-09
 - 7b professional pass: the HUD gets the big CS:GO figures. `renderer::Renderer` owns a second `Text` instance of the same Rajdhani font at `FONT_LARGE_POINT_SIZE` (48 pt) with its own 32-line cache, exposed as `draw_text_large` and `measure_text_large`; `draw_text` and `measure_text` are unchanged. `renderer/hud.rs` now draws health, armour and the magazine in those large figures (each drawn twice, one pixel apart, to give the regular weight a bold body), with the reserve small on the same baseline (`shared_baseline_top`) and every number centred in its panel (`centred_top`).
 - The panels are flatter and taller (72 px, 20 px margin): a translucent body with a one-pixel highlight on the top edge, no accent strip. The fat bar becomes a 3 px progress line along the bottom edge of the health and armour panels (`HUD_LINE_HEIGHT`). The ammunition panel gets a bullet icon and only appears while a weapon is in hand; the weapon name moves to the row of small text above the right corner, level with the money and the crouch label on the left. The round phase sits in a translucent pill at the top centre. The crosshair, the C4 panel, the damage flash, the red low-health / low-magazine state and the armour rule (`armour_max == 0` hides the panel) are unchanged.

@@ -35,14 +35,12 @@
 //! centre and the crosshair is green with a dark outline. Health and the
 //! magazine turn red when they run low.
 //!
-//! The big figures come from a second font instance
-//! ([`crate::renderer::text::FONT_LARGE_POINT_SIZE`]) and are drawn twice, one
-//! pixel apart, which gives the regular weight of the font the body of the
-//! bold numbers of the original.
+//! The big figures come from a second font instance, the bold face of Rajdhani
+//! at [`crate::renderer::text::FONT_LARGE_POINT_SIZE`].
 //!
 //! One frame of the HUD costs **one** draw call for every panel, icon, line, arm
 //! and overlay, plus one per line of text that is already in the text cache
-//! (two for a large figure), so a full HUD stays around ten calls of the 150 of
+//! so a full HUD stays around ten calls of the 150 of
 //! `AGENTS.md` §4. Nothing on the steady-state path allocates: the numbers are
 //! formatted into [`FixedStr`] buffers on the stack and the labels are stable
 //! strings the cache answers.
@@ -127,9 +125,6 @@ pub const HUD_CROUCH_LABEL: &str = "CROUCH";
 
 /// Prefix of the reserve ammo line.
 pub const HUD_RESERVE_PREFIX: &str = "/ ";
-
-/// Horizontal offset of the second pass that thickens a large figure, in pixels.
-pub const HUD_BOLD_OFFSET: i32 = 1;
 
 /// Horizontal padding of the round phase pill, in pixels.
 pub const HUD_PILL_PADDING: f32 = 16.0;
@@ -421,7 +416,7 @@ impl Hud {
     /// state, exactly as the shape and text layers of `7a-1`/`7a-2` do. Every
     /// shape of the frame — panels, icons, lines, the crosshair, the pill, the
     /// C4 panel and the damage flash — shares one draw call; each text line is
-    /// one more, and a large figure is two. Returns the draw calls of this HUD
+    /// one more. Returns the draw calls of this HUD
     /// frame.
     #[allow(clippy::too_many_lines)] // the draw order is the layout contract
     pub fn draw(&mut self, renderer: &mut Renderer, state: &HudState) -> u32 {
@@ -691,15 +686,12 @@ fn line(renderer: &mut Renderer, text: &str, anchor: (f32, f32), color: [f32; 4]
     renderer.draw_text(text, px(anchor.0), px(anchor.1), color)
 }
 
-/// Draws one large figure: the glyphs twice, [`HUD_BOLD_OFFSET`] pixel apart.
+/// Draws one large figure with the bold face; an empty line costs nothing.
 fn figure(renderer: &mut Renderer, text: &str, anchor: (f32, f32), color: [f32; 4]) -> bool {
     if text.is_empty() {
         return false;
     }
-    let (x, y) = (px(anchor.0), px(anchor.1));
-    let first = renderer.draw_text_large(text, x, y, color);
-    let second = renderer.draw_text_large(text, x + HUD_BOLD_OFFSET, y, color);
-    first || second
+    renderer.draw_text_large(text, px(anchor.0), px(anchor.1), color)
 }
 
 /// Pixel index of a coordinate, rounded to the nearest pixel.

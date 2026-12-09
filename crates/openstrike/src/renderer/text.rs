@@ -63,14 +63,17 @@ use crate::platform::gl;
 /// Font of the interface, `sistemas/07` §1 (`Rajdhani`, OFL 1.1).
 pub const FONT_PATH: &str = "assets/fonts/Rajdhani-Regular.ttf";
 
+/// Bold face of the same family, for the large HUD figures.
+pub const FONT_BOLD_PATH: &str = "assets/fonts/Rajdhani-Bold.ttf";
+
 /// Point size the interface text is rendered at.
 pub const FONT_POINT_SIZE: u16 = 20;
 
 /// Point size of the large HUD numbers (health, armour, magazine).
 ///
-/// A second [`Text`] instance renders at this size: a TTF font is opened at one
-/// size, so the big numbers of the HUD cannot be a scaled copy of the 20 pt
-/// ones without going blurry.
+/// A second [`Text`] instance renders at this size with the bold face
+/// ([`FONT_BOLD_PATH`]): a TTF font is opened at one size, so the big numbers of
+/// the HUD cannot be a scaled copy of the 20 pt ones without going blurry.
 pub const FONT_LARGE_POINT_SIZE: u16 = 48;
 
 /// Maximum number of cached lines; each one holds exactly one GL texture.

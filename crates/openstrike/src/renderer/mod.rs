@@ -197,7 +197,7 @@ pub struct Renderer {
     textures: Textures,
     /// TTF interface text (`7a-1`); disabled, never fatal, when the font is gone.
     text: Text,
-    /// Same font at [`text::FONT_LARGE_POINT_SIZE`], for the big HUD numbers.
+    /// Bold face at [`text::FONT_LARGE_POINT_SIZE`], for the big HUD numbers.
     text_large: Text,
     /// Panels, frames, bars and separators of the interface (`7a-2`).
     shapes: Draw2d,
@@ -230,7 +230,7 @@ impl Renderer {
         };
         let textures = Textures::new()?;
         let text = Text::new(text::FONT_PATH, text::FONT_POINT_SIZE)?;
-        let text_large = Text::new(text::FONT_PATH, text::FONT_LARGE_POINT_SIZE)?;
+        let text_large = Text::new(text::FONT_BOLD_PATH, text::FONT_LARGE_POINT_SIZE)?;
         let shapes = Draw2d::new()?;
         gl::configure_3d_state();
         Ok(Self {
