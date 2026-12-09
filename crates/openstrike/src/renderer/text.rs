@@ -74,7 +74,7 @@ pub const FONT_POINT_SIZE: u16 = 20;
 /// A second [`Text`] instance renders at this size with the bold face
 /// ([`FONT_BOLD_PATH`]): a TTF font is opened at one size, so the big numbers of
 /// the HUD cannot be a scaled copy of the 20 pt ones without going blurry.
-pub const FONT_LARGE_POINT_SIZE: u16 = 48;
+pub const FONT_LARGE_POINT_SIZE: u16 = 38;
 
 /// Maximum number of cached lines; each one holds exactly one GL texture.
 pub const MAX_CACHED_TEXTS: usize = 32;

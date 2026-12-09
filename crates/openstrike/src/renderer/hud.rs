@@ -67,7 +67,7 @@ use crate::renderer::Renderer;
 pub const HUD_MARGIN: f32 = 20.0;
 
 /// Height of every bottom panel, in pixels.
-pub const HUD_PANEL_HEIGHT: f32 = 72.0;
+pub const HUD_PANEL_HEIGHT: f32 = 60.0;
 
 /// Width of the health and armour panels, in pixels.
 pub const HUD_PANEL_WIDTH: f32 = 140.0;

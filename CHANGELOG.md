@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.24] — 2026-12-09
+- 7b: the HUD figures were too big with the bold face. `FONT_LARGE_POINT_SIZE` goes from 48 to 38 pt and `HUD_PANEL_HEIGHT` from 72 to 60 px; nothing else changes.
+
 ## [0.0.23] — 2026-12-09
 - 7b: the large HUD figures use the real bold face. `assets/fonts/Rajdhani-Bold.ttf` (OFL 1.1, hash-pinned in `assets/fonts/CREDITS.md`) is loaded by the large `Text` instance through the new `text::FONT_BOLD_PATH`, and the two-pass fake bold of 0.0.22 (`HUD_BOLD_OFFSET`) is gone, so each figure is one draw call again. A missing bold file is not fatal: the figures become a no-op and the rest of the HUD still draws.
 
