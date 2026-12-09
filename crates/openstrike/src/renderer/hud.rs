@@ -14,7 +14,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-//! The game HUD (`7b`): bottom bar, crosshair, damage flash and bomb indicator.
+//! The game HUD (`7b`): CS:GO-style panels, crosshair, damage flash and bomb
+//! indicator.
 //!
 //! The layer of `sistemas/07_HUD_MENUS_AJUSTES.md` §3 on top of the primitives
 //! of `7a-2` ([`crate::renderer::draw2d`]) and the text of `7a-1`
@@ -24,10 +25,17 @@
 //! HudState (core) → HudLayout (pixels) → one shape batch + a few cached lines
 //! ```
 //!
-//! One frame of the HUD costs **one** draw call for every panel, bar, arm and
-//! overlay, plus one per line of text that is already in the text cache, so a
-//! full HUD stays around ten calls of the 150 of `AGENTS.md` §4. Nothing on the
-//! steady-state path allocates: the numbers are formatted into [`FixedStr`]
+//! Look (restyled after `7b`): no full-width bar. Two floating translucent
+//! panels sit in the bottom corners — health and armour on the left, each with
+//! an icon, a number and a thin bar, the weapon and ammo on the right — with the
+//! money in green-yellow above the left cluster, a green crosshair with a dark
+//! outline, and the round phase at the top centre. Health and the magazine turn
+//! red when they run low.
+//!
+//! One frame of the HUD costs **one** draw call for every panel, icon, bar, arm
+//! and overlay, plus one per line of text that is already in the text cache, so
+//! a full HUD stays around ten calls of the 150 of `AGENTS.md` §4. Nothing on
+//! the steady-state path allocates: the numbers are formatted into [`FixedStr`]
 //! buffers on the stack and the labels are stable strings the cache answers.
 //!
 //! The HUD **reads** the state and never writes it: health, money, ammo and the
@@ -45,30 +53,41 @@
 use openstrike_core::fixed::FixedStr;
 use openstrike_core::hud_state::{format_i32, HudState, HUD_NUMBER_MAX};
 
-use crate::renderer::draw2d::{rect_quad, Quad};
+use crate::renderer::draw2d::{rect_quad, Draw2d, Quad};
 use crate::renderer::Renderer;
 
-/// Height of the bottom bar, in pixels, at every drawable size.
-pub const HUD_BAR_HEIGHT: f32 = 84.0;
-
-/// Distance of the bar content from the left and right edges, in pixels.
+/// Distance of the panels from the screen edges, in pixels.
 pub const HUD_MARGIN: f32 = 16.0;
 
-/// Width of the health and armour bars, in pixels.
-pub const HUD_BAR_WIDTH: f32 = 200.0;
+/// Height of every bottom panel, in pixels.
+pub const HUD_PANEL_HEIGHT: f32 = 48.0;
 
-/// Height of the health bar, in pixels.
-pub const HUD_HEALTH_HEIGHT: f32 = 12.0;
+/// Width of the health and armour panels, in pixels.
+pub const HUD_PANEL_WIDTH: f32 = 160.0;
 
-/// Height of the armour bar, in pixels; thinner than the health one.
-pub const HUD_ARMOUR_HEIGHT: f32 = 8.0;
+/// Width of the weapon and ammo panel, in pixels.
+pub const HUD_AMMO_PANEL_WIDTH: f32 = 210.0;
 
-/// Thickness of the frame line on top of the bar, in pixels.
-pub const HUD_TOP_LINE: f32 = 2.0;
+/// Gap between two panels of the left cluster, in pixels.
+pub const HUD_PANEL_GAP: f32 = 8.0;
 
-/// Horizontal position of the money and crouch column, as a fraction of the
-/// drawable width: it scales with the window and never reaches the centre.
-pub const HUD_COLUMN_FRACTION: f32 = 0.34;
+/// Width of the accent strip on the left edge of a panel, in pixels.
+pub const HUD_ACCENT_WIDTH: f32 = 3.0;
+
+/// Inner padding of a panel, in pixels.
+pub const HUD_PADDING: f32 = 12.0;
+
+/// Height of the thin health and armour bars, in pixels.
+pub const HUD_BAR_HEIGHT: f32 = 6.0;
+
+/// Side of the square icon box (cross and shield), in pixels.
+pub const HUD_ICON_SIZE: f32 = 16.0;
+
+/// Health at or below which the health readout turns red.
+pub const HUD_LOW_HEALTH: u8 = 25;
+
+/// Magazine at or below which the magazine number turns red.
+pub const HUD_LOW_AMMO: u8 = 5;
 
 /// Width of the C4 indicator panel, in pixels.
 pub const HUD_BOMB_WIDTH: f32 = 66.0;
@@ -85,14 +104,14 @@ pub const HUD_CROSSHAIR_ARM: f32 = 7.0;
 /// Thickness of a crosshair arm, in pixels.
 pub const HUD_CROSSHAIR_THICKNESS: f32 = 2.0;
 
-/// Text of the health row label.
-pub const HUD_HEALTH_LABEL: &str = "HEALTH";
-
-/// Text of the armour row label.
-pub const HUD_ARMOUR_LABEL: &str = "ARMOUR";
+/// Extra thickness of the dark outline behind a crosshair arm, in pixels.
+pub const HUD_CROSSHAIR_OUTLINE: f32 = 2.0;
 
 /// Text of the crouch indicator.
 pub const HUD_CROUCH_LABEL: &str = "CROUCH";
+
+/// Prefix of the reserve ammo line.
+pub const HUD_RESERVE_PREFIX: &str = "/ ";
 
 /// Longest money line the HUD builds: the `$` plus [`HUD_NUMBER_MAX`].
 pub const HUD_MONEY_MAX: usize = HUD_NUMBER_MAX + 1;
@@ -100,29 +119,38 @@ pub const HUD_MONEY_MAX: usize = HUD_NUMBER_MAX + 1;
 /// Longest ammo line the HUD builds: two numbers and the `" / "` between them.
 pub const HUD_AMMO_MAX: usize = HUD_NUMBER_MAX * 2 + 3;
 
-/// Background of the bottom bar (`sistemas/07` §1: black and grey).
-pub const HUD_BAR_BG: [f32; 4] = [0.07, 0.07, 0.09, 0.78];
+/// Longest reserve line: the prefix plus one number.
+pub const HUD_RESERVE_MAX: usize = HUD_NUMBER_MAX + 2;
 
-/// Frame colour of the interface (`sistemas/07` §1: orange).
-pub const HUD_FRAME: [f32; 4] = [0.95, 0.45, 0.10, 1.0];
+/// Background of the panels: dark and translucent, the world shows through.
+pub const HUD_PANEL_BG: [f32; 4] = [0.05, 0.06, 0.08, 0.62];
+
+/// Accent strip of a panel and the normal fill of the health bar.
+pub const HUD_ACCENT: [f32; 4] = [0.96, 0.96, 0.92, 1.0];
+
+/// Accent, number and fill when health or the magazine run low.
+pub const HUD_LOW: [f32; 4] = [0.93, 0.22, 0.16, 1.0];
 
 /// Empty track behind a bar.
-pub const HUD_TRACK: [f32; 4] = [0.03, 0.03, 0.04, 1.0];
+pub const HUD_TRACK: [f32; 4] = [1.0, 1.0, 1.0, 0.14];
 
-/// Fill of the health bar.
-pub const HUD_HEALTH_FILL: [f32; 4] = [0.86, 0.30, 0.16, 1.0];
+/// Fill of the armour bar and colour of the shield icon.
+pub const HUD_ARMOUR_FILL: [f32; 4] = [0.55, 0.75, 1.0, 1.0];
 
-/// Fill of the armour bar.
-pub const HUD_ARMOUR_FILL: [f32; 4] = [0.38, 0.60, 0.95, 1.0];
+/// Money, in the green-yellow of CS:GO.
+pub const HUD_MONEY: [f32; 4] = [0.66, 0.92, 0.30, 1.0];
 
 /// Numbers and weapon name of the HUD.
-pub const HUD_TEXT: [f32; 4] = [0.93, 0.92, 0.90, 1.0];
+pub const HUD_TEXT: [f32; 4] = [0.96, 0.96, 0.93, 1.0];
 
-/// Row labels, phase and crouch indicator.
-pub const HUD_TEXT_DIM: [f32; 4] = [0.62, 0.62, 0.66, 1.0];
+/// Reserve ammo, phase and crouch indicator.
+pub const HUD_TEXT_DIM: [f32; 4] = [0.66, 0.67, 0.70, 1.0];
 
 /// Colour of the crosshair arms.
-pub const HUD_CROSSHAIR_COLOR: [f32; 4] = [0.95, 0.95, 0.92, 1.0];
+pub const HUD_CROSSHAIR_COLOR: [f32; 4] = [0.25, 1.0, 0.35, 1.0];
+
+/// Dark outline that keeps the crosshair readable on any wall.
+pub const HUD_CROSSHAIR_SHADOW: [f32; 4] = [0.0, 0.0, 0.0, 0.65];
 
 /// Background of the C4 indicator panel.
 pub const HUD_BOMB_BG: [f32; 4] = [0.28, 0.03, 0.03, 0.92];
@@ -135,9 +163,9 @@ pub const HUD_FLASH_RGB: [f32; 3] = [0.62, 0.02, 0.02];
 
 /// Pixel layout of one HUD frame, computed from the drawable size.
 ///
-/// Every coordinate is anchored to the bottom-left or bottom-right corner of the
-/// viewport and the bar keeps a fixed pixel height, so the same layout lands on
-/// the same pixels at 1280×720 and at 1024×768 (`sistemas/07` §1). The
+/// Every coordinate is anchored to the bottom-left, bottom-right or top-centre
+/// of the viewport and the panels keep a fixed pixel size, so the same layout
+/// lands on the same pixels at 1280×720 and at 1024×768 (`sistemas/07` §1). The
 /// rectangles are the **backgrounds**: the filled part of a bar is
 /// [`crate::renderer::draw2d::bar_fill`] of the same rectangle, and the text
 /// anchors are the top-left corners the text module draws from.
@@ -145,32 +173,36 @@ pub const HUD_FLASH_RGB: [f32; 3] = [0.62, 0.02, 0.02];
 pub struct HudLayout {
     /// Drawable size the layout was built for, in pixels.
     pub size: (u32, u32),
-    /// Background of the bottom bar.
-    pub bar: Quad,
+    /// Health panel, bottom left.
+    pub health_panel: Quad,
+    /// Armour panel, right of the health panel.
+    pub armour_panel: Quad,
+    /// Weapon and ammo panel, bottom right.
+    pub ammo_panel: Quad,
     /// Track of the health bar.
     pub health: Quad,
     /// Track of the armour bar.
     pub armour: Quad,
-    /// Panel of the C4 indicator, above the bar.
+    /// Panel of the C4 indicator, bottom centre.
     pub bomb: Quad,
-    /// Top-left corner of the health row label.
-    pub health_label: (f32, f32),
+    /// Top-left corner of the health icon box.
+    pub health_icon: (f32, f32),
+    /// Top-left corner of the armour icon box.
+    pub armour_icon: (f32, f32),
     /// Top-left corner of the health number.
     pub health_value: (f32, f32),
-    /// Top-left corner of the armour row label.
-    pub armour_label: (f32, f32),
     /// Top-left corner of the armour number.
     pub armour_value: (f32, f32),
-    /// Top-left corner of the money line.
+    /// Top-left corner of the money line, above the left cluster.
     pub money_text: (f32, f32),
     /// Top-left corner of the crouch indicator.
     pub crouch_text: (f32, f32),
-    /// Top row of the right-aligned weapon name.
-    pub weapon_y: f32,
-    /// Top row of the right-aligned ammo line.
+    /// Top-left corner of the weapon name inside the ammo panel.
+    pub weapon_text: (f32, f32),
+    /// Top row of the ammo numbers inside the ammo panel.
     pub ammo_y: f32,
-    /// Right edge the right-aligned lines stop at.
-    pub right_edge: f32,
+    /// Right edge the ammo numbers stop at.
+    pub ammo_right: f32,
     /// Top row of the round phase label, which the caller centres.
     pub phase_y: f32,
     /// Centre of the screen, where the crosshair sits.
@@ -184,33 +216,39 @@ impl HudLayout {
         let size = (width.max(1), height.max(1));
         let width = size.0 as f32;
         let height = size.1 as f32;
-        // A drawable shorter than the bar keeps it at the top instead of above
-        // the viewport, so a tiny window still draws something valid.
-        let top = (height - HUD_BAR_HEIGHT).max(0.0);
-        let left = HUD_MARGIN;
-        let value_x = left + HUD_BAR_WIDTH + 8.0;
-        let column = width * HUD_COLUMN_FRACTION;
+        // A drawable shorter than the panels keeps them at the top instead of
+        // above the viewport, so a tiny window still draws something valid.
+        let top = (height - HUD_MARGIN - HUD_PANEL_HEIGHT).max(0.0);
+        let health_x = HUD_MARGIN;
+        let armour_x = HUD_MARGIN + HUD_PANEL_WIDTH + HUD_PANEL_GAP;
+        let ammo_x = (width - HUD_MARGIN - HUD_AMMO_PANEL_WIDTH).max(0.0);
+        let bar_width = HUD_PANEL_WIDTH - HUD_PADDING * 2.0;
+        let bar_y = top + 36.0;
+        let value_dx = HUD_PADDING + HUD_ICON_SIZE + 10.0;
+        let row = (top - 28.0).max(0.0);
         Self {
             size,
-            bar: rect_quad(0.0, top, width, HUD_BAR_HEIGHT),
-            health: rect_quad(left, top + 28.0, HUD_BAR_WIDTH, HUD_HEALTH_HEIGHT),
-            armour: rect_quad(left, top + 70.0, HUD_BAR_WIDTH, HUD_ARMOUR_HEIGHT),
+            health_panel: rect_quad(health_x, top, HUD_PANEL_WIDTH, HUD_PANEL_HEIGHT),
+            armour_panel: rect_quad(armour_x, top, HUD_PANEL_WIDTH, HUD_PANEL_HEIGHT),
+            ammo_panel: rect_quad(ammo_x, top, HUD_AMMO_PANEL_WIDTH, HUD_PANEL_HEIGHT),
+            health: rect_quad(health_x + HUD_PADDING, bar_y, bar_width, HUD_BAR_HEIGHT),
+            armour: rect_quad(armour_x + HUD_PADDING, bar_y, bar_width, HUD_BAR_HEIGHT),
             bomb: rect_quad(
                 (width - HUD_BOMB_WIDTH) / 2.0,
-                top - HUD_BOMB_HEIGHT - 10.0,
+                (top - HUD_BOMB_HEIGHT - 10.0).max(0.0),
                 HUD_BOMB_WIDTH,
                 HUD_BOMB_HEIGHT,
             ),
-            health_label: (left, top + 2.0),
-            health_value: (value_x, top + 2.0),
-            armour_label: (left, top + 44.0),
-            armour_value: (value_x, top + 44.0),
-            money_text: (column, top + 4.0),
-            crouch_text: (column, top + 34.0),
-            weapon_y: top + 4.0,
-            ammo_y: top + 34.0,
-            right_edge: width - HUD_MARGIN,
-            phase_y: top + 34.0,
+            health_icon: (health_x + HUD_PADDING, top + 9.0),
+            armour_icon: (armour_x + HUD_PADDING, top + 9.0),
+            health_value: (health_x + value_dx, top + 4.0),
+            armour_value: (armour_x + value_dx, top + 4.0),
+            money_text: (health_x + 2.0, row),
+            crouch_text: (armour_x + 2.0, row),
+            weapon_text: (ammo_x + HUD_PADDING, top + 12.0),
+            ammo_y: top + 12.0,
+            ammo_right: ammo_x + HUD_AMMO_PANEL_WIDTH - HUD_PADDING,
+            phase_y: 10.0,
             centre: (width * 0.5, height * 0.5),
         }
     }
@@ -268,6 +306,52 @@ pub fn ammo_line<'out>(
     out.as_str()
 }
 
+/// Builds the reserve line of `state` (`"/ 90"`) into `out`.
+pub fn reserve_line<'out>(
+    state: &HudState,
+    scratch: &mut FixedStr<HUD_NUMBER_MAX>,
+    out: &'out mut FixedStr<HUD_RESERVE_MAX>,
+) -> &'out str {
+    out.clear();
+    let _ = out.push_str(HUD_RESERVE_PREFIX);
+    let _ = out.push_str(format_i32(i32::from(state.ammo_reserve), scratch));
+    out.as_str()
+}
+
+/// Whether the health readout is in the red zone.
+#[inline]
+#[must_use]
+pub fn health_is_low(state: &HudState) -> bool {
+    state.hp <= HUD_LOW_HEALTH
+}
+
+/// Whether the magazine number is in the red zone.
+#[inline]
+#[must_use]
+pub fn ammo_is_low(state: &HudState) -> bool {
+    !state.weapon.is_empty() && state.ammo_mag <= HUD_LOW_AMMO
+}
+
+/// A panel: translucent background plus the accent strip on its left edge.
+fn panel(shapes: &mut Draw2d, quad: Quad, accent: [f32; 4]) {
+    let (x, y, w, h) = bounds(quad);
+    shapes.rect(x, y, w, h, HUD_PANEL_BG);
+    shapes.rect(x, y, HUD_ACCENT_WIDTH, h, accent);
+}
+
+/// The health cross: two bars, in the box whose corner is `(x, y)`.
+fn draw_cross(shapes: &mut Draw2d, (x, y): (f32, f32), color: [f32; 4]) {
+    shapes.rect(x, y + 6.0, HUD_ICON_SIZE, 4.0, color);
+    shapes.rect(x + 6.0, y, 4.0, HUD_ICON_SIZE, color);
+}
+
+/// The armour shield: a wide top that narrows to a point, in the box at `(x, y)`.
+fn draw_shield(shapes: &mut Draw2d, (x, y): (f32, f32), color: [f32; 4]) {
+    shapes.rect(x, y, HUD_ICON_SIZE, 8.0, color);
+    shapes.rect(x + 2.0, y + 8.0, HUD_ICON_SIZE - 4.0, 4.0, color);
+    shapes.rect(x + 5.0, y + 12.0, HUD_ICON_SIZE - 10.0, 4.0, color);
+}
+
 /// The HUD of one frame: draws the state and keeps no game state of its own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Hud {
@@ -292,8 +376,8 @@ impl Hud {
     /// Call it **after** [`Renderer::draw_frame`], which owns the clear of the
     /// frame; the batch selects the 2D state and `end_2d` restores the world
     /// state, exactly as the shape and text layers of `7a-1`/`7a-2` do. Every
-    /// shape of the frame — bar, both tracks, the crosshair, the C4 panel and
-    /// the damage flash — shares one draw call; each text line is one more.
+    /// shape of the frame — panels, icons, bars, the crosshair, the C4 panel
+    /// and the damage flash — shares one draw call; each text line is one more.
     /// Returns the draw calls of this HUD frame.
     #[allow(clippy::too_many_lines)] // the draw order is the layout contract
     pub fn draw(&mut self, renderer: &mut Renderer, state: &HudState) -> u32 {
@@ -307,19 +391,21 @@ impl Hud {
         let mut scratch = FixedStr::<HUD_NUMBER_MAX>::new();
         let mut hp_text = FixedStr::<HUD_NUMBER_MAX>::new();
         let mut armour_text = FixedStr::<HUD_NUMBER_MAX>::new();
+        let mut mag_text = FixedStr::<HUD_NUMBER_MAX>::new();
         let mut money_text = FixedStr::<HUD_MONEY_MAX>::new();
-        let mut ammo_text = FixedStr::<HUD_AMMO_MAX>::new();
+        let mut reserve_text = FixedStr::<HUD_RESERVE_MAX>::new();
         let _ = format_i32(i32::from(state.hp), &mut hp_text);
         let _ = format_i32(i32::from(state.armour), &mut armour_text);
+        let _ = format_i32(i32::from(state.ammo_mag), &mut mag_text);
         let money_text = money_line(state, &mut scratch, &mut money_text);
-        let ammo_text = ammo_line(state, &mut scratch, &mut ammo_text);
+        let reserve_text = reserve_line(state, &mut scratch, &mut reserve_text);
         let phase_text = state.phase.label();
         // Only the lines that reach the screen are measured: `measure_text`
         // asks the font for a line it has not cached yet, which costs one
         // allocation, and the empty phase or the absent bomb would pay it on
         // every frame without drawing anything.
-        let (weapon_width, _) = measure(renderer, state.weapon.as_str());
-        let (ammo_width, _) = measure(renderer, ammo_text);
+        let (mag_width, _) = measure(renderer, mag_text.as_str());
+        let (reserve_width, _) = measure(renderer, reserve_text);
         let (phase_width, _) = measure(renderer, phase_text);
         let bomb_label = if state.bomb_active {
             HUD_BOMB_LABEL
@@ -328,12 +414,22 @@ impl Hud {
         };
         let (bomb_width, _) = measure(renderer, bomb_label);
 
+        let low_health = health_is_low(state);
+        let health_color = if low_health { HUD_LOW } else { HUD_ACCENT };
+        let health_text_color = if low_health { HUD_LOW } else { HUD_TEXT };
+        let mag_color = if ammo_is_low(state) {
+            HUD_LOW
+        } else {
+            HUD_TEXT
+        };
+        let has_armour = state.armour_max > 0;
+
         self.quads = {
             let shapes = renderer.begin_2d();
-            let (bar_x, bar_y, bar_w, bar_h) = bounds(layout.bar);
-            shapes.rect(bar_x, bar_y, bar_w, bar_h, HUD_BAR_BG);
-            shapes.rect(bar_x, bar_y, bar_w, HUD_TOP_LINE, HUD_FRAME);
 
+            // Health: panel, cross, thin bar.
+            panel(shapes, layout.health_panel, health_color);
+            draw_cross(shapes, layout.health_icon, health_color);
             let (health_x, health_y, health_w, health_h) = bounds(layout.health);
             shapes.bar(
                 health_x,
@@ -342,12 +438,15 @@ impl Hud {
                 health_h,
                 state.health_fraction(),
                 HUD_TRACK,
-                HUD_HEALTH_FILL,
+                health_color,
             );
+
             // `armour_max == 0` means the player has no armour system yet
-            // (`8e`): the row and its track stay out instead of showing an
-            // empty bar that would read as "armour broken".
-            if state.armour_max > 0 {
+            // (`8e`): the whole panel stays out instead of showing an empty
+            // bar that would read as "armour broken".
+            if has_armour {
+                panel(shapes, layout.armour_panel, HUD_ARMOUR_FILL);
+                draw_shield(shapes, layout.armour_icon, HUD_ARMOUR_FILL);
                 let (armour_x, armour_y, armour_w, armour_h) = bounds(layout.armour);
                 shapes.bar(
                     armour_x,
@@ -360,7 +459,27 @@ impl Hud {
                 );
             }
 
-            for arm in crosshair_arms(layout.centre, state.crosshair.gap()) {
+            // Weapon and ammo.
+            let ammo_accent = if ammo_is_low(state) {
+                HUD_LOW
+            } else {
+                HUD_ACCENT
+            };
+            panel(shapes, layout.ammo_panel, ammo_accent);
+
+            // Crosshair: a dark outline first, the coloured arms on top.
+            let arms = crosshair_arms(layout.centre, state.crosshair.gap());
+            for arm in arms {
+                shapes.line(
+                    arm[0],
+                    arm[1],
+                    arm[2],
+                    arm[3],
+                    HUD_CROSSHAIR_THICKNESS + HUD_CROSSHAIR_OUTLINE,
+                    HUD_CROSSHAIR_SHADOW,
+                );
+            }
+            for arm in arms {
                 shapes.line(
                     arm[0],
                     arm[1],
@@ -377,8 +496,8 @@ impl Hud {
                 shapes.border(bomb_x, bomb_y, bomb_w, bomb_h, 2.0, HUD_BOMB_FRAME);
             }
 
-            // The flash is the top layer of the batch, so it covers the bar as
-            // well; the text is drawn after it and stays readable.
+            // The flash is the top layer of the batch, so it covers the panels
+            // as well; the text is drawn after it and stays readable.
             let alpha = state.flash.alpha();
             if alpha > 0.0 {
                 let (width, height) = (layout.size.0 as f32, layout.size.1 as f32);
@@ -396,24 +515,19 @@ impl Hud {
 
         line(
             renderer,
-            HUD_HEALTH_LABEL,
-            layout.health_label,
-            HUD_TEXT_DIM,
+            hp_text.as_str(),
+            layout.health_value,
+            health_text_color,
         );
-        line(renderer, hp_text.as_str(), layout.health_value, HUD_TEXT);
-        line(
-            renderer,
-            HUD_ARMOUR_LABEL,
-            layout.armour_label,
-            HUD_TEXT_DIM,
-        );
-        line(
-            renderer,
-            armour_text.as_str(),
-            layout.armour_value,
-            HUD_TEXT,
-        );
-        line(renderer, money_text, layout.money_text, HUD_TEXT);
+        if has_armour {
+            line(
+                renderer,
+                armour_text.as_str(),
+                layout.armour_value,
+                HUD_TEXT,
+            );
+        }
+        line(renderer, money_text, layout.money_text, HUD_MONEY);
         if state.crouched {
             line(renderer, HUD_CROUCH_LABEL, layout.crouch_text, HUD_TEXT_DIM);
         }
@@ -427,16 +541,27 @@ impl Hud {
             line(renderer, HUD_BOMB_LABEL, (x, bomb_y + 4.0), HUD_BOMB_FRAME);
         }
         if !state.weapon.is_empty() {
-            let x = layout.right_edge - weapon_width as f32;
             line(
                 renderer,
                 state.weapon.as_str(),
-                (x, layout.weapon_y),
-                HUD_TEXT,
+                layout.weapon_text,
+                HUD_TEXT_DIM,
             );
         }
-        let x = layout.right_edge - ammo_width as f32;
-        line(renderer, ammo_text, (x, layout.ammo_y), HUD_TEXT);
+        let reserve_x = layout.ammo_right - reserve_width as f32;
+        let mag_x = reserve_x - 8.0 - mag_width as f32;
+        line(
+            renderer,
+            reserve_text,
+            (reserve_x, layout.ammo_y),
+            HUD_TEXT_DIM,
+        );
+        line(
+            renderer,
+            mag_text.as_str(),
+            (mag_x, layout.ammo_y),
+            mag_color,
+        );
 
         self.draw_calls = renderer.draw_calls().saturating_sub(calls_before);
         self.draw_calls
@@ -512,34 +637,44 @@ mod tests {
     }
 
     #[test]
-    fn the_bar_sits_on_the_bottom_edge_at_both_sizes() {
+    fn the_panels_sit_on_the_bottom_corners_at_both_sizes() {
         for (width, height) in [(1280_u32, 720_u32), (1024, 768)] {
             let layout = HudLayout::new(width, height);
-            let (x, y, w, h) = bounds(layout.bar);
-            assert_eq!(x, 0.0);
-            assert_eq!(w, width as f32);
-            assert_eq!(h, HUD_BAR_HEIGHT);
-            assert_eq!(y + h, height as f32, "the bar must touch the bottom");
-            assert_eq!(layout.centre, (width as f32 * 0.5, height as f32 * 0.5));
-            assert_eq!(layout.right_edge, width as f32 - HUD_MARGIN);
-            // Both bar tracks live inside the bar, above its bottom edge.
-            for track in [layout.health, layout.armour] {
-                let (x, y, _, h) = bounds(track);
-                assert!(x >= HUD_MARGIN);
-                assert!(x + HUD_BAR_WIDTH <= width as f32 - HUD_MARGIN);
-                assert!(y >= layout.bar.corners[0][1]);
-                assert!(y + h <= height as f32);
+            let (w, h) = (width as f32, height as f32);
+            let (hx, hy, hw, hh) = bounds(layout.health_panel);
+            assert_eq!(hx, HUD_MARGIN);
+            assert_eq!(hy + hh, h - HUD_MARGIN, "the panel keeps its bottom margin");
+            assert_eq!((hw, hh), (HUD_PANEL_WIDTH, HUD_PANEL_HEIGHT));
+            let (ax, ay, aw, ah) = bounds(layout.armour_panel);
+            assert_eq!(ax, hx + hw + HUD_PANEL_GAP, "armour sits right of health");
+            assert_eq!(ay, hy);
+            assert_eq!((aw, ah), (HUD_PANEL_WIDTH, HUD_PANEL_HEIGHT));
+            let (px_, py, pw, ph) = bounds(layout.ammo_panel);
+            assert_eq!(px_ + pw, w - HUD_MARGIN, "ammo hugs the right margin");
+            assert_eq!(py + ph, h - HUD_MARGIN);
+            assert_eq!(layout.centre, (w * 0.5, h * 0.5));
+            // The two clusters never meet, and neither reaches the crosshair.
+            assert!(ax + aw < px_);
+            assert!(hy > layout.centre.1);
+            // Both bars live inside their own panel.
+            for (track, panel_quad) in [
+                (layout.health, layout.health_panel),
+                (layout.armour, layout.armour_panel),
+            ] {
+                let (x, y, tw, th) = bounds(track);
+                let (qx, qy, qw, qh) = bounds(panel_quad);
+                assert!(x >= qx + HUD_ACCENT_WIDTH && x + tw <= qx + qw);
+                assert!(y >= qy && y + th <= qy + qh);
             }
-            // The two rows do not overlap on screen.
-            let health_bottom = bounds(layout.health).1 + HUD_HEALTH_HEIGHT;
-            assert!(bounds(layout.armour).1 > health_bottom);
-            // The C4 panel floats above the bar, never over the crosshair.
-            let (_, bomb_y, _, bomb_h) = bounds(layout.bomb);
-            assert!(bomb_y + bomb_h <= layout.bar.corners[0][1]);
-            assert!(bomb_y > layout.centre.1);
-            // The money column stays left of the centre and inside the bar.
-            assert!(layout.money_text.0 > HUD_MARGIN);
-            assert!(layout.money_text.0 < width as f32 * 0.5);
+            // The C4 panel floats above the panels, centred, below the crosshair.
+            let (bx, by, bw, bh) = bounds(layout.bomb);
+            assert_eq!(bx + bw / 2.0, w / 2.0);
+            assert!(by + bh <= hy);
+            assert!(by > layout.centre.1);
+            // The money row is above the health panel, left aligned with it.
+            assert!(layout.money_text.1 < hy);
+            assert_eq!(layout.money_text.0, hx + 2.0);
+            assert!(layout.phase_y < layout.centre.1);
         }
     }
 
@@ -567,29 +702,25 @@ mod tests {
         assert_eq!(closed[1], [cx, cy + 4.0, cx, cy + 11.0]);
         assert_eq!(closed[2], [cx - 4.0, cy, cx - 11.0, cy]);
         assert_eq!(closed[3], [cx + 4.0, cy, cx + 11.0, cy]);
-        // Each arm is a real quad, and the centre stays clear.
+        // The gap keeps the middle of the screen free for aiming, even with the
+        // dark outline: half the outlined thickness is 2 px, the gap is 4 px.
+        let half_outlined = (HUD_CROSSHAIR_THICKNESS + HUD_CROSSHAIR_OUTLINE) / 2.0;
+        assert!(half_outlined < 4.0);
         for arm in closed {
-            let quad = line_quad(arm[0], arm[1], arm[2], arm[3], HUD_CROSSHAIR_THICKNESS);
-            assert!(quad.is_some(), "an arm must be a drawable segment");
+            for thickness in [
+                HUD_CROSSHAIR_THICKNESS,
+                HUD_CROSSHAIR_THICKNESS + HUD_CROSSHAIR_OUTLINE,
+            ] {
+                assert!(
+                    line_quad(arm[0], arm[1], arm[2], arm[3], thickness).is_some(),
+                    "every arm must stay a drawable segment"
+                );
+            }
         }
-        // The gap keeps the middle of the screen free for aiming: no arm comes
-        // closer to the centre than the gap, in either axis.
         assert!(closed[0][3] <= cy - 4.0, "the upper arm must stop above");
         assert!(closed[1][1] >= cy + 4.0, "the lower arm must stop below");
-        assert!(
-            closed[2][2] <= cx - 4.0,
-            "the left arm must stop on its side"
-        );
-        assert!(
-            closed[3][0] >= cx + 4.0,
-            "the right arm must stop on its side"
-        );
-        for arm in closed {
-            assert!(
-                line_quad(arm[0], arm[1], arm[2], arm[3], HUD_CROSSHAIR_THICKNESS).is_some(),
-                "every arm must stay a drawable segment"
-            );
-        }
+        assert!(closed[2][2] <= cx - 4.0, "the left arm must stop aside");
+        assert!(closed[3][0] >= cx + 4.0, "the right arm must stop aside");
         // An open crosshair moves outwards by exactly the extra gap.
         let open = crosshair_arms(layout.centre, 20.0);
         assert_eq!(open[0], [cx, cy - 20.0, cx, cy - 27.0]);
@@ -606,33 +737,56 @@ mod tests {
         let mut scratch = FixedStr::<HUD_NUMBER_MAX>::new();
         let mut money = FixedStr::<HUD_MONEY_MAX>::new();
         let mut ammo = FixedStr::<HUD_AMMO_MAX>::new();
+        let mut reserve = FixedStr::<HUD_RESERVE_MAX>::new();
         assert_eq!(money_line(&state, &mut scratch, &mut money), "$800");
         assert_eq!(ammo_line(&state, &mut scratch, &mut ammo), "30 / 90");
+        assert_eq!(reserve_line(&state, &mut scratch, &mut reserve), "/ 90");
         // The buffers are reused: the next frame replaces the text.
         let mut empty = HudState::new();
         empty.money = 16_000;
         assert_eq!(money_line(&empty, &mut scratch, &mut money), "$16000");
         assert_eq!(ammo_line(&empty, &mut scratch, &mut ammo), "0 / 0");
-        // The widest line still fits the fixed buffers.
+        assert_eq!(reserve_line(&empty, &mut scratch, &mut reserve), "/ 0");
+        // The widest lines still fit the fixed buffers.
         assert!(money.len() <= HUD_MONEY_MAX);
         assert!(ammo.len() <= HUD_AMMO_MAX);
+        assert!(reserve.len() <= HUD_RESERVE_MAX);
     }
 
     #[test]
-    fn the_layout_keeps_the_labels_on_their_rows() {
+    fn the_text_anchors_stay_inside_their_panels() {
         let layout = layout();
-        let health_top = bounds(layout.health).1;
-        let armour_top = bounds(layout.armour).1;
-        assert_eq!(layout.health_label.0, HUD_MARGIN);
-        assert!(layout.health_label.1 < health_top);
-        assert!(layout.armour_label.1 < armour_top);
-        assert!(layout.armour_label.1 > health_top);
-        // The numbers sit beside their row, inside the bar.
-        assert_eq!(layout.health_value.0, HUD_MARGIN + HUD_BAR_WIDTH + 8.0);
-        assert!(layout.health_value.0 < layout.money_text.0);
-        // The right-aligned lines share the right edge and differ in row.
-        assert!(layout.weapon_y < layout.ammo_y);
-        assert!(layout.right_edge > layout.money_text.0);
+        let (hx, hy, hw, hh) = bounds(layout.health_panel);
+        // The number sits right of the icon and above the bar.
+        assert!(layout.health_icon.0 + HUD_ICON_SIZE < layout.health_value.0);
+        assert!(layout.health_value.0 < hx + hw);
+        assert!(layout.health_value.1 >= hy && layout.health_value.1 < bounds(layout.health).1);
+        let (ax, _, aw, _) = bounds(layout.armour_panel);
+        assert!(layout.armour_value.0 > ax && layout.armour_value.0 < ax + aw);
+        // The ammo numbers share one row and stop at the panel padding.
+        let (px_, py, pw, ph) = bounds(layout.ammo_panel);
+        assert!(layout.weapon_text.0 >= px_ && layout.ammo_right <= px_ + pw);
+        assert!(layout.ammo_y >= py && layout.ammo_y < py + ph);
+        assert_eq!(layout.weapon_text.1, layout.ammo_y);
+        assert!(hy + hh > layout.ammo_y);
+    }
+
+    #[test]
+    fn health_and_ammo_turn_red_when_they_run_low() {
+        let mut state = HudState::stub();
+        assert!(!health_is_low(&state));
+        assert!(!ammo_is_low(&state));
+        state.hp = HUD_LOW_HEALTH;
+        assert!(health_is_low(&state));
+        state.hp = HUD_LOW_HEALTH + 1;
+        assert!(!health_is_low(&state));
+        state.ammo_mag = HUD_LOW_AMMO;
+        assert!(ammo_is_low(&state));
+        state.ammo_mag = HUD_LOW_AMMO + 1;
+        assert!(!ammo_is_low(&state));
+        // No weapon, no low-ammo warning.
+        let empty = HudState::new();
+        assert!(!ammo_is_low(&empty));
     }
 
     #[test]

@@ -346,21 +346,38 @@ fn the_test_room_draws_without_leaks_or_allocations() {
     );
     assert!(
         hud.quads() >= 8,
-        "the bar, a track, its fill and four arms are at least eight quads, saw {}",
+        "the panels, a track, its fill and the arms are at least eight quads, saw {}",
         hud.quads()
     );
     let with_hud = gl::read_rgba_pixels(width, height).expect("readback after the HUD");
 
-    // The bottom bar covers the bottom-right corner of the viewport.
+    // The health and ammo panels cover their corners of the viewport.
+    let health_panel = (
+        layout.health_panel.corners[0][0] as u32 + 6,
+        layout.health_panel.corners[0][1] as u32 + 6,
+    );
     assert_ne!(
-        pixel_at(&with_hud, width, height, width - 6, height - 6),
-        pixel_at(&without_hud, width, height, width - 6, height - 6),
-        "the bottom bar was not drawn"
+        pixel_at(&with_hud, width, height, health_panel.0, health_panel.1),
+        pixel_at(&without_hud, width, height, health_panel.0, health_panel.1),
+        "the health panel was not drawn"
+    );
+    let ammo_panel = (
+        layout.ammo_panel.corners[0][0] as u32 + 6,
+        layout.ammo_panel.corners[0][1] as u32 + 6,
+    );
+    assert_ne!(
+        pixel_at(&with_hud, width, height, ammo_panel.0, ammo_panel.1),
+        pixel_at(&without_hud, width, height, ammo_panel.0, ammo_panel.1),
+        "the ammo panel was not drawn"
     );
     // The stub has 100/100 health, so its bar is painted at the left.
+    let bar = (
+        layout.health.corners[0][0] as u32 + 4,
+        layout.health.corners[0][1] as u32 + 3,
+    );
     assert_ne!(
-        pixel_at(&with_hud, width, height, 40, height - 50),
-        pixel_at(&without_hud, width, height, 40, height - 50),
+        pixel_at(&with_hud, width, height, bar.0, bar.1),
+        pixel_at(&without_hud, width, height, bar.0, bar.1),
         "the health bar is not painted"
     );
     // The crosshair: an arm is drawn and the middle stays free to aim.
