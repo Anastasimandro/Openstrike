@@ -165,6 +165,11 @@ fn golden_physics_step18_matches_the_c_trace() {
 
         let mut player = PhysPlayer::at(start);
         player.on_ground = true;
+        // The C trace has no ledge support and no head collision: the player
+        // falls the moment the axis leaves an edge and a jump goes through the
+        // ceiling. The hull pass keeps that behaviour behind this switch so the
+        // oracle still pins the C tick exactly.
+        player.hull_pass = false;
 
         let ticks = case["ticks"].as_array().expect("an array of ticks");
         for (index, tick) in ticks.iter().enumerate() {
@@ -363,7 +368,10 @@ fn ramps_are_climbed_and_descended() {
     let mut down = PhysPlayer::at(Vec3::new(220.0, 18.0, 0.0));
     down.on_ground = true;
     let mut lowest: f32 = down.pos.y;
-    for _ in 0..60 {
+    // The walk continues over the 16-unit box on the way and off its far edge,
+    // where the ledge support holds the player a few ticks longer than the C
+    // tick, so the descent is given enough ticks to land again.
+    for _ in 0..100 {
         world.tick(&mut down, &moving(-1.0, 0.0));
         lowest = lowest.min(down.pos.y);
     }
@@ -647,6 +655,11 @@ fn trace_hash_is_identical_on_both_targets() {
         };
         let mut player = PhysPlayer::at(start);
         player.on_ground = true;
+        // The C trace has no ledge support and no head collision: the player
+        // falls the moment the axis leaves an edge and a jump goes through the
+        // ceiling. The hull pass keeps that behaviour behind this switch so the
+        // oracle still pins the C tick exactly.
+        player.hull_pass = false;
         let ticks = case["ticks"].as_array().expect("an array of ticks").len();
 
         for _ in 0..ticks {

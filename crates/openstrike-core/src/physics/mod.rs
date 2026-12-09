@@ -46,8 +46,8 @@ pub mod pmove;
 
 pub use broadphase::{Broadphase, Tri};
 pub use collision::{
-    block_walls, ceiling_blocked, closest_hit, detect_floor, ray_triangle, resolve_penetration,
-    try_step_up, ClosestHit, FloorHit, Penetration, RayHit,
+    block_ceiling, block_walls, ceiling_blocked, closest_hit, detect_floor, detect_floor_swept,
+    ray_triangle, resolve_penetration, try_step_up, ClosestHit, FloorHit, Penetration, RayHit,
 };
 pub use pmove::{PhysInput, PhysPlayer};
 
@@ -103,6 +103,33 @@ pub const PARALLEL_EPSILON: f32 = 1e-6;
 
 /// Hits closer than this are behind the ray origin (`t < 1e-6f`).
 pub const MIN_RAY_DISTANCE: f32 = 1e-6;
+
+/// Smallest `normal.y` of a **walkable** floor (`HULL-1`, the `0.7` of CS:GO).
+///
+/// Not a C constant: the C code accepted any face with `normal.y > 0` as floor,
+/// so a 70° slope could be walked up. A face between [`WALL_NORMAL_Y_MAX`] and
+/// this value is a steep slope: it is no floor, and the cylinder pass of
+/// [`block_walls`] treats it as a wall.
+pub const WALKABLE_NORMAL_Y_MIN: f32 = 0.7;
+
+/// Faces with `|normal.y|` below this are solid for the cylinder pass of
+/// [`block_walls`]: walls, steep slopes and overhangs (`HULL-1`).
+pub const STEEP_NORMAL_Y_MAX: f32 = 0.7;
+
+/// Radius of the floor support of the player, in units (`HULL-1`).
+///
+/// A flat floor counts under the player when it lies within this distance of the
+/// axis, not only exactly under it, so the player can stand on the edge of a
+/// ledge as in CS:GO. It is one unit below [`PLAYER_RADIUS`] on purpose: a wall
+/// pushes the axis out to exactly one radius, and a surface that is only
+/// touched by the hull must not hold the player up.
+pub const FLOOR_SUPPORT_RADIUS: f32 = 15.0;
+
+/// Sideways offset of the four extra head rays, in units (`HULL-1`).
+pub const HEAD_RAY_SPREAD: f32 = 11.0;
+
+/// Wall overlap a step-up destination may have before it is refused, in units.
+pub const STEP_CLEARANCE_TOLERANCE: f32 = 1.0;
 
 /// Extra thickness of the query boxes, so a triangle is never lost to a
 /// boundary that f32 rounds differently on the two targets.

@@ -43,8 +43,9 @@
 
 use super::log;
 use super::{
-    block_walls, ceiling_blocked, detect_floor, resolve_penetration, try_step_up, Broadphase,
-    CROUCH_HEIGHT_DUCK, CROUCH_HEIGHT_STAND, GEOMETRIC_EPSILON, SV_STEPSIZE,
+    block_ceiling, block_walls, ceiling_blocked, detect_floor_swept, resolve_penetration,
+    try_step_up, Broadphase, CROUCH_HEIGHT_DUCK, CROUCH_HEIGHT_STAND, GEOMETRIC_EPSILON,
+    SV_STEPSIZE,
 };
 use crate::map::Map;
 use crate::math::{sqrt, Vec3};
@@ -151,6 +152,9 @@ pub struct PhysInput {
 /// Every field is initialised by [`PhysPlayer::default`] (finding F-21: the C
 /// code left `saltar_held` uninitialised); [`PhysPlayer::at`] is the spawn
 /// constructor.
+// Four independent flags (`on_ground`, `crouched`, `walking`, `hull_pass`): they
+// are the state the C tick carried as separate booleans, not a state machine.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PhysPlayer {
     /// Position of the feet in Hammer units.
@@ -175,6 +179,15 @@ pub struct PhysPlayer {
     pub crouch_target: f32,
     /// Ticks left of the crouch transition; 0 means at rest.
     pub crouch_transition: u8,
+    /// True when the parts of the hull pass (`HULL-1`) that the C tick has no
+    /// equivalent of are active: the floor under the rim of the box holds the
+    /// player up, so it can stand on the edge of a ledge, and the head stops
+    /// under a ceiling. The golden traces record the C tick, where the player
+    /// falls the moment the axis leaves an edge and a jump goes through a
+    /// ceiling, and turn it off. The other fixes (corners, slope limit, fast
+    /// falls, step clearance) only act where the C tick was wrong and are always
+    /// on.
+    pub hull_pass: bool,
 }
 
 impl Default for PhysPlayer {
@@ -191,6 +204,7 @@ impl Default for PhysPlayer {
             crouch_height: CROUCH_HEIGHT_STAND,
             crouch_target: CROUCH_HEIGHT_STAND,
             crouch_transition: 0,
+            hull_pass: true,
         }
     }
 }
@@ -304,7 +318,20 @@ impl PhysPlayer {
         }
 
         // 7. Integrate the position.
+        let feet_before = self.pos.y;
         self.pos = self.pos.add(self.vel.scale(dt));
+
+        // 7b. Head: the top of the box stops under a ceiling it rises into
+        //     (`HULL-1`; the C tick let a jump go through it).
+        if self.hull_pass {
+            block_ceiling(
+                broadphase,
+                &mut self.pos,
+                &mut self.vel,
+                feet_before,
+                self.crouch_height,
+            );
+        }
 
         // 8. Walls: slide along vertical faces. It must run before the floor
         //    detection so the position is trimmed before the floor is measured.
@@ -334,7 +361,16 @@ impl PhysPlayer {
 
         // 10. Detect the real floor. A flat floor snaps 0.5 units; a ramp snaps
         //     up to SV_STEPSIZE so the player stays glued going up and down.
-        let floor = detect_floor(broadphase, self.pos, self.crouch_height);
+        //     The ray is long enough for the fall of this tick, so a thin floor
+        //     is not skipped at terminal velocity (`HULL-1`).
+        let fall = (feet_before - self.pos.y).max(0.0);
+        let floor = detect_floor_swept(
+            broadphase,
+            self.pos,
+            self.crouch_height,
+            fall,
+            self.hull_pass,
+        );
         let on_ramp =
             floor.hit && floor.normal.y < RAMP_NORMAL_Y_MAX && floor.normal.y > RAMP_NORMAL_Y_MIN;
         let snap_dist = if on_ramp { SV_STEPSIZE } else { 0.5 };
@@ -421,7 +457,13 @@ impl PhysPlayer {
     /// buffer and the coyote window are cleared on landing so that a press made
     /// before the move cannot fire on the next tick.
     fn rest_on_floor(&mut self, broadphase: &Broadphase) {
-        let floor = detect_floor(broadphase, self.pos, self.crouch_height);
+        let floor = detect_floor_swept(
+            broadphase,
+            self.pos,
+            self.crouch_height,
+            0.0,
+            self.hull_pass,
+        );
         let on_ramp =
             floor.hit && floor.normal.y < RAMP_NORMAL_Y_MAX && floor.normal.y > RAMP_NORMAL_Y_MIN;
         let snap_dist = if on_ramp { SV_STEPSIZE } else { 0.5 };

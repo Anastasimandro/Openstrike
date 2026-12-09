@@ -30,8 +30,8 @@ use openstrike_core::map::Map;
 use openstrike_core::math::{atan2_deg, cos_deg, sin_deg, sqrt, Mat4, Vec3};
 use openstrike_core::physics::broadphase::Broadphase;
 use openstrike_core::physics::{
-    block_walls, ceiling_blocked, closest_hit, detect_floor, resolve_penetration, try_step_up,
-    PhysInput, PhysPlayer,
+    block_ceiling, block_walls, ceiling_blocked, closest_hit, detect_floor, detect_floor_swept,
+    resolve_penetration, try_step_up, PhysInput, PhysPlayer,
 };
 use openstrike_core::types::TICK_DT;
 
@@ -147,6 +147,14 @@ fn collision_queries_do_not_allocate() {
         let blocked = block_walls(&broadphase, &mut pos, &mut vel, 1.0 / 64.0, 72.0);
         let stepped = try_step_up(&broadphase, &mut pos, Vec3::new(1.0, 0.0, 0.0), true, 72.0);
         let ceiling = ceiling_blocked(&broadphase, pos, 36.0);
+
+        // The hull pass (`HULL-1`): the floor of a fast fall with the rim
+        // support, the head against a ceiling and the step clearance above.
+        let swept = detect_floor_swept(&broadphase, Vec3::new(0.0, 60.0, 0.0), 72.0, 60.0, true);
+        let mut head_pos = Vec3::new(0.0, 100.0, 0.0);
+        let mut head_vel = Vec3::new(0.0, 300.0, 0.0);
+        let bumped = block_ceiling(&broadphase, &mut head_pos, &mut head_vel, 90.0, 72.0);
+        std::hint::black_box((swept.hit, bumped));
         let hit = closest_hit(
             &broadphase,
             Vec3::new(0.0, 36.0, 0.0),
@@ -217,10 +225,7 @@ fn the_hud_state_and_number_formatting_do_not_allocate() {
             // A full mix: moving, shooting, crouching and being hit.
             state.crouched = tick % 2 == 0;
             state.hurt(if tick % 100 == 0 { 25 } else { 0 });
-            state.tick(
-                if tick % 3 == 0 { 250.0 } else { 0.0 },
-                tick % 7 == 0,
-            );
+            state.tick(if tick % 3 == 0 { 250.0 } else { 0.0 }, tick % 7 == 0);
             let money = format_i32(i32::from(state.money), &mut buffer);
             assert!(!money.is_empty());
             let ammo = format_i32(i32::from(state.ammo_mag), &mut buffer);

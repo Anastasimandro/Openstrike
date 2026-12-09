@@ -33,6 +33,15 @@
 //!   separately;
 //! - step-up only climbs **flat** steps (`normal.y >= 0.95`): a ramp is
 //!   resolved by the floor snap of `M-6`, not by step-up;
+//! - the **hull pass** (`HULL-1`) fixes what the ray design cannot see, and is
+//!   layered on top of the C behaviour so the fourteen golden traces stay
+//!   identical: a wall pass against the real cylinder
+//!   ([`block_walls`] second pass: convex corners, wall ends and walls between
+//!   the three ray heights), a floor that also counts under the rim of the
+//!   player ([`detect_floor_swept`]: ledges), a walkable-slope limit
+//!   ([`WALKABLE_NORMAL_Y_MIN`]), a head test ([`block_ceiling`]), a floor ray
+//!   long enough for a fast fall and a step-up that refuses a destination
+//!   without room ([`try_step_up`]);
 //! - [`resolve_penetration`] is the "am I inside something?" query of `M-6d`
 //!   (finding F-32): it pushes a box that overlaps the map out through the
 //!   nearest face. The tick never calls it, because the frozen traces depend on
@@ -50,11 +59,12 @@
 use super::broadphase::{Broadphase, Tri};
 use super::{
     CEILING_NORMAL_Y_MAX, CEILING_RAY_MARGIN, CROUCH_HEIGHT_STAND, FLOOR_MAX_DIST_MARGIN,
-    FLOOR_RAY_ORIGIN_FACTOR, GEOMETRIC_EPSILON, MIN_RAY_DISTANCE, PARALLEL_EPSILON, PLAYER_RADIUS,
-    STEP_UP_AHEAD_DIST, STEP_UP_MIN_DELTA, STEP_UP_NORMAL_Y_MIN, STEP_UP_RAY_MARGIN, SV_STEPSIZE,
-    WALL_NORMAL_Y_MAX,
+    FLOOR_RAY_ORIGIN_FACTOR, FLOOR_SUPPORT_RADIUS, GEOMETRIC_EPSILON, HEAD_RAY_SPREAD,
+    MIN_RAY_DISTANCE, PARALLEL_EPSILON, PLAYER_RADIUS, STEEP_NORMAL_Y_MAX,
+    STEP_CLEARANCE_TOLERANCE, STEP_UP_AHEAD_DIST, STEP_UP_MIN_DELTA, STEP_UP_NORMAL_Y_MIN,
+    STEP_UP_RAY_MARGIN, SV_STEPSIZE, WALKABLE_NORMAL_Y_MIN, WALL_NORMAL_Y_MAX,
 };
-use crate::math::Vec3;
+use crate::math::{sqrt, Vec3};
 
 /// Height of the upper wall ray above the feet, and the drop of the lower one.
 const WALL_RAY_EDGE_OFFSET: f32 = 2.0;
@@ -97,6 +107,233 @@ const PENETRATION_MAX_ITERATIONS: u8 = 4;
 /// correction lies inside the box AABB expanded by one radius; the extra unit is
 /// the rounding margin of the other queries.
 const PENETRATION_QUERY_REACH: f32 = PLAYER_RADIUS + 1.0;
+
+/// Vertices a triangle keeps after it is clipped by the two planes of a slab.
+const POLYGON_MAX: usize = 5;
+
+/// Smallest doubled area, in square units, for a projected polygon to count as
+/// a surface the axis can be inside of; a vertical wall projects to a line.
+const MIN_INSIDE_AREA: f32 = 1.0;
+
+/// Distance under which the axis is "on" a polygon, so the push direction
+/// falls back to the face normal.
+const ON_SURFACE_DISTANCE: f32 = 1e-4;
+
+/// Ceiling faces for the head rays: anything that faces down by this much.
+const HEAD_NORMAL_Y_MAX: f32 = -0.3;
+
+/// Gap left between the head and the ceiling after a bump, in units.
+const HEAD_GAP: f32 = 0.01;
+
+/// How far below the old top of the box the head rays start, in units.
+const HEAD_RAY_INSET: f32 = 1.0;
+
+/// Margin added to the origin of a floor ray that follows a fast fall, in units.
+const FALL_RAY_MARGIN: f32 = 1.0;
+
+/// A convex polygon of at most [`POLYGON_MAX`] vertices, kept on the stack.
+#[derive(Clone, Copy)]
+struct Polygon {
+    points: [Vec3; POLYGON_MAX],
+    len: usize,
+}
+
+impl Polygon {
+    const EMPTY: Self = Self {
+        points: [Vec3::ZERO; POLYGON_MAX],
+        len: 0,
+    };
+
+    fn from_triangle(triangle: &Tri) -> Self {
+        let mut polygon = Self::EMPTY;
+        polygon.push(triangle.v0);
+        polygon.push(triangle.v1);
+        polygon.push(triangle.v2);
+        polygon
+    }
+
+    fn push(&mut self, point: Vec3) {
+        if let Some(slot) = self.points.get_mut(self.len) {
+            *slot = point;
+            self.len += 1;
+        }
+    }
+
+    fn point(&self, index: usize) -> Vec3 {
+        self.points.get(index).copied().unwrap_or(Vec3::ZERO)
+    }
+
+    /// Sutherland–Hodgman against `y >= bound` (or `y <= bound`).
+    fn clip_height(&self, bound: f32, keep_above: bool) -> Self {
+        let mut clipped = Self::EMPTY;
+        for index in 0..self.len {
+            let from = self.point(index);
+            let to = self.point((index + 1) % self.len);
+            let side_from = if keep_above {
+                from.y - bound
+            } else {
+                bound - from.y
+            };
+            let side_to = if keep_above {
+                to.y - bound
+            } else {
+                bound - to.y
+            };
+            let from_in = side_from >= 0.0;
+            let to_in = side_to >= 0.0;
+            if from_in {
+                clipped.push(from);
+            }
+            if from_in != to_in {
+                let share = side_from / (side_from - side_to);
+                clipped.push(from.add(to.sub(from).scale(share)));
+            }
+        }
+        clipped
+    }
+}
+
+/// The closest point of a polygon to the axis, seen from above.
+#[derive(Clone, Copy)]
+struct HorizontalGap {
+    /// Closest point on the polygon in `x`, `z`; the axis itself when inside.
+    closest: (f32, f32),
+    /// Distance from the axis to it, 0 when the axis is inside.
+    distance: f32,
+    /// True when the axis lies inside the projected polygon.
+    inside: bool,
+}
+
+/// Closest point of the segment `from`–`to` to `(x, z)`, on the XZ plane.
+fn closest_on_segment(from: Vec3, to: Vec3, x: f32, z: f32) -> (f32, f32) {
+    let edge_x = to.x - from.x;
+    let edge_z = to.z - from.z;
+    let length_sq = edge_x * edge_x + edge_z * edge_z;
+    if length_sq <= 0.0 {
+        return (from.x, from.z);
+    }
+    let share = (((x - from.x) * edge_x + (z - from.z) * edge_z) / length_sq).clamp(0.0, 1.0);
+    (from.x + edge_x * share, from.z + edge_z * share)
+}
+
+/// Distance and closest point from `(x, z)` to a polygon seen from above.
+fn horizontal_gap(polygon: &Polygon, x: f32, z: f32) -> Option<HorizontalGap> {
+    if polygon.len == 0 {
+        return None;
+    }
+    let mut best_sq = f32::MAX;
+    let mut best = (x, z);
+    let mut has_positive = false;
+    let mut has_negative = false;
+    let mut doubled_area = 0.0_f32;
+    for index in 0..polygon.len {
+        let from = polygon.point(index);
+        let to = polygon.point((index + 1) % polygon.len);
+        let (cx, cz) = closest_on_segment(from, to, x, z);
+        let distance_sq = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+        if distance_sq < best_sq {
+            best_sq = distance_sq;
+            best = (cx, cz);
+        }
+        let side = (to.x - from.x) * (z - from.z) - (to.z - from.z) * (x - from.x);
+        if side > GEOMETRIC_EPSILON {
+            has_positive = true;
+        } else if side < -GEOMETRIC_EPSILON {
+            has_negative = true;
+        }
+        doubled_area += from.x * to.z - from.z * to.x;
+    }
+    let inside =
+        polygon.len >= 3 && doubled_area.abs() > MIN_INSIDE_AREA && !(has_positive && has_negative);
+    if inside {
+        return Some(HorizontalGap {
+            closest: (x, z),
+            distance: 0.0,
+            inside: true,
+        });
+    }
+    Some(HorizontalGap {
+        closest: best,
+        distance: sqrt(best_sq),
+        inside: false,
+    })
+}
+
+/// A horizontal push the cylinder pass found against one face.
+#[derive(Clone, Copy)]
+struct WallContact {
+    /// Unit direction of the push on the XZ plane.
+    dir_x: f32,
+    dir_z: f32,
+    /// How far the axis has to move along it, in units.
+    depth: f32,
+}
+
+/// Where the cylinder of the player overlaps one wall-like face.
+///
+/// The box is a vertical cylinder of radius [`PLAYER_RADIUS`]. The face is cut to
+/// the height range the three wall rays sample (two units above the feet to two
+/// below the head) and the closest point of what is left to the axis is found on
+/// the XZ plane, so a convex corner, the end of a wall or a thin ledge between
+/// the three ray heights all count, which the rays of [`block_walls`] cannot see.
+/// Only faces with `|normal.y| < STEEP_NORMAL_Y_MAX` are solid sideways: floors
+/// and ceilings are not, and a steep slope is a wall.
+fn wall_contact(triangle: &Tri, pos: Vec3, crouch_height: f32) -> Option<WallContact> {
+    let normal = triangle.normal;
+    if normal.y.abs() >= STEEP_NORMAL_Y_MAX || normal.dot(normal) < 0.5 {
+        return None;
+    }
+    let low = pos.y + WALL_RAY_EDGE_OFFSET;
+    let high = pos.y + crouch_height - WALL_RAY_EDGE_OFFSET;
+    if high <= low || triangle.maxs.y < low || triangle.mins.y > high {
+        return None;
+    }
+    // Cheap reject on the triangle AABB before cutting anything.
+    let near_x = (triangle.mins.x - pos.x)
+        .max(pos.x - triangle.maxs.x)
+        .max(0.0);
+    let near_z = (triangle.mins.z - pos.z)
+        .max(pos.z - triangle.maxs.z)
+        .max(0.0);
+    if near_x * near_x + near_z * near_z >= PLAYER_RADIUS * PLAYER_RADIUS {
+        return None;
+    }
+    // Only the free side of a face can be resolved: an axis behind its plane is
+    // inside the solid (a player over a box it jumped onto, a spawn in a wall),
+    // and pushing it "out" would drive it deeper. That is `resolve_penetration`.
+    let middle = Vec3::new(pos.x, 0.5 * (low + high), pos.z);
+    if normal.dot(middle.sub(triangle.v0)) <= 0.0 {
+        return None;
+    }
+    let polygon = Polygon::from_triangle(triangle)
+        .clip_height(low, true)
+        .clip_height(high, false);
+    let gap = horizontal_gap(&polygon, pos.x, pos.z)?;
+
+    let (dir_x, dir_z, distance) = if gap.inside || gap.distance <= ON_SURFACE_DISTANCE {
+        // The axis is on the face: push along its horizontal normal.
+        let length = sqrt(normal.x * normal.x + normal.z * normal.z);
+        if length <= ON_SURFACE_DISTANCE {
+            return None;
+        }
+        (normal.x / length, normal.z / length, 0.0)
+    } else {
+        (
+            (pos.x - gap.closest.0) / gap.distance,
+            (pos.z - gap.closest.1) / gap.distance,
+            gap.distance,
+        )
+    };
+    let depth = PLAYER_RADIUS - distance;
+    if depth <= GEOMETRIC_EPSILON {
+        return None;
+    }
+    Some(WallContact {
+        dir_x,
+        dir_z,
+        depth,
+    })
+}
 
 /// A ray–triangle intersection: distance and normalised normal.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -241,16 +478,45 @@ pub fn closest_hit(
 ///
 /// The ray starts at half the box height above the feet (inside the box, so it
 /// cannot catch a surface above the player) and reaches
-/// `SV_STEPSIZE` below the feet, plus a margin. Only faces with
-/// `normal.y > 0` are floors: ceilings and walls are ignored.
+/// `SV_STEPSIZE` below the feet, plus a margin. Only **walkable** faces are
+/// floors (`normal.y >= WALKABLE_NORMAL_Y_MIN`): ceilings, walls and steep
+/// slopes are ignored. A floor under the rim of the player counts too, see
+/// [`detect_floor_swept`].
 #[must_use]
 pub fn detect_floor(broadphase: &Broadphase, pos: Vec3, crouch_height: f32) -> FloorHit {
+    detect_floor_swept(broadphase, pos, crouch_height, 0.0, true)
+}
+
+/// [`detect_floor`] for a tick in which the player fell `fall` units.
+///
+/// The plain ray reaches half the box height above the feet, so a player that
+/// fell further than that in one tick (terminal velocity is 55 units per tick)
+/// would end below a thin floor it crossed and never see it. The origin of the
+/// ray is raised to where the feet were, which only changes anything for a fall
+/// longer than the ray already reached: every normal tick is the C query.
+///
+/// Besides the ray under the axis, the floors under the rim of the player count
+/// (`HULL-1`): the highest walkable floor within [`FLOOR_SUPPORT_RADIUS`] of the
+/// axis that is not above the feet wins, so the player stands on the edge of a
+/// ledge until the axis is more than that far beyond it. It replaces the ray
+/// only when it is higher, which is when the ray found nothing or the lower
+/// floor of a drop. `rim_support = false` turns that part off and leaves the
+/// exact C query, which the golden traces pin.
+#[must_use]
+pub fn detect_floor_swept(
+    broadphase: &Broadphase,
+    pos: Vec3,
+    crouch_height: f32,
+    fall: f32,
+    rim_support: bool,
+) -> FloorHit {
     let mut result = FloorHit::default();
     if broadphase.is_empty() {
         return result;
     }
+    let fall = if fall.is_finite() { fall.max(0.0) } else { 0.0 };
 
-    let origin_offset = crouch_height * FLOOR_RAY_ORIGIN_FACTOR;
+    let origin_offset = (crouch_height * FLOOR_RAY_ORIGIN_FACTOR).max(fall + FALL_RAY_MARGIN);
     let max_dist = origin_offset + SV_STEPSIZE + FLOOR_MAX_DIST_MARGIN;
     let orig = Vec3::new(pos.x, pos.y + origin_offset, pos.z);
     let dir = Vec3::new(0.0, -1.0, 0.0);
@@ -274,7 +540,7 @@ pub fn detect_floor(broadphase: &Broadphase, pos: Vec3, crouch_height: f32) -> F
         let Some(hit) = ray_triangle(orig, dir, triangle.v0, triangle.v1, triangle.v2) else {
             return true;
         };
-        if hit.normal.y <= 0.0 {
+        if hit.normal.y < WALKABLE_NORMAL_Y_MIN {
             return true;
         }
         // The C loop kept the first hit in face order on a tie; here the
@@ -289,7 +555,151 @@ pub fn detect_floor(broadphase: &Broadphase, pos: Vec3, crouch_height: f32) -> F
         }
         true
     });
+
+    if !rim_support {
+        return result;
+    }
+    if let Some((rim_y, rim_normal)) = rim_floor(broadphase, pos, orig.y - max_dist, fall) {
+        if !result.hit || rim_y > result.y + GEOMETRIC_EPSILON {
+            result.hit = true;
+            result.y = rim_y;
+            result.normal = rim_normal;
+        }
+    }
     result
+}
+
+/// The highest **flat** floor within [`FLOOR_SUPPORT_RADIUS`] of the axis that
+/// the feet are not below, and its normal.
+///
+/// The closest point of each floor triangle to the axis is found on the XZ plane
+/// and the height of the face is read at that point. Floors above the feet are
+/// left to step-up: only a surface at the level of the feet (half a unit of
+/// tolerance, plus what the player fell this tick, so a fast fall does not skip
+/// it) or below holds the player up. Slopes are left to the ramp snap of the
+/// tick: a ramp is supported where the axis is on it, and its uphill part must
+/// not lift a player that lands on it, which is also what the C trace records.
+fn rim_floor(broadphase: &Broadphase, pos: Vec3, lowest: f32, fall: f32) -> Option<(f32, Vec3)> {
+    let top = pos.y + STEP_UP_MIN_DELTA + fall;
+    let mins = Vec3::new(
+        pos.x - FLOOR_SUPPORT_RADIUS,
+        lowest - GEOMETRIC_EPSILON,
+        pos.z - FLOOR_SUPPORT_RADIUS,
+    );
+    let maxs = Vec3::new(
+        pos.x + FLOOR_SUPPORT_RADIUS,
+        top + GEOMETRIC_EPSILON,
+        pos.z + FLOOR_SUPPORT_RADIUS,
+    );
+    let mut best: Option<(f32, Vec3, u32)> = None;
+    broadphase.for_each_in_aabb(mins, maxs, |index, triangle| {
+        let normal = triangle.normal;
+        if normal.y < STEP_UP_NORMAL_Y_MIN {
+            return true;
+        }
+        let polygon = Polygon::from_triangle(triangle);
+        let Some(gap) = horizontal_gap(&polygon, pos.x, pos.z) else {
+            return true;
+        };
+        if gap.distance > FLOOR_SUPPORT_RADIUS {
+            return true;
+        }
+        // Height of the face plane at the closest point.
+        let (cx, cz) = gap.closest;
+        let height = triangle.v0.y
+            - (normal.x * (cx - triangle.v0.x) + normal.z * (cz - triangle.v0.z)) / normal.y;
+        if height > top || height < lowest {
+            return true;
+        }
+        let better = match best {
+            None => true,
+            Some((current, _, current_index)) => {
+                height > current || (height >= current && index < current_index)
+            }
+        };
+        if better {
+            best = Some((height, normal, index));
+        }
+        true
+    });
+    best.map(|(height, normal, _)| (height, normal))
+}
+
+/// The lowest downward-facing face above `(x, z)`, as a height, looking up from
+/// `from_y` for at most `max_t` units.
+///
+/// Five vertical rays — the axis and four at [`HEAD_RAY_SPREAD`] — so the edge of
+/// a ceiling that only covers one side of the head is still seen.
+fn lowest_ceiling_above(
+    broadphase: &Broadphase,
+    x: f32,
+    z: f32,
+    from_y: f32,
+    max_t: f32,
+) -> Option<f32> {
+    let spread = HEAD_RAY_SPREAD;
+    let offsets = [
+        (0.0, 0.0),
+        (spread, 0.0),
+        (-spread, 0.0),
+        (0.0, spread),
+        (0.0, -spread),
+    ];
+    let up = Vec3::new(0.0, 1.0, 0.0);
+    let mut lowest: Option<f32> = None;
+    for (offset_x, offset_z) in offsets {
+        let orig = Vec3::new(x + offset_x, from_y, z + offset_z);
+        broadphase.for_each_on_ray(orig, up, max_t, |_index, triangle| {
+            if triangle.normal.y >= HEAD_NORMAL_Y_MAX {
+                return true;
+            }
+            let Some(hit) = ray_triangle(orig, up, triangle.v0, triangle.v1, triangle.v2) else {
+                return true;
+            };
+            if hit.t > max_t {
+                return true;
+            }
+            let height = from_y + hit.t;
+            if lowest.is_none_or(|current| height < current) {
+                lowest = Some(height);
+            }
+            true
+        });
+    }
+    lowest
+}
+
+/// Stops the head against a ceiling while the player rises.
+///
+/// The C tick has no head collision: a jump under a low ceiling went through it,
+/// and only the crouch checked what is above. `old_y` is the height of the feet
+/// before this tick moved them. When the top of the box crossed a ceiling on the
+/// way up, the feet are put one hundredth of a unit under it and the upward
+/// velocity is cancelled, so the player falls back from there. Returns `true`
+/// when it did.
+pub fn block_ceiling(
+    broadphase: &Broadphase,
+    pos: &mut Vec3,
+    vel: &mut Vec3,
+    old_y: f32,
+    crouch_height: f32,
+) -> bool {
+    if broadphase.is_empty() || vel.y <= 0.0 {
+        return false;
+    }
+    let rise = pos.y - old_y;
+    if rise <= 0.0 || !rise.is_finite() {
+        return false;
+    }
+    let from_y = old_y + crouch_height - HEAD_RAY_INSET;
+    let reach = rise + HEAD_RAY_INSET;
+    let Some(ceiling_y) = lowest_ceiling_above(broadphase, pos.x, pos.z, from_y, reach) else {
+        return false;
+    };
+    // Never push the player down: a head that already touches the ceiling stays.
+    pos.y = (ceiling_y - crouch_height - HEAD_GAP).max(old_y);
+    vel.y = 0.0;
+    true
 }
 
 /// Pushes the player out of the walls it is moving into, and slides.
@@ -385,7 +795,62 @@ pub fn block_walls(
             break;
         }
     }
+
+    // Second pass: the real cylinder. It only acts where the rays above could
+    // not see the wall, because after the first pass every face the axis
+    // projects onto is already one radius away.
+    corrected |= push_out_of_corners(sorted, broadphase, pos, vel, crouch_height);
     corrected
+}
+
+/// The cylinder pass of [`block_walls`]: pushes the axis out of the corner, the
+/// wall end or the thin face that the three rays missed, and slides the
+/// velocity along it. Each face is judged with [`wall_contact`] and is only
+/// resolved while the player moves into it, as in the first pass.
+fn push_out_of_corners(
+    sorted: &[u32],
+    broadphase: &Broadphase,
+    pos: &mut Vec3,
+    vel: &mut Vec3,
+    crouch_height: f32,
+) -> bool {
+    let mut corrected = false;
+    for &index in sorted {
+        let Some(triangle) = broadphase.triangle(index) else {
+            continue;
+        };
+        let Some(contact) = wall_contact(triangle, *pos, crouch_height) else {
+            continue;
+        };
+        let into = vel.x * contact.dir_x + vel.z * contact.dir_z;
+        if into >= 0.0 {
+            continue;
+        }
+        pos.x += contact.dir_x * contact.depth;
+        pos.z += contact.dir_z * contact.depth;
+        vel.x -= contact.dir_x * into;
+        vel.z -= contact.dir_z * into;
+        corrected = true;
+    }
+    corrected
+}
+
+/// The deepest overlap, in units, between the cylinder at `pos` and the walls.
+fn max_wall_overlap(broadphase: &Broadphase, pos: Vec3, crouch_height: f32) -> f32 {
+    let mins = Vec3::new(pos.x - PLAYER_RADIUS, pos.y, pos.z - PLAYER_RADIUS);
+    let maxs = Vec3::new(
+        pos.x + PLAYER_RADIUS,
+        pos.y + crouch_height,
+        pos.z + PLAYER_RADIUS,
+    );
+    let mut deepest = 0.0_f32;
+    broadphase.for_each_in_aabb(mins, maxs, |_index, triangle| {
+        if let Some(contact) = wall_contact(triangle, pos, crouch_height) {
+            deepest = deepest.max(contact.depth);
+        }
+        true
+    });
+    deepest
 }
 
 /// Pushes a box that overlaps the map out through the nearest face.
@@ -560,14 +1025,17 @@ fn face_penetration(pos: Vec3, crouch_height: f32, triangle: &Tri) -> f32 {
 /// A ray is cast down from ahead of the player and above the maximum step; the
 /// player moves to the probed point, which is on the step surface.
 ///
-/// `crouch_height` is kept for the API of the C function, which also did not
-/// use it here.
+/// The destination is checked before the player moves there (`HULL-1`): the C
+/// code only looked at the surface, so a step under a low ceiling or against a
+/// wall right behind the ledge left the player inside the geometry. A step is
+/// refused when a ceiling comes within `crouch_height` of it or a wall overlaps
+/// the cylinder there by more than [`STEP_CLEARANCE_TOLERANCE`].
 pub fn try_step_up(
     broadphase: &Broadphase,
     pos: &mut Vec3,
     wish_dir: Vec3,
     on_ground_before: bool,
-    _crouch_height: f32,
+    crouch_height: f32,
 ) -> bool {
     if broadphase.is_empty() || !on_ground_before {
         return false;
@@ -616,12 +1084,25 @@ pub fn try_step_up(
     let ground_y = orig.y - distance;
     let delta_y = ground_y - pos.y;
     if delta_y > STEP_UP_MIN_DELTA && delta_y <= SV_STEPSIZE {
-        pos.x = orig.x;
-        pos.y = ground_y;
-        pos.z = orig.z;
+        let destination = Vec3::new(orig.x, ground_y, orig.z);
+        if !has_room(broadphase, destination, crouch_height) {
+            return false;
+        }
+        *pos = destination;
         return true;
     }
     false
+}
+
+/// True when a box of `crouch_height` fits at `feet`: no ceiling within that
+/// height above it and no wall overlapping the cylinder there.
+fn has_room(broadphase: &Broadphase, feet: Vec3, crouch_height: f32) -> bool {
+    let from_y = feet.y + HEAD_RAY_INSET;
+    let reach = crouch_height - HEAD_RAY_INSET;
+    if reach > 0.0 && lowest_ceiling_above(broadphase, feet.x, feet.z, from_y, reach).is_some() {
+        return false;
+    }
+    max_wall_overlap(broadphase, feet, crouch_height) <= STEP_CLEARANCE_TOLERANCE
 }
 
 /// True when there is a ceiling close above the player.

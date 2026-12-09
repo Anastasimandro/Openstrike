@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## [0.0.25] — 2026-12-09
+- `HULL-1`, the collision hull pass. The player is a 32×72 box but the C tick tested it with rays from the axis, which left holes. They are closed in layers that only act where the C tick was wrong, so the fourteen golden traces and their hash are unchanged:
+  - **Corners, wall ends and thin walls** (`block_walls`, second pass): the box is now a real cylinder against the faces. Each wall-like face is cut to the height range of the box, and the closest point to the axis on the XZ plane decides the push, so a convex corner, the end of a wall or a band of wall between the three ray heights can no longer be walked through (a diagonal run into a pillar used to end on the other side of it). Only the free side of a face is resolved, so a player that jumped onto a box is not pushed into it.
+  - **Walkable slope limit**: a floor must have `normal.y >= WALKABLE_NORMAL_Y_MIN` (0.7, about 45°). Faces between 0.3 and 0.7 used to count as floor and could be climbed up to 72°; they are walls now.
+  - **Fast falls** (`detect_floor_swept`): the floor ray starts at the feet of the previous tick when the fall was longer than the ray, so terminal velocity (55 units per tick) no longer skips a thin floor.
+  - **Step clearance** (`try_step_up`): the destination 20 units ahead is checked before the player is moved there, and a step under a ceiling lower than the box, or against a wall right behind the ledge, is refused.
+  - **Ledge support and head** behind the new `PhysPlayer::hull_pass` flag (on by default; the C tick has no equivalent): a flat floor within `FLOOR_SUPPORT_RADIUS` (15) of the axis holds the player up, so it stands on an edge until the axis is clearly past it, and `block_ceiling` stops the head under a ceiling instead of letting a jump go through it. The golden tests and the trace hash set `hull_pass = false`, because the C trace records both behaviours (a fall at the edge, a jump through the 192-unit ceiling).
+- New constants `WALKABLE_NORMAL_Y_MIN`, `STEEP_NORMAL_Y_MAX`, `FLOOR_SUPPORT_RADIUS`, `HEAD_RAY_SPREAD`, `STEP_CLEARANCE_TOLERANCE`; new public functions `detect_floor_swept` and `block_ceiling`. Nothing allocates: the face is clipped into a five-vertex array on the stack, and `no_alloc` covers the new functions.
+- New `tests/hull.rs` (11 tests: corners, wall end, thin band, doorway under a lintel, ledge, steep and walkable slope, head, fast fall with and without the pass, step clearance). Four of them fail if the cylinder pass is removed and one if the floor ray is not extended. The `ramps_are_climbed_and_descended` test walks 100 ticks instead of 60, because the player now stays on the far edge of the box a few ticks longer.
+- Known and left alone: the step-up still moves the player 20 units forward in one tick (as in C); more than 1024 candidate faces in one query are still dropped silently; the player does not collide with other players.
+
 ## [0.0.24] — 2026-12-09
 - 7b: the HUD figures were too big with the bold face. `FONT_LARGE_POINT_SIZE` goes from 48 to 38 pt and `HUD_PANEL_HEIGHT` from 72 to 60 px; nothing else changes.
 
