@@ -197,6 +197,8 @@ pub struct Renderer {
     textures: Textures,
     /// TTF interface text (`7a-1`); disabled, never fatal, when the font is gone.
     text: Text,
+    /// Same font at [`text::FONT_LARGE_POINT_SIZE`], for the big HUD numbers.
+    text_large: Text,
     /// Panels, frames, bars and separators of the interface (`7a-2`).
     shapes: Draw2d,
     draw_calls: u32,
@@ -228,6 +230,7 @@ impl Renderer {
         };
         let textures = Textures::new()?;
         let text = Text::new(text::FONT_PATH, text::FONT_POINT_SIZE)?;
+        let text_large = Text::new(text::FONT_PATH, text::FONT_LARGE_POINT_SIZE)?;
         let shapes = Draw2d::new()?;
         gl::configure_3d_state();
         Ok(Self {
@@ -241,6 +244,7 @@ impl Renderer {
             projection: Mat4::perspective(FOV_DEG, aspect_ratio(width, height), NEAR_Z, FAR_Z),
             textures,
             text,
+            text_large,
             shapes,
             draw_calls: 0,
         })
@@ -318,13 +322,37 @@ impl Renderer {
     /// quad was issued; one line costs one draw call, and a line that does not
     /// change costs no upload at all (the texture cache answers).
     pub fn draw_text(&mut self, text: &str, x: i32, y: i32, color: [f32; 4]) -> bool {
-        if !self.text.available() {
+        self.draw_text_sized(false, text, x, y, color)
+    }
+
+    /// Like [`Self::draw_text`] but at [`text::FONT_LARGE_POINT_SIZE`], for the
+    /// big numbers of the HUD. It has its own line cache, so a number that keeps
+    /// its value costs one draw call and no upload.
+    pub fn draw_text_large(&mut self, text: &str, x: i32, y: i32, color: [f32; 4]) -> bool {
+        self.draw_text_sized(true, text, x, y, color)
+    }
+
+    fn draw_text_sized(
+        &mut self,
+        large: bool,
+        text: &str,
+        x: i32,
+        y: i32,
+        color: [f32; 4],
+    ) -> bool {
+        let size = self.size;
+        let font = if large {
+            &mut self.text_large
+        } else {
+            &mut self.text
+        };
+        if !font.available() {
             return false;
         }
         gl::configure_text_state();
-        self.text.begin(self.size);
-        let drawn = self.text.draw(text, x, y, color);
-        self.text.end();
+        font.begin(size);
+        let drawn = font.draw(text, x, y, color);
+        font.end();
         gl::restore_world_state();
         if drawn {
             self.draw_calls = self.draw_calls.saturating_add(1);
@@ -336,6 +364,12 @@ impl Renderer {
     #[must_use]
     pub fn measure_text(&self, text: &str) -> (u32, u32) {
         self.text.measure(text)
+    }
+
+    /// Pixel size of one line of large interface text.
+    #[must_use]
+    pub fn measure_text_large(&self, text: &str) -> (u32, u32) {
+        self.text_large.measure(text)
     }
 
     /// Cache counters of the text module ([`text::TextStats`]).

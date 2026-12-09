@@ -370,15 +370,15 @@ fn the_test_room_draws_without_leaks_or_allocations() {
         pixel_at(&without_hud, width, height, ammo_panel.0, ammo_panel.1),
         "the ammo panel was not drawn"
     );
-    // The stub has 100/100 health, so its bar is painted at the left.
+    // The stub has 100/100 health, so its progress line is painted at the left.
     let bar = (
         layout.health.corners[0][0] as u32 + 4,
-        layout.health.corners[0][1] as u32 + 3,
+        layout.health.corners[0][1] as u32 + 1,
     );
     assert_ne!(
         pixel_at(&with_hud, width, height, bar.0, bar.1),
         pixel_at(&without_hud, width, height, bar.0, bar.1),
-        "the health bar is not painted"
+        "the health progress line is not painted"
     );
     // The crosshair: an arm is drawn and the middle stays free to aim.
     assert_ne!(

@@ -66,6 +66,13 @@ pub const FONT_PATH: &str = "assets/fonts/Rajdhani-Regular.ttf";
 /// Point size the interface text is rendered at.
 pub const FONT_POINT_SIZE: u16 = 20;
 
+/// Point size of the large HUD numbers (health, armour, magazine).
+///
+/// A second [`Text`] instance renders at this size: a TTF font is opened at one
+/// size, so the big numbers of the HUD cannot be a scaled copy of the 20 pt
+/// ones without going blurry.
+pub const FONT_LARGE_POINT_SIZE: u16 = 48;
+
 /// Maximum number of cached lines; each one holds exactly one GL texture.
 pub const MAX_CACHED_TEXTS: usize = 32;
 

@@ -108,7 +108,7 @@ checklist on a real machine or VM is task `W7-1`.
 | Audio with non-fatal initialisation (`M-8`) | ✅ |
 | Positional audio, per-surface footsteps (`6b`) | ✅ |
 | TTF text and 2D shapes, one draw call per shape batch (`7a-1`, `7a-2`) | ✅ |
-| CS:GO-style HUD: health and armour panels, weapon and ammo, money, outlined dynamic crosshair, low-health/ammo warning, damage flash (`7b`) | ✅ (weapon, health and round data are stubs until `8*`/`10*`) |
+| CS:GO-style HUD: large health, armour and magazine figures on flat panels with progress lines, bullet icon, money and weapon rows, round-phase pill, outlined dynamic crosshair, low-health/ammo warning, damage flash (`7b`) | ✅ (weapon, health and round data are stubs until `8*`/`10*`) |
 | Radar, kill feed, scoreboard, weapons, grenades, rounds, economy, menus | planned (phase 2, next unit `7c-1`) |
 | Multiplayer (ENet host/client, prediction), bots, the five maps | planned (phases 3–4) |
 
