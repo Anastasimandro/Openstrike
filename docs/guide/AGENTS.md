@@ -52,6 +52,8 @@ If an instruction contradicts `06_REFERENCIA_GAME.md`, the invariants of
 | `08_HIPOTESIS_PRUEBAS.md` | What is still to be measured and how | Before claiming performance |
 | `09_GLOSARIO.md` | Shared vocabulary and legacy-name map | If a term is unclear |
 | `10_VERSIONES.md` | Versioning of the three folders, bump rules, build download | Every session (versions) |
+| `11_GUIA_EJECUTOR.md` | One-page playbook: reading plan, work loop, stop table, evidence, report | Every session, right after this file |
+| `12_TRAMPAS_CONOCIDAS.md` | Mistakes already made and their rules | §0 every session; your area before coding |
 | `VERSION`, `CHANGELOG.md` | Guide version and history | Every session |
 | `sistemas/` | Behaviour per system | According to the task |
 | `multiplayer/` | Single network specification | Tasks 13/14/15 |
@@ -64,7 +66,8 @@ If an instruction contradicts `06_REFERENCIA_GAME.md`, the invariants of
 
 ## 3. Session protocol (mandatory)
 
-1. Read `AGENTS.md` and `01_FLUJO_AGENTE.md`.
+1. Read `AGENTS.md`, `01_FLUJO_AGENTE.md` and `11_GUIA_EJECUTOR.md`; read §0 of
+   `12_TRAMPAS_CONOCIDAS.md`.
 1b. Read the three `VERSION` files; stop if the MAJOR of the repo's `GUIDE_VERSION`
     differs from the guide's (`10_VERSIONES.md` §4).
 2. Open `02_TAREAS.md` and locate the assigned ID.
@@ -202,8 +205,8 @@ GitHub          https://github.com/Anastasimandro/Openstrike
 - Paths are written in full in every guide file (no placeholders), with Windows
   separators. In a Git Bash command use forward slashes
   (`C:/Users/A/Proyectos/Openstrike`) and double quotes.
-- Current versions: guide `3.1.0`; repo and builds layout are created by task
-  `VER-01` (`0.0.1` and `1`).
+- Current versions: **read the three `VERSION` files** (guide, repo, builds): they are the
+  only source, this document no longer quotes a number.
 - The guide folder is still called `openstrikeguia v2` although it holds guide 3.x: the
   folder name is **not** a version (`10_VERSIONES.md` §1).
 - Prefer to keep a copy of the guide in `C:\Users\A\Proyectos\Openstrike\docs\guide\`

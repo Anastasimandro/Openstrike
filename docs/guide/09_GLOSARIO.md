@@ -18,6 +18,15 @@
 | **Step-up** | Automatic climb of steps up to `SV_STEPSIZE` (18 u in `06`; see PD-1) |
 | **Coyote time** | Margin of ticks to jump after leaving the ground |
 | **Jump buffer** | Margin of ticks that remembers a jump pressed before landing |
+| **Golden trace** | Output recorded from the frozen C code that the Rust port must reproduce (`tests/data/*_golden.json`); the oracle of parity, never edited |
+| **Parity gate** | The set of checks of `M-9` that prove the Rust game behaves like the C one |
+| **Hull pass** | The second collision pass of `HULL-1` (`D-50`): the player box as a box (corners, slope limit, ledge, head, fast fall, step clearance) layered on the frozen C tick |
+| **`hull_pass`** | `PhysPlayer` flag; when `false` the tick is the C tick bit for bit (golden/hash tests), when `true` (default) ledge support and head collision are on |
+| **Rim support** | Standing on a ledge until the axis is `FLOOR_SUPPORT_RADIUS` (15 u) past its edge |
+| **Walkable slope** | A floor face with `normal.y >= 0.7` (about 45°); steeper faces are walls |
+| **Candidate cap** | `BLOCK_MAX_CANDIDATES = 1024`: the most triangles `block_walls` examines per tick |
+| **Executor** | The agent (often a smaller model) that runs one task by following `11_GUIA_EJECUTOR.md` |
+| **Mutation check** | Disabling the code under test to confirm that its test fails |
 | **Waypoint** | Node of the bot navigation graph |
 | **A\*** | Path-search algorithm over waypoints |
 | **Bomb site** | AABB zone where the C4 can be planted |

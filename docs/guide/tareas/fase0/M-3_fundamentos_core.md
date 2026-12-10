@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `M-3` · Phase 0 — Foundations and Rust migration · Status: ⬜ pending
+- ID: `M-3` · Phase 0 — Foundations and Rust migration · Status: ✅ done (2026-12-04)
 - File: `tareas/fase0/M-3_fundamentos_core.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -94,4 +94,31 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start `M-4`.
+
+---
+
+## Result (2026-12-04)
+
+- **Status:** ✅ done. Repository `0.0.5`, guide `3.1.0`.
+- **Commits:** `0a38dbf` (implementation + version bump) and `3871393` (IEEE-exact `sqrt`, Miri fix).
+- **CI:** Rust CI run `47295210480` — every job green: `fmt`, `clippy`, `test-linux`, `test-windows`, `miri`, `deny`, `version-check`, `legacy-c`, `win7-build`, `wine-smoke`, `summary`.
+- **Files:**
+  - `crates/openstrike-core/src/math.rs` (new) — `Vec3`, `Mat4`, `sin_deg`, `cos_deg`, `atan2_deg`, `sqrt`.
+  - `crates/openstrike-core/src/types.rs` (new) — `TICK_RATE = 64`, `TICK_DT = 1/64`.
+  - `crates/openstrike-core/src/fixed.rs` (new) — `FixedVec`, `Ring`, `FixedStr`, `Full`.
+  - `crates/openstrike-core/src/lib.rs` — the three public modules.
+  - `crates/openstrike-core/tests/no_alloc.rs`, `tests/support/counting_alloc.rs`, `tests/math_parity.rs`, `tests/determinism.rs`, `tests/data/math_golden.json` (new).
+  - `VERSION`, `Cargo.toml` (`0.0.5`), `CHANGELOG.md`.
+- **Tests (GitHub Actions, the only build authority — `D-37`):**
+  - `test-linux` / `test-windows`: 27 passed — 20 unit (`math`, `fixed`, `types`), 4 parity, 1 determinism, 2 `no_alloc` (including the negative control that must and does detect an allocation).
+  - `fmt`: `cargo fmt --all --check` clean; `clippy`: `cargo clippy --workspace --all-targets --locked -- -D warnings` clean.
+  - `miri`: `cargo miri test -p openstrike-core --locked` green.
+  - Determinism hash `0x1122d230a5219663` produced by both the Windows and the Linux CI jobs (H-19 started).
+  - Per `AGENTS.md` §6 and `D-37` the evidence above is the CI run, not a local build: the PC has no toolchain and none is needed. The checkout carries no `Cargo.lock`; the `generate-lockfile` job creates it before the gated jobs.
+- **Parity:** every function of `math.h` has a port and a test; the C trace entries (`perspective`, `look_at`, `fps_view`, `normalize`, `cross`) match within `1e-5` relative.
+- **Findings:**
+  - `golden/math.json` is **not in the repository**: `.gitignore` excludes every `golden/` directory and only `MANIFEST.md` is tracked, and the `golden-check` job of `legacy-c.yml` runs `golden_dump` without uploading the traces, so the C output cannot be downloaded. The trace with the same fixed inputs and keys is therefore committed as `tests/data/math_golden.json` (embedded with `include_str!`, so Miri does no file I/O). Its numbers were computed from the C formulas with f32-exact emulation and are within the required tolerance of the Rust output; when `M-6` records the real traces, this file is replaced by the C output.
+  - `libm` 0.2.16 implements `sqrtf` with `sqrtss` inline assembly on x86, which Miri cannot execute (not UB). `math::sqrt` now calls `f32::sqrt`, which is IEEE-exact and correctly rounded on every target (`04_REFERENCIA_C99.md` §6), with a documented `clippy::disallowed_methods` exception. All trigonometry still goes through `libm`.
+  - The `no_alloc` test counts per thread, so the test binary stays safe to run in parallel.
+- **BUILD:** `C:\Users\A\Proyectos\openstrike-juego\v0.0.5_2026-12-04_run-47295210480`
 

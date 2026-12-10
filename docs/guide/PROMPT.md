@@ -107,7 +107,57 @@ status table in 03_CODIGO_MAP.md. Stop when the task is finished.
 
 ---
 
-## 8. Rules the prompt cannot skip
+## 8. Strict executor prompt (smaller models: DeepSeek and similar)
+
+Use this one instead of §1/§2 when the model tends to skim, improvise or declare victory early.
+
+```text
+You are the EXECUTOR of ONE task of the OpenStrike project. Follow the rules literally.
+
+STEP 0. Read, in this order and completely: C:\Users\A\Proyectos\openstrikeguia v2\PLAN_MAESTRO_ECC\AGENTS.md,
+01_FLUJO_AGENTE.md, 11_GUIA_EJECUTOR.md, and section 0 of 12_TRAMPAS_CONOCIDAS.md.
+STEP 1. Task: [ID]. Open only its card (tareas\...). Read it twice. Read only the references of its section 4
+and the real code of its section 7.
+STEP 2. Before writing code, answer in your own words: (a) the objective in one sentence, (b) the files you may
+edit, (c) the files you must not touch, (d) the commands you will run to verify. Write them
+down in your first message, then continue.
+STEP 3. Work in small steps, tests first. Before you use any function, type or constant, grep for it and read its
+signature. Never edit golden data, 06_REFERENCIA_GAME.md or legacy-c/**. Never weaken a test.
+STEP 4. Verify every acceptance criterion with evidence (test name, command + result, CI run id). If you cannot verify
+one, write "not verified" and why. Never claim what you did not observe.
+STEP 5. Update the documents of section 13 of the card, fill section 16, print the report of 11_GUIA_EJECUTOR.md
+section 8, and STOP. Do not start another task.
+If anything blocks you or contradicts the guide: stop and report, do not work around it.
+```
+
+---
+
+## 9. Independent review of a finished task (use a second model)
+
+```text
+You are a REVIEWER, not an implementer. Read AGENTS.md, 11_GUIA_EJECUTOR.md and the card of task [ID].
+Look only at the diff of the task's commits (git show <sha>) and the card's section 10.
+For each acceptance criterion say CONFIRMED (with the test or line that proves it), NOT PROVEN, or BROKEN.
+Then list: files touched outside section 7, tests weakened or deleted, golden data or constants changed,
+new allocations in the tick, new unsafe, names used that do not exist in the repo, and claims in the report
+without evidence. Do not edit anything. Do not propose new features.
+```
+
+---
+
+## 10. A CI run is red
+
+```text
+Read AGENTS.md and 11_GUIA_EJECUTOR.md section 7. CI run [ID] of Anastasimandro/Openstrike is red.
+Run: gh run view [ID] -R Anastasimandro/Openstrike --log-failed. Read only the failing jobs. Find the first error,
+look it up in 12_TRAMPAS_CONOCIDAS.md, and fix only that error with the smallest edit, inside the files of the task
+that caused it. Do not refactor, do not touch tests to make them pass, push, and watch the new run. Report the run
+ids and the cause of each red run.
+```
+
+---
+
+## 11. Rules the prompt cannot skip
 
 - One task per session.
 - Read before writing.

@@ -111,7 +111,7 @@ ever made to `06`.
 2. Put a copy of this guide in `C:\Users\A\Proyectos\Openstrike\docs\guide\` (see `D-44`).
 3. Answer `PD-1` and `PD-4` (two short questions) and authorise `M-0`.
 4. Run `M-0`, then `M-1`, then `M-2` (these three decide the toolchain).
-5. Decide `PD-3` when `M-9` is green.
+5. Decide `PD-3` when `M-9` is green. **Done 2026-12-08: authorised by the user (`D-49`).**
 
 ## 8. Changes of guide 3.1.0 (versioning and real paths)
 

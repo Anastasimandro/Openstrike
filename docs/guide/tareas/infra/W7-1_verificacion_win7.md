@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `W7-1` · Infrastructure · Status: ⬜ pending
+- ID: `W7-1` · Infrastructure · Status: ⛔ blocked (2026-12-07: no Windows 7 environment in the session; see §14a)
 - File: `tareas/infra/W7-1_verificacion_win7.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -84,6 +84,60 @@ Verify on a **real Windows 7 SP1 x64** (a physical machine, or a virtual machine
 ## 14. Session report
 
 Add a "Result" section at the end of this file with: commit, CI run, files, tests, findings and `BUILD: <path>` when applicable. Use the template of `01_FLUJO_AGENTE.md` §7.
+
+---
+
+## 14a. Result — 2026-12-07 (blocked, nothing verified)
+
+This session was the first one allowed to pick `W7-1`: `M-9` is ✅ (parity gate closed by the
+`M-9b` measurement), `M-6c` is ⛔ (`PD-5`), phases 2–4 were authorised on 2026-12-08 (`D-49`), `M-10` needs this task
+and `REL-01` needs `20`. So `W7-1` is the only unit whose dependencies are complete.
+
+**Blocked on the environment.** Every step of §6 needs a **real Windows 7 SP1 x64 machine or
+VM with working OpenGL 2.1**, and the evidence (screenshots, `openstrike.log`, `crash.txt`,
+`build number`, installed updates) can only come from a human running it. The session machine
+is Windows 10, no Windows 7 VM is present, and §8 forbids declaring Windows 7 supported
+without the table filled in. No checklist item was executed, so **no criterion of §10 is
+checkable** and the task stays open (board: ⛔).
+
+**Build to test** (already downloaded, from the green Rust CI run `47777151661`):
+
+```text
+BUILD:   C:\Users\A\Proyectos\openstrike-juego\v0.0.16_2026-12-07_run-47777151661\
+game     0.0.16   commit 7a1e638   guide 3.8.0   toolchain nightly-2026-10-14
+exe      sha256 0542f2566fd3e9337e2e8f7c73f8467d32caaf07711ef38040de7509087bcae3
+```
+
+**What the user must provide** (either channel is enough):
+
+1. A Windows 7 SP1 x64 machine or VM with GL 2.1 (native driver, or Mesa for Windows placed
+   beside the `exe` — say so in the report), or
+2. the filled table below plus the captured `openstrike.log` (`crash.txt` if one appears),
+   after running the checklist of §6 on that environment.
+
+**Environment record** (fill before step 1):
+
+| Field | Value |
+|---|---|
+| Windows 7 build number / SP | |
+| Installed updates (KB list, in particular KB2999226 / Universal CRT) | |
+| GPU + driver version, or software GL (name/version) | |
+| Machine or VM host, RAM, path the build was unzipped to (with spaces?) | |
+
+**Checklist result** (§6 steps; outcome = pass/fail + evidence file):
+
+| # | Step | Outcome | Evidence |
+|---|---|---|---|
+| 1 | Unzip to a path with spaces, no admin rights, run `openstrike.exe` | | |
+| 2 | No missing-DLL / missing-entry-point dialog | | |
+| 3 | Window opens; `openstrike.log` records GL version ≥ 2.1 and renderer | | |
+| 4 | Test room loads with its textures | | |
+| 5 | Walk, jump, crouch, look around for 60 s | | |
+| 6 | Audio plays, or the log says it is disabled and the game continues | | |
+| 7 | Close with ESC, no `crash.txt` | | |
+| 8 | Steps 1–7 repeated after copying the folder elsewhere | | |
+| 9 | Once `13e` exists: 2-player LAN with a Windows 10 host | n/a (`13e` not built) | — |
+| 10 | Optional: target 310M hardware for `V-12` | | |
 
 ## 15. Definition of done
 

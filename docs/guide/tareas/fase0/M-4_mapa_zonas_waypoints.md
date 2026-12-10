@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `M-4` · Phase 0 — Foundations and Rust migration · Status: ⬜ pending
+- ID: `M-4` · Phase 0 — Foundations and Rust migration · Status: ✅ completed (2026-12-04, repo `0.0.6`)
 - File: `tareas/fase0/M-4_mapa_zonas_waypoints.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -70,13 +70,13 @@ Port the map system to the core crate: a safe loader based on `serde_json` with 
 
 ## 10. Acceptance criteria
 
-- [ ] The test room loads and matches the golden file exactly (counts, bounds, zones, spawns).
-- [ ] All 81 ordered waypoint pairs return the golden paths (same length and same nodes; ties resolved as in the C version).
-- [ ] Every limit and malformed input is an `Err`, never a panic or a truncation (unit tests for each, plus the fuzz target running 60 s without a crash).
-- [ ] `find_path` and the zone queries allocate nothing (`no_alloc` test).
-- [ ] `Map` is heap-allocated by construction and its size is asserted in a test.
-- [ ] Unknown keys in the JSON are ignored (test).
-- [ ] Common Rust gates: `cargo fmt --check` and `cargo clippy -D warnings` clean; tests green on Linux and Windows CI; the Windows 7 build job green (import gate included); no `unsafe` in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`; the `no_alloc` test still passes.
+- [x] The test room loads and matches the golden file exactly (counts, bounds, zones, spawns).
+- [x] All 81 ordered waypoint pairs return the golden paths (same length and same nodes; ties resolved as in the C version).
+- [x] Every limit and malformed input is an `Err`, never a panic or a truncation (unit tests for each, plus the fuzz target running 60 s without a crash).
+- [x] `find_path` and the zone queries allocate nothing (`no_alloc` test).
+- [x] `Map` is heap-allocated by construction and its size is asserted in a test.
+- [x] Unknown keys in the JSON are ignored (test).
+- [x] Common Rust gates: `cargo fmt --check` and `cargo clippy -D warnings` clean; tests green on Linux and Windows CI; the Windows 7 build job green (import gate included); no `unsafe` in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`; the `no_alloc` test still passes.
 
 ## 11. Tests
 
@@ -102,4 +102,23 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start `M-5` or `M-7`.
+
+## 16. Result
+
+- **Status:** ✅ completed — 2026-12-04, repo `VERSION 0.0.6`, guide `3.1.0`.
+- **Commits:** `ce329dd` (module, tests, fixtures, fuzz, CI job), `3642883` (repeat-key tolerance + loader split), `063248f` (clippy/Miri scope), `b958741` (last lint).
+- **CI:** run `47316961497` — every job green: Version check, Generate lockfile, Format (fmt), Lint (clippy), Tests (Linux), Tests (Windows), Miri (UB check), Deny (licenses), Fuzz smoke (map loader), Windows 7 Build, Wine Smoke Test, Legacy C Build, Summary.
+- **Build:** `BUILD: C:/Users/A/Proyectos/openstrike-juego/v0.0.6_2026-12-04_run-47316961497` (`openstrike.exe`, sha256 `361987df13bf1da303d663a2f370a228cc5ccf108e17be751b753e01379b6fc3`).
+- **Files:** `crates/openstrike-core/src/map/{mod,load,zones,waypoints}.rs` (new), `src/lib.rs` (`pub mod map`), `crates/openstrike-core/Cargo.toml` (`serde`, `serde_json`), `Cargo.lock`, `crates/openstrike-core/tests/{map_golden,map_validation}.rs` (new), `tests/no_alloc.rs` (extended), `tests/data/{map_golden,astar_golden}.json` (new), `fuzz/{Cargo.toml,.gitignore,fuzz_targets/fuzz_map_load.rs,corpus/fuzz_map_load/*}` (new crate, outside the workspace), `.github/workflows/ci.yml` (`fuzz-smoke` job), `VERSION`, `CHANGELOG.md`.
+- **Tests:** 50 test cases, all green on Linux and Windows — 29 unit tests (`map/*` zones, waypoints, graph limits and loader tests included), `map_golden` 11, `map_validation` 3, `no_alloc` 4, `math_parity` 2, `determinism` 1. Miri green over the whole suite except one fixture (see findings). `fuzz-smoke` ran 60 s over 5 seed inputs without a crash.
+- **Criteria:** test room loads and matches the golden values (114 vertices, 19 faces, bounds `[-256,0,-256]..[256,192,256]`, 5+5 spawns at `z = ∓180`, all four zones); 81/81 ordered A* pairs match; every limit and malformed input is `Err` (oversized vertices/faces/spawns/waypoints/connections, empty face, non-triangulated face, face range out of bounds, NaN/∞ coordinates, out-of-range connection, asymmetric connection reported by `validate()`); `find_path` and the zone queries allocate nothing; `Map` is heap-allocated and its size is asserted; unknown keys are ignored; `fmt`/`clippy -D warnings` clean; no `unsafe`.
+
+### Findings and decisions
+
+1. **The test room repeats a JSON key.** `assets/maps/sala_prueba.json` declares `light` twice inside one face (line 220); serde's derived `Deserialize` refused it (`duplicate field`). A hand-written `Deserialize for RawFace` now keeps the **first** value and ignores the rest, which is what the C prescan did. Duplicate keys outside faces remain a serde error. The alternative — editing the asset — was rejected because the map format is shared and out of scope.
+2. **The golden traces had to be derived, not copied.** `golden/` is gitignored and the `golden-check` CI job uploads no artifact, so `M-4` derived `tests/data/{map_golden,astar_golden}.json` with a float32-faithful reimplementation (`Math.fround`) of `legacy-c/tests/golden_dump.c` (`dump_map`, `dump_astar`) and `waypoints.c`. **Recommendation:** make `golden-check` upload the traces so `M-5`/`M-6` compare against the C output itself instead of a reimplementation.
+3. **The test room exercises no A* intermediate nodes.** All 81 ordered pairs are direct (`[a,b]`) or self (`[a]`), so no cost tie is broken by the golden data. A map with chained nodes is needed to pin the tie-breaking rule (`M-5`/`16a`).
+4. **Stack safety.** The tables live in `Box<[MapVertex; 65_536]>` / `Box<[MapFace; 4_096]>` built with `vec![…].into_boxed_slice()` + `Box<[T; N]>::try_from`, so no 2.3 MB temporary ever sits on the stack; the `Map` handle is a few KB and carries the 8 KB inline waypoint graph.
+5. **Miri scope.** The 65k-vertex limit fixture is `#[cfg(not(miri))]`: it takes tens of minutes under the interpreter and was making the job time out in practice. Linux and Windows run it; the rest of the suite (including `no_alloc` and both golden tests) runs under Miri (≈ 5 min).
+6. **Stricter than C on purpose.** The C loader skipped extra items silently; the Rust loader returns `Err` for every limit violation. None of the shipped assets trips it, but a map that relied on silent skipping would now fail.
 

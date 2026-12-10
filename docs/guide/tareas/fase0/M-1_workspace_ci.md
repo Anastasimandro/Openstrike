@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `M-1` · Phase 0 — Foundations and Rust migration · Status: ⬜ pending
+- ID: `M-1` · Phase 0 — Foundations and Rust migration · Status: ✅ done — the board in `02_TAREAS.md` is the record of the completion
 - File: `tareas/fase0/M-1_workspace_ci.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.

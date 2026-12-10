@@ -1,6 +1,6 @@
 # 00_ORDEN_IMPLEMENTACION — Waves, dependencies and critical path
 
-> 79 executable tasks, grouped in waves. A wave only starts when its dependencies
+> 85 executable tasks, grouped in waves. A wave only starts when its dependencies
 > are ✅. Inside a wave, tasks can run in parallel across different sessions.
 > **Each session runs a single task.**
 >
@@ -25,12 +25,16 @@
 | **H** | `M-9` Main loop and **parity gate** | `M-6`, `M-7`, `M-8` |
 | **I** | `W7-1` Manual Windows 7 verification | `M-9` |
 | **J** | `M-10` Retire the C code (user authorisation) | `M-9`, `W7-1` |
+| **inserted** | `M-6b` test-room geometry · `M-6c` head clearance (⛔ `PD-5`) · `M-6d` positional resolution · `M-9b` `H-13` measurement · `HULL-1` hull pass · `HULL-2` close the hull pass | `M-6` · `M-6b` · `M-6b` · `M-9` · `M-6d` · `HULL-1` |
 
-Count: 15 tasks (`VER-01`, 11 `M-*`, 2 infrastructure, 1 verification).
+Count: 21 tasks (`VER-01`, 11 `M-*`, the 4 later `M-*` insertions, 2 `HULL-*`, 2 infrastructure, 1 verification).
 `W7-1` may run in parallel with the first waves of the game phases; it must be ✅
 before `M-10` and before `REL-01`.
 
-**Global gate:** no task of waves 0–11 below starts before `M-9` is ✅.
+**Global gate:** no task of waves 0–11 below starts before `M-9` is ✅ — met on
+2026-12-07. The user authorised **phases 2–4** on 2026-12-08 (`D-49`), so the game
+waves below are open; `W7-1` (⛔, no Windows 7 environment) and `M-10` keep their
+own gates and `W7-1` is still required before `REL-01`.
 
 ---
 
@@ -157,7 +161,7 @@ before `M-10` and before `REL-01`.
 ## 3. Count
 
 ```text
-Migration waves A–J (incl. VER-01, I-1, I-2, W7-1) ... 15
+Migration waves A–J (incl. VER-01, I-1, I-2, W7-1 and the 6 inserted tasks) ... 21
 Wave 0:    3
 Wave 1:    5
 Wave 2:    4
@@ -171,11 +175,11 @@ Wave 9:    4
 Wave 10:   1
 Wave 11:   1
 -------------------------------------------
-Total:    79 executable tasks
+Total:    85 executable tasks
 ```
 
 Plus `8f` deferred to v1.1 (not in the waves) and 15 completed in the legacy C.
-Total units: 95.
+Total units: 101.
 
 ## 4. Critical path
 

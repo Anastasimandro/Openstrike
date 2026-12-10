@@ -117,7 +117,8 @@ Not requirements of the first version, but recorded as future improvements in
 OpenStrike v1 is considered built when:
 
 1. It builds cleanly in CI for Windows 7+ and Linux, with
-   `cargo clippy -- -D warnings` and no `unsafe` in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`.
+   `cargo clippy -- -D warnings` and no `unsafe` in the core crate
+   (`C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`).
 2. Offline play allows completing a match with bots on all five maps.
 3. Multiplayer allows 10 real players on LAN/Radmin with smooth movement,
    reliable shots and coherent rounds.
@@ -143,14 +144,14 @@ code map is in `03_CODIGO_MAP.md`.
 
 | Component | Choice | State |
 |---|---|---|
-| Language | Rust, pinned nightly + `build-std` for the Windows 7 target | **Migration in progress** (`VER-01`, `M-0` … `M-10`) |
-| Window/input | SDL2 2.28.x (`sdl2` crate; Windows libs vendored) | Legacy C: integrated; Rust: pending (`M-6`) |
-| Render | OpenGL 2.1 + GLSL 1.20 (`gl` crate) | Legacy C: integrated; Rust: pending (`M-6`) |
-| Physics | Own `pmove` | Legacy C: 5a/5b/5c closed; Rust: pending (`M-5`) |
-| Maps | Own JSON + zones + waypoints (`serde_json`) | Legacy C: test room; Rust: pending (`M-4`) |
-| Images | `image` crate (PNG only) | Legacy C used `stb_image`; textures live on `origin/main` only |
-| Audio | SDL2_mixer | Legacy C: 6a done; Rust: pending (`M-7`) |
-| Text/HUD | SDL2_ttf + own HUD | Pending (7a) |
+| Language | Rust, pinned nightly + `build-std` for the Windows 7 target | **Migration done up to `M-9`**; `M-10` and `W7-1` open; phases 2–4 authorised (`D-49`) |
+| Window/input | SDL2 2.28.x (`sdl2` crate; Windows libs vendored) | Legacy C: integrated; Rust: done (`M-7`, `M-9`) |
+| Render | OpenGL 2.1 + GLSL 1.20 (`gl` crate) | Legacy C: integrated; Rust: done (`M-7`) |
+| Physics | Own `pmove` | Legacy C: 5a/5b/5c closed; Rust: done (`M-5`, `M-6`, `M-6d`, `HULL-1`) |
+| Maps | Own JSON + zones + waypoints (`serde_json`) | Legacy C: test room; Rust: done (`M-4`) |
+| Images | `image` crate (PNG only) | Legacy C used `stb_image`; Rust: done (`M-7`, PNG textures with a checkerboard fallback) |
+| Audio | SDL2_mixer | Legacy C: 6a done; Rust: done (`M-8`, `6b`) |
+| Text/HUD | SDL2_ttf + own HUD | Done: text `7a-1`, shapes `7a-2`, basic HUD `7b`; radar, timer and menus pending |
 | Network | `rusty_enet` 0.4.x (ENet 1.3.18) | Pending (13a) |
 | CI | GitHub Actions | Legacy: Linux/Windows C build; Rust pipeline: `M-1`/`M-2` |
 | Local toolchain | Not installed | Verification is CI-first |

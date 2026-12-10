@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `M-6` · Phase 0 — Foundations and Rust migration · Status: ⛔ blocked until PD-1 (`SV_STEPSIZE` 18 vs 32) is resolved by the user
+- ID: `M-6` · Phase 0 — Foundations and Rust migration · Status: ✅ done (PD-1 resolved by the user as `D-47`: 18 u)
 - File: `tareas/fase0/M-6_pmove_paridad.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.

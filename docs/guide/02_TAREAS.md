@@ -10,8 +10,8 @@
 
 ## 1. Inventory arithmetic
 
-> Guide 3.9.5 recounts the board: it listed 79 executable tasks while `M-6b`, `M-6c`,
-> `M-6d` and `M-9b` had already been added (83), and `HULL-1`/`HULL-2` make 85.
+> Guide 3.10.0 recounts the board: it said 79 executable tasks while `M-6b`, `M-6c`, `M-6d` and
+> `M-9b` were already listed (83); `HULL-1` and `HULL-2` make 85 and 101 units in total.
 
 ```text
 Completed in legacy C (historical) ...... 15
@@ -403,7 +403,7 @@ Rules:
 | Versioning system | Every task report | **Decided** (D-45); created by `VER-01` |
 | Windows 7 support | Build, release | **Decided** (D-33); verified by `M-2` and `W7-1` |
 | `SV_STEPSIZE` 18 vs 32 | `M-6`, `5a-3` semantics, maps | **Resolved**: **18** u, the value of `06` (PD-1 closed by `D-47`) |
-| Nightly pin date | `M-1`, `M-2` | **OPEN — PD-2** (decided by the `M-2` spike) |
+| Nightly pin date | `M-1`, `M-2` | **Resolved**: `nightly-2026-10-14` (`D-46`, chosen by the `M-2` spike; PD-2 closed) |
 | Windows 7 environment for the manual checklist | `W7-1`, and through it `M-10` and `REL-01` | **OPEN**: needs a real Windows 7 SP1 x64 machine or VM with GL 2.1, or the user's own run of the checklist; no agent can produce that evidence |
 | Game implementation beyond the migration (former "Phase H") | Phases 2–4 | **Resolved**: authorised by the user 2026-12-08 (`D-49`); phases 2–4 open, first unit `6b` |
 

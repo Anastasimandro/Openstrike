@@ -3,17 +3,25 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
-## [3.9.5] — 2026-12-09
-- `HULL-1` recorded (repo `0.0.25`): new decision `D-50` (hull pass of the collision
-  behind `PhysPlayer::hull_pass`, the 14 golden traces untouched), the retrospective
-  card `tareas/fase0/HULL-1_pasada_cilindro.md` with the six mistakes made, and the
-  `HULL-1` table of `03_CODIGO_MAP.md`.
-- New task `HULL-2` (⬜): `tareas/fase0/HULL-2_cierre_colision.md`, written step by step
-  for a smaller executor (CI check of `6020013`, an observable 1,024-candidate cut, a
-  corner test on the real room).
-- Board recounted: 85 executable tasks, 101 units (it said 79 and 95 while `M-6b`,
-  `M-6c`, `M-6d` and `M-9b` were already listed). `D-48` and `D-49` are still quoted
-  by the board without an entry in `07_DECISIONES.md`; only the user can write them.
+## [3.10.0] — 2026-12-10
+- **For executors that are smaller models.** New `11_GUIA_EJECUTOR.md` (one-page playbook: ten
+  rules, reading plan, how to read a card, work loop with the `gh` commands, safe editing, stop
+  table, red-CI procedure, evidence rule, report template, final self-check) and
+  `12_TRAMPAS_CONOCIDAS.md` (the real mistakes of finished tasks and the rule each one left).
+  `AGENTS.md` §2/§3 and `00_INDICE.md` list them; `PROMPT.md` gains §8 (strict executor prompt),
+  §9 (independent reviewer prompt) and §10 (red CI prompt); `09_GLOSARIO.md` gains the terms of the
+  hull pass, golden trace, parity gate, executor and mutation check.
+- `HULL-1` recorded (repo `0.0.25`, commit `6020013`): decision `D-50` (hull pass of the collision
+  behind `PhysPlayer::hull_pass`, the 14 golden traces untouched), the retrospective card
+  `tareas/fase0/HULL-1_pasada_cilindro.md` (with the six mistakes made) and the `HULL-1` table of
+  `03_CODIGO_MAP.md`. New task `HULL-2` (⬜): CI check of `6020013`, an observable 1,024-candidate
+  cut and a corner test on the real room, written step by step and dry-run before it was published.
+- Board recounted: 85 executable tasks, 101 units (it said 79 and 95 while `M-6b`, `M-6c`, `M-6d`
+  and `M-9b` were already listed); `00_ORDEN_IMPLEMENTACION.md` lists the six inserted tasks.
+- Stale text fixed: status lines of `M-0`, `M-1`, `M-2`, `M-5`, `M-6`, `M-9b`, `VER-01`; `PD-2`
+  shown as open although `D-46` resolved it; `08_HIPOTESIS_PRUEBAS.md` §7 ("no measurements",
+  `H-13` is measured); the component table of `00_CONTEXTO.md` §6; a path glued into a sentence of
+  `00_CONTEXTO.md` §5; `AGENTS.md` §9 and `00_INDICE.md` quoting guide `3.1.0`.
 
 ## [3.9.4] — 2026-12-08
 - `7b` implemented (repo `0.0.20`), fourth unit of `D-49`: the basic HUD.

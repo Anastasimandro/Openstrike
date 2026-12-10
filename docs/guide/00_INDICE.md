@@ -54,7 +54,9 @@
 | `08_HIPOTESIS_PRUEBAS.md` | Hypotheses, metrics and measurement protocol |
 | `09_GLOSARIO.md` | Shared vocabulary and legacy-name map |
 | `10_VERSIONES.md` | Versioning of guide, repo and builds; bump rules; versioned build download |
-| `VERSION`, `CHANGELOG.md` | Guide version (`3.1.0`) and history |
+| `11_GUIA_EJECUTOR.md` | One-page playbook for the agent that runs a task: reading plan, work loop, stop table, evidence rule, report |
+| `12_TRAMPAS_CONOCIDAS.md` | Real mistakes of finished tasks and the rule each one left (read §0 every session) |
+| `VERSION`, `CHANGELOG.md` | Guide version and history |
 | `PROMPT.md` | Start, query and recovery prompts |
 | `MIGRACION.md` | What was kept, changed and removed, and why (v2 → v3) |
 | `RECONCILIACION.md` | Inventory and correspondence of sheets/tasks |

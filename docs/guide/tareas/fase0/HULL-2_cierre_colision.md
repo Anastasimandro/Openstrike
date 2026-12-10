@@ -98,9 +98,6 @@ left three loose ends. This task closes exactly these, in this order:
 - Any golden JSON, `EXPECTED_TRACE_HASH`, `legacy-c/**`, `06_REFERENCIA_GAME.md`.
 - Player–player collision, the renderer, the HUD, `main.rs`.
 - Rewriting `block_walls`, the cylinder pass or any `HULL-1` constant.
-- `D-48` and `D-49` are quoted by the board but are **not written** in
-  `07_DECISIONES.md` (a known documentation gap). Do not write them: only the user
-  can say what they decided. Mention it in the report.
 
 ## 9. Implementation plan
 
@@ -353,8 +350,7 @@ results differ, you deviated from the text: compare line by line before changing
 - `PhysPlayer` is `Copy` and compared with `PartialEq` in determinism tests; the new
   field must be in `Default` or nothing compiles.
 - Known and untouched: the 20 u step-up jump; silent loss of every triangle beyond the
-  cap (reported now, still dropped); no player–player collision; `D-48`/`D-49` missing
-  from `07_DECISIONES.md`.
+  cap (reported now, still dropped); no player–player collision.
 
 ## 13. Documentation to update
 

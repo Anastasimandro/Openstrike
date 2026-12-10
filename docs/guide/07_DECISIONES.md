@@ -321,6 +321,57 @@ Consequences, applied by `M-6`:
 
 Source: `tareas/fase0/M-6_pmove_paridad.md`, `02_TAREAS.md` §10.
 
+### D-48 — H-13 is measured by the new task `M-9b` (PD-6 resolved, 2026-12-07)
+**Resolution (2026-12-07, by the user): option A of `PD-6`.** Gate item 5 of
+`M-9` (`H-13`) needs C-vs-Rust timing and the C reference has no instrument. The
+user authorises one measurement task with these limits, which is what keeps it
+compatible with the freeze of `D-36`:
+
+- **`legacy-c/**` stays frozen for behaviour.** `M-9b` may **add**
+  `legacy-c/tests/bench.c` and one target in `legacy-c/CMakeLists.txt`; it
+  **compiles** the frozen `.c`/`.h` of `legacy-c/src/` and never edits one. A
+  defect found in the C code while measuring is reported as a finding, not fixed
+  there.
+- **Rust instrument:** a `--bench` flag in `crates/openstrike/src/main.rs`, next
+to `--selftest`. No dependency is added (`05_REFERENCIA_LIBS.md` is untouched).
+- **Same workload on both sides:** the test room, 10,000 ticks and 3,840 frames
+  (60 s at 64 Hz) of the accumulator of `main.c`/`main.rs`, warm-up excluded, at
+  least 3 runs each on one machine, which the table in
+  `08_HIPOTESIS_PRUEBAS.md` names.
+- **What is compared:** the CPU loop (yaw/pitch, wish direction, `phys_tick`,
+  jump edge, camera). The renderer, `SDL_GL_SwapWindow` and the window are
+  **excluded on both sides**, because the C reference cannot render without a
+  display either. GPU frame pacing and the target hardware stay with `V-12`
+  (H-02, H-17).
+- **Builds:** C at `-O2` with `SV_STEPSIZE=18` (the value of `D-47`, so both
+  simulations do the same step-up work); Rust with the release profile of
+  `Cargo.toml` (`lto = "thin"`, `codegen-units = 1`, `opt-level = 3`). The table
+  states both.
+- **Threshold unchanged:** Rust ≤ 1.10 × C on tick time **and** on frame time. If
+  it is not met, `M-9` stays 🟡 and a performance task is opened; the numbers are
+  recorded as they come out, never adjusted.
+
+Source: `tareas/fase0/M-9b_medicion_h13.md`, `08_HIPOTESIS_PRUEBAS.md` H-13.
+
+### D-49 — Phases 2–4 authorised (PD-3 resolved, 2026-12-08)
+**Resolution (2026-12-08, by the user):** with the parity gate `M-9` ✅ (D-48), the
+user authorises starting **phases 2–4** (the old "Phase H"). The game waves of
+`tareas/00_ORDEN_IMPLEMENTACION.md` §2 are open from this session; the board is
+walked in order, so the first startable unit is `6b` (positional audio, `M-8` ✅).
+
+- **What does not change:** one session = one task (D-01); every task keeps its
+dependencies and its §7 scope; the invariants of `00_CONTEXTO.md`,
+`06_REFERENCIA_GAME.md` and the freeze of `D-36` stay as they are; no dependency
+is added and no test is relaxed.
+- **Still blocked, and not resolved by this authorisation:** `W7-1` (⛔, no Windows 7
+  environment) and through it `M-10` and `REL-01`; `M-6c` behind `PD-5`; `10c`
+  behind `PD-4`.
+- **Phase closing** keeps its criteria (`tareas/00_ORDEN_IMPLEMENTACION.md` §7):
+  phase 0 closes with `W7-1` ✅, phase 2 with the playable offline match, phase 3
+  with `13e`, phase 4 with the five maps and `20`.
+
+Source: `02_TAREAS.md` §5–§7, `tareas/00_ORDEN_IMPLEMENTACION.md` §1–§2.
+
 ### D-50 — Hull pass of the collision, layered over the frozen tick (`HULL-1`)
 **Resolution (2026-12-09, by the user):** after a review of the ray-based collision
 the user asked to fix it ("Arreglarlo hazlo lo mejor posible"). The player box now
@@ -358,7 +409,6 @@ Source: `tareas/fase0/HULL-1_pasada_cilindro.md`, `tareas/fase0/HULL-2_cierre_co
 | ID | Question | Recommendation | Blocks |
 |---|---|---|---|
 | **PD-5** | A standing player walking into a space shorter than the box (`F-31`): **block** the movement so the crouch key is the only way in, or **auto-crouch** and let the player in | **Block** (option A of `M-6c`): no new rule, the box height stays the one the crouch key produces, and switching to auto-crouch later is additive. Auto-crouch needs the 8-tick transition to still apply or it teleports the head | `M-6c` |
-| **PD-3** | Authorisation to start phases 2–4 (the old "Phase H") after the migration | The user decides when `M-9` is ✅ | Phases 2–4 |
 | **PD-4** | Confirm D-42 (defuse progress lost) | Confirm | `10c` |
 
 How to resolve one: the user answers; the agent records it as a new `D-xx`, edits

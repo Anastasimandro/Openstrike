@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `M-5` · Phase 0 — Foundations and Rust migration · Status: ⬜ pending
+- ID: `M-5` · Phase 0 — Foundations and Rust migration · Status: ✅ done — the board in `02_TAREAS.md` is the record of the completion
 - File: `tareas/fase0/M-5_colision_broadphase.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -64,12 +64,12 @@ Port the collision queries (floor, walls, step-up, ceiling) and **integrate the 
 
 ## 10. Acceptance criteria
 
-- [ ] Golden parity within `1e-3` for every recorded floor, wall and step-up case.
-- [ ] The broadphase equals brute force on all 10,000 random queries (identical hit triangle and `t` within `1e-4`).
-- [ ] The 50,000-triangle synthetic map meets the 5 % candidate bound.
-- [ ] Queries allocate nothing (`no_alloc`) and the map bounds are not hard-coded anywhere.
-- [ ] An empty or null-like map (zero faces) returns "no hit" without panicking.
-- [ ] Common Rust gates: `cargo fmt --check` and `cargo clippy -D warnings` clean; tests green on Linux and Windows CI; the Windows 7 build job green (import gate included); no `unsafe` in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`; the `no_alloc` test still passes.
+- [x] Golden parity within `1e-3` for every recorded floor, wall and step-up case.
+- [x] The broadphase equals brute force on all 10,000 random queries (identical hit triangle and `t` within `1e-4`).
+- [x] The 50,000-triangle synthetic map meets the 5 % candidate bound.
+- [x] Queries allocate nothing (`no_alloc`) and the map bounds are not hard-coded anywhere.
+- [x] An empty or null-like map (zero faces) returns "no hit" without panicking.
+- [x] Common Rust gates: `cargo fmt --check` and `cargo clippy -D warnings` clean; tests green on Linux and Windows CI; the Windows 7 build job green (import gate included); no `unsafe` in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`; the `no_alloc` test still passes.
 
 ## 11. Tests
 
@@ -96,4 +96,23 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start `M-6`.
+
+## 16. Result
+
+- **Status:** ✅ completed — 2026-12-04, repo `VERSION 0.0.7`, guide `3.1.0`.
+- **Commits:** `b1a1bc7` (physics module, tests, fixture, version bump), `ac167be` (float-order allow, unused `mut`), `52e104c` (test vectors), `b6118b5` (allocation-test probe), `9e5fb2e` (Miri-safe sweeps), `6a9d771` (ray-hit share).
+- **CI:** run `47353802822` — every job green: Version check, Generate lockfile, Format (fmt), Lint (clippy), Tests (Linux), Tests (Windows), Miri (UB check), Deny (licenses), Fuzz smoke (map loader), Windows 7 Build, Wine Smoke Test, Legacy C Build, Summary.
+- **Build:** `BUILD: C:/Users/A/Proyectos/openstrike-juego/v0.0.7_2026-12-04_run-47353802822` (`openstrike.exe`, sha256 `f64f7145fa73248501a075791ccd99b25aa58e833b35e2842d3c55d83bca4b7c`).
+- **Files:** `crates/openstrike-core/src/physics/{mod,collision,broadphase}.rs` (new), `src/lib.rs` (`pub mod physics`), `crates/openstrike-core/tests/collision.rs` (new, 11 tests), `tests/data/collision_golden.json` (new), `tests/no_alloc.rs` (extended), `VERSION`, `Cargo.toml`, `CHANGELOG.md`.
+- **Tests:** 65 test cases, all green on Linux and Windows — 32 unit tests (`physics` constants included), `collision` 11, `no_alloc` 4, `determinism` 1, `map_golden` 11, `map_validation` 2, `math_parity` 4. Miri green over the whole suite with the 50,000-triangle case gated and the randomised sweeps reduced under `cfg(miri)`.
+- **Criteria:** the floor grid (81 cases), walls (6) and step-up (4) reproduce the C trace; 10,000 random rays give the same triangle, `t` and normal as the brute-force path; 1,000 random boxes give a superset, and floor/walls/step-up plus 2,000 corner pushes agree at cell sizes 16 and 32; the 50,000-triangle soup stays under 5 % of the candidates; every query allocates nothing; the grid is built from the map bounds alone (no `512 × 512 × 192` constant anywhere); an empty map reports no hit without panicking; `fmt`/`clippy -D warnings` clean; no `unsafe`.
+
+### Findings and decisions
+
+1. **The golden trace was derived, not copied.** `golden/collision.json` does not exist (the directory is gitignored and `golden-check` uploads no artifact), so the 91 cases were distilled with a float32-faithful reimplementation (`Math.fround`) of `legacy-c/src/physics/collision.c` and `broadphase.c`. The independently derived values were cross-checked against the fixture before pushing, boundary case included. **Recommendation (open since `M-4`):** make `golden-check` upload the traces so `M-6` compares against the real C output.
+2. **Wall parity case 2 sits on the boundary.** Its distance is exactly `t = 16 = PLAYER_RADIUS`, so `t >= RADIO_JUGADOR` decides it: the case reports "not blocked", and a one-ULP change would flip it. Both step sizes (18 and 32, finding PD-1) give the same answer, so the result does not depend on the one `M-6` keeps.
+3. **The broadphase replaces the C design.** The C grid was fixed at `512 × 512 × 192` cells and unused; the Rust grid is derived from `Map::bounds_min/max` (cell edge `max(largest extent / 64, 2 × PLAYER_RADIUS)`, 32 on the test room), stores `u32` triangle indices in compact per-cell lists (`starts` + `indices`) and precomputes each triangle's normal and AABB. Queries go through visitors and never allocate; `build_brute_force` is the same code over a single cell, which is what makes the equivalence tests strong.
+4. **`clippy::suboptimal_flops` is allowed on both modules.** Clippy wants `mul_add` in the cell and ray arithmetic, but FMA rounds differently from the frozen C and would break the bit parity — the same reason `math.rs` already carries the allow.
+5. **Miri scope.** The 50,000-triangle case is `#[cfg(not(miri))]` and the randomised counts are reduced under `cfg(miri)`, the way `map_golden.rs` handles its own heavy fixture; the equivalence checks still run under Miri (~ 3 min).
+6. **Candidate cap.** `block_walls` gathers wall candidates into a fixed `[u32; 1024]` and sorts them to reproduce the C map order (two pushes of a corner do not commute). A query touching more than 1,024 walls would drop the excess; no shipped map comes close (reported as a finding, not a silent claim).
 
