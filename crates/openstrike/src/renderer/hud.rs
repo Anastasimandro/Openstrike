@@ -788,7 +788,7 @@ mod tests {
         assert_eq!(closed[3], [cx + 4.0, cy, cx + 11.0, cy]);
         // The gap keeps the middle of the screen free for aiming, even with the
         // dark outline: half the outlined thickness is 2 px, the gap is 4 px.
-        let half_outlined = 0.5 * (HUD_CROSSHAIR_THICKNESS + HUD_CROSSHAIR_OUTLINE);
+        let half_outlined = f32::midpoint(HUD_CROSSHAIR_THICKNESS, HUD_CROSSHAIR_OUTLINE);
         assert!(half_outlined < 4.0);
         for arm in closed {
             for thickness in [

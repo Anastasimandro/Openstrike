@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [0.0.29] — 2026-12-10
+- Second `clippy::manual_midpoint` of the pinned nightly, in the HUD test (`hud.rs`): the first
+  error had hidden it (clippy stops at the first failing crate). Now `f32::midpoint`.
+
 ## [0.0.28] — 2026-12-10
 - Fix the red `Lint (clippy)` job that `HULL-1` (`0.0.25`) left on `main`: the pinned nightly's
   `clippy::manual_midpoint` flagged `0.5 * (low + high)` in `wall_contact`; it is `f32::midpoint`
