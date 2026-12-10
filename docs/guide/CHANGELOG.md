@@ -3,6 +3,18 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.9.5] — 2026-12-09
+- `HULL-1` recorded (repo `0.0.25`): new decision `D-50` (hull pass of the collision
+  behind `PhysPlayer::hull_pass`, the 14 golden traces untouched), the retrospective
+  card `tareas/fase0/HULL-1_pasada_cilindro.md` with the six mistakes made, and the
+  `HULL-1` table of `03_CODIGO_MAP.md`.
+- New task `HULL-2` (⬜): `tareas/fase0/HULL-2_cierre_colision.md`, written step by step
+  for a smaller executor (CI check of `6020013`, an observable 1,024-candidate cut, a
+  corner test on the real room).
+- Board recounted: 85 executable tasks, 101 units (it said 79 and 95 while `M-6b`,
+  `M-6c`, `M-6d` and `M-9b` were already listed). `D-48` and `D-49` are still quoted
+  by the board without an entry in `07_DECISIONES.md`; only the user can write them.
+
 ## [3.9.4] — 2026-12-08
 - `7b` implemented (repo `0.0.20`), fourth unit of `D-49`: the basic HUD.
   `core/src/hud_state.rs` (new) holds the read-only state one interface frame

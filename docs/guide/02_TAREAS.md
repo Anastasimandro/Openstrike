@@ -1,4 +1,4 @@
-# 02_TAREAS — Board of the 95 units
+# 02_TAREAS — Board of the 101 units
 
 > Single status board. Every row links to its task file, which is the
 > executable document. One AI session = one task = one file.
@@ -10,12 +10,15 @@
 
 ## 1. Inventory arithmetic
 
+> Guide 3.9.5 recounts the board: it listed 79 executable tasks while `M-6b`, `M-6c`,
+> `M-6d` and `M-9b` had already been added (83), and `HULL-1`/`HULL-2` make 85.
+
 ```text
 Completed in legacy C (historical) ...... 15
-Executable (Rust track) ................. 79
+Executable (Rust track) ................. 85
 Deferred to v1.1 ........................  1
 -------------------------------------------
-Total units ............................. 95
+Total units ............................. 101
 ```
 
 - The 15 completed tasks are done **in C** (`legacy-c/`). They are listed in
@@ -23,7 +26,7 @@ Total units ............................. 95
   **ported** by the `M-*` tasks. (The previous board counted 12 as completed
   while three more — `2b`, `5c`, `6a` — were already ✅ inside the executable
   count; that inconsistency is fixed here.)
-- The 79 executable tasks are: 12 foundation/migration tasks (`VER-01`, `M-0` … `M-10`), 22 from
+- The 85 executable tasks are: 18 foundation/migration tasks (`VER-01`, `M-0` … `M-10`, plus the later `M-6b`, `M-6c`, `M-6d`, `M-9b`, `HULL-1`, `HULL-2`), 22 from
   phase 2, 18 from phase 3, 23 from phase 4, 3 infrastructure tasks,
   1 release task. They are spread over the waves of
   `tareas/00_ORDEN_IMPLEMENTACION.md`.
@@ -34,14 +37,14 @@ Total units ............................. 95
 Check by phase:
 
 ```text
-Phase 0 (foundations + Rust) . 12
+Phase 0 (foundations + Rust) . 18
 Phase 2 (systems) ........... 22
 Phase 3 (network) ........... 18
 Phase 4 (content) ........... 23
 Infrastructure ..............  3
 Release .....................  1
 -----------------------------------
-Total executable ............ 79
+Total executable ............ 85
 ```
 
 ---
@@ -109,6 +112,8 @@ Rules:
 | `M-6b` | Test room: geometry vs the waypoint graph (the 32 u box crossed the edge `3 ↔ 4`) | `M-4`, `M-5`, `M-6` | ✅ | `tareas/fase0/M-6b_cuarto_pruebas_geometria.md` |
 | `M-6c` | Head clearance: a standing player cannot walk into a low space (`F-31`) | `M-6b`, **PD-5** | ⛔ | `tareas/fase0/M-6c_holgura_techo.md` |
 | `M-6d` | Positional resolution: a player inside geometry is pushed out (`F-32`) | `M-6b` | ✅ | `tareas/fase0/M-6d_resolucion_spawn.md` |
+| `HULL-1` | Hull pass: the box collides as a box (corners, slope limit, ledge, head, fast fall, step clearance) behind `hull_pass` (`D-50`) | `M-6d` | ✅ | `tareas/fase0/HULL-1_pasada_cilindro.md` |
+| `HULL-2` | Close `HULL-1`: CI check, observable 1,024-candidate cut, corner test on the real room | `HULL-1` | ⬜ | `tareas/fase0/HULL-2_cierre_colision.md` |
 | `M-7` | Platform glue and renderer: window, GL 2.1 loader, shaders, map draw, PNG textures | `M-4`, `M-2` | ✅ | `tareas/fase0/M-7_plataforma_renderer.md` |
 | `M-8` | Audio port with non-fatal initialisation | `M-7` | ✅ | `tareas/fase0/M-8_audio.md` |
 | `M-9` | Main loop at 64 Hz, input and the parity gate | `M-6`, `M-7`, `M-8` | ✅ | `tareas/fase0/M-9_bucle_y_puerta_paridad.md` |

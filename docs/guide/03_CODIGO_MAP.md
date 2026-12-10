@@ -102,6 +102,7 @@ Openstrike/
 | `core/src/physics/{mod,collision,broadphase}.rs` | ✅ created | `M-5` |
 | `core/src/physics/{pmove,log}.rs` | ✅ created | `M-6` |
 | `core/tests/penetration.rs` | ✅ created | `M-6d` |
+| `core/tests/hull.rs` (11 tests); edits in `physics/{collision,pmove,mod}.rs`, `tests/{physics,no_alloc}.rs` | ✅ created / edited | `HULL-1` |
 | `app/src/lib.rs` (library target the integration tests drive) | ✅ created | `M-7` |
 | `app/src/platform/{mod,gl,window}.rs`, `app/src/renderer/{mod,batch,textures}.rs` | ✅ created | `M-7` |
 | `app/tests/gl_smoke.rs`, `app/tests/support/counting_alloc.rs`, CI job `gl-smoke` | ✅ created (text block added by `7a-1`) | `M-7` |
@@ -216,6 +217,21 @@ Openstrike/
 | Tests | `tests/penetration.rs`: both `x` faces and both `z` faces of the 32 u box, an open spawn untouched, a box whose axis is on a wall face pushed exactly one radius, the velocity filter, floors and ceilings on a synthetic grid, and the triangle bound. `tests/no_alloc.rs` runs the query inside `assert_no_alloc`; `tests/physics.rs` still proves the tick's traces are unchanged |
 | Not covered | The tick still resolves nothing by itself (parity), there is no moving geometry yet, and a box that no longer straddles a face (buried deeper than one radius) is left alone instead of being pushed through the brush |
 | CI | run `47521063365` on `b262841`: all twelve jobs green (fmt, clippy, both test jobs, Miri, deny, fuzz smoke, win7, Wine, Linux) |
+
+### HULL-1 — hull pass of the collision (implemented, repo `0.0.25`, 2026-12-09, `D-50`)
+
+| Item | Real API / value |
+|---|---|
+| Design | A second pass **layered on the C tick**; the 14 `physics_step18` traces and `EXPECTED_TRACE_HASH` are unchanged because the golden and hash tests set `hull_pass = false` |
+| `PhysPlayer::hull_pass: bool` | Default `true` (`PhysPlayer::at` and `Default`). Gates only ledge support (`rim_floor`) and the head (`block_ceiling`): the two fixes the C trace contradicts. Corners, slope limit, fast fall and step clearance are always on |
+| `physics::{WALKABLE_NORMAL_Y_MIN, STEEP_NORMAL_Y_MAX, FLOOR_SUPPORT_RADIUS, HEAD_RAY_SPREAD, STEP_CLEARANCE_TOLERANCE}` | `0.7` · `STEEP_NORMAL_Y_MAX` (read it in `mod.rs`) · `15.0` · `11.0` · `1.0` |
+| `collision::block_walls` | Now also runs a **cylinder pass** (`push_out_of_corners`, `wall_contact`, `horizontal_gap`): faces with `\|n.y\| < 0.7` are clipped to `[feet + 2, feet + box − 2]` into a stack `Polygon` (≤ 5 vertices, Sutherland–Hodgman); the closest point to the axis on the XZ plane gives a push of `PLAYER_RADIUS − gap`. It acts only when the axis is in front of the face plane (`normal · (middle − v0) > 0`) and the player moves into it |
+| `collision::detect_floor_swept(bp, pos, box, fall, rim_support)` | Floor ray whose origin is `max(box · 0.5, fall + 1)` above the feet, so only falls longer than 35 u change anything; `rim_support` enables `rim_floor` (flat floors `n.y ≥ 0.95` within 15 u of the axis). `detect_floor` stays as the wrapper (`fall = 0`, rim on) |
+| `collision::block_ceiling(bp, &mut pos, &mut vel, old_y, box)` | Five vertical head rays from `old_y + box − 1`; clamps `pos.y` under the ceiling (never below `old_y`) and zeroes `vel.y`. Called in `tick` right after integration, only when `hull_pass` |
+| `collision::try_step_up` | Now asks `has_room` before moving: `lowest_ceiling_above` must leave the crouch height free and `max_wall_overlap` must be ≤ `STEP_CLEARANCE_TOLERANCE`. It still moves 20 u ahead in one tick (as C) |
+| Walkable limit | Floor rays skip faces with `normal.y < 0.7` (about 45°); faces in `[0.3, 0.7)` are walls for the cylinder pass |
+| Tests | `tests/hull.rs` (11): convex corner, wall end, thin band, doorway, rim, edge through the tick, steep and walkable slope, head under a ceiling, fast fall (both `hull_pass` values), step under a low ceiling. `tests/no_alloc.rs` runs `detect_floor_swept` and `block_ceiling` inside `assert_no_alloc`. `tests/physics.rs`: `ramps_are_climbed_and_descended` walks 100 ticks (was 60) |
+| Not covered | The 20 u step-up jump; the silent cut at `BLOCK_MAX_CANDIDATES = 1024` (`HULL-2`); player–player collision; no hand test in the real room; CI not observed by the session |
 
 ### M-7 — platform glue and renderer (implemented, repo `0.0.11`, 2026-12-06)
 

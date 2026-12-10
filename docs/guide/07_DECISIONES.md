@@ -321,6 +321,36 @@ Consequences, applied by `M-6`:
 
 Source: `tareas/fase0/M-6_pmove_paridad.md`, `02_TAREAS.md` §10.
 
+### D-50 — Hull pass of the collision, layered over the frozen tick (`HULL-1`)
+**Resolution (2026-12-09, by the user):** after a review of the ray-based collision
+the user asked to fix it ("Arreglarlo hazlo lo mejor posible"). The player box now
+collides as a box, through a **second pass layered on the C tick**, not through a
+rewrite of it.
+
+Consequences, applied by `HULL-1` (repo `0.0.25`, commit `6020013`):
+
+- The 14 `physics_step18` traces and `EXPECTED_TRACE_HASH` do **not** change. The
+  pass is added around the ported C steps and only acts where the C tick was wrong
+  (inside a corner, on a slope steeper than about 45°, past a thin floor, a step
+  into a low space).
+- Two fixes contradict what the C trace records: standing on a ledge edge (the C
+  tick falls the moment the axis leaves it) and the head stopping under a ceiling
+  (the C tick lets a jump go through it). They sit behind
+  `PhysPlayer::hull_pass`, `true` by default, which the golden and hash tests set to
+  `false`. With it off, the tick is the C tick bit for bit.
+- New constants in `physics/mod.rs`: `WALKABLE_NORMAL_Y_MIN = 0.7`,
+  `STEEP_NORMAL_Y_MAX`, `FLOOR_SUPPORT_RADIUS = 15`, `HEAD_RAY_SPREAD = 11`,
+  `STEP_CLEARANCE_TOLERANCE = 1.0`. No constant of `06` moves (`SV_STEPSIZE` stays
+  18, `PLAYER_RADIUS` 16).
+- A swept-box collision (Quake `pm_move`) is **not** adopted. It would change every
+  trace and needs a new decision plus re-distilled traces.
+- Walkable slope limit: faces with `normal.y < 0.7` are not floor. Changing 0.7 is a
+  gameplay decision of the user, never a test tolerance.
+- Still open, on purpose: the 20 u step-up jump, the silent cut at 1,024 wall
+  candidates (`HULL-2` makes it observable), player–player collision.
+
+Source: `tareas/fase0/HULL-1_pasada_cilindro.md`, `tareas/fase0/HULL-2_cierre_colision.md`.
+
 ---
 
 ## 2. Open decisions (PD-xx) — the agent must not decide these
