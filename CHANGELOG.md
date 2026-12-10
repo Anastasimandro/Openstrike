@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## [0.0.28] — 2026-12-10
+- Fix the red `Lint (clippy)` job that `HULL-1` (`0.0.25`) left on `main`: the pinned nightly's
+  `clippy::manual_midpoint` flagged `0.5 * (low + high)` in `wall_contact`; it is `f32::midpoint`
+  now. The 14 golden traces and the hash are unchanged. (`HULL-1` had never been seen on CI.)
+
 ## [0.0.27] — 2026-12-10
 - Unstable frame rate: measure it, and stop depending on a vsync that may not be there.
   A headless probe showed the renderer's CPU side is cheap and steady (median 0.23 ms,

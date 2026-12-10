@@ -301,7 +301,7 @@ fn wall_contact(triangle: &Tri, pos: Vec3, crouch_height: f32) -> Option<WallCon
     // Only the free side of a face can be resolved: an axis behind its plane is
     // inside the solid (a player over a box it jumped onto, a spawn in a wall),
     // and pushing it "out" would drive it deeper. That is `resolve_penetration`.
-    let middle = Vec3::new(pos.x, 0.5 * (low + high), pos.z);
+    let middle = Vec3::new(pos.x, f32::midpoint(low, high), pos.z);
     if normal.dot(middle.sub(triangle.v0)) <= 0.0 {
         return None;
     }
