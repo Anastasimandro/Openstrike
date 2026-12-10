@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## [0.0.26] — 2026-12-10
+- Frame pacing: the picture no longer moves in 64 Hz steps. The camera is drawn between the
+  eye of the previous tick and the one of the current tick, by the fraction of a tick the
+  accumulator has left (`interpolate` in `main.rs`; the renderer already received that `alpha`
+  and ignored it). On a 60 Hz display the per-frame camera step alternated between 3.9 and
+  7.8 units at 250 u/s (simulated); now it is a constant 4.17.
+- The mouse turns the view once per frame, before the ticks, instead of inside each tick: a
+  frame that runs no tick (one in sixteen at 60 Hz) used to leave the view still and then jump.
+  The ticks read the same yaw as before, so the physics, the 14 golden traces and `--bench`
+  are unchanged.
+- Three unit tests: the interpolation, a bad `alpha`, and a frame without ticks that still turns.
+
 ## [0.0.25] — 2026-12-09
 - `HULL-1`, the collision hull pass. The player is a 32×72 box but the C tick tested it with rays from the axis, which left holes. They are closed in layers that only act where the C tick was wrong, so the fourteen golden traces and their hash are unchanged:
   - **Corners, wall ends and thin walls** (`block_walls`, second pass): the box is now a real cylinder against the faces. Each wall-like face is cut to the height range of the box, and the closest point to the axis on the XZ plane decides the push, so a convex corner, the end of a wall or a band of wall between the three ray heights can no longer be walked through (a diagonal run into a pillar used to end on the other side of it). Only the free side of a face is resolved, so a player that jumped onto a box is not pushed into it.

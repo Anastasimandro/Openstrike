@@ -32,10 +32,7 @@
 
 // A release build on Windows is a GUI application: without this attribute the
 // linker opens a console next to the game (finding A.7).
-#![cfg_attr(
-    all(windows, not(debug_assertions)),
-    windows_subsystem = "windows"
-)]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 #![deny(unsafe_code)]
 #![warn(
     missing_docs,
@@ -178,6 +175,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut input = InputState::default();
     let mut look = Look::default();
     let mut clock = Clock::new();
+    // Eye of the tick before the last one; the camera is drawn between the two.
+    let mut previous_eye = simulation.eye();
     // The interface layer of `7b`: it reads the confirmed state and draws it
     // after the world frame, so the HUD is the last thing on the screen.
     let mut hud = Hud::new();
@@ -193,11 +192,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         map.face_count,
         u32::from(map.spawn_ct_count) + u32::from(map.spawn_t_count),
         renderer.batch_count(),
-        if audio.is_enabled() {
-            "on"
-        } else {
-            "disabled"
-        }
+        if audio.is_enabled() { "on" } else { "disabled" }
     );
 
     let mut running = true;
@@ -226,9 +221,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
 
+        // The view follows the mouse on every frame, not on every tick: with a
+        // vsync of 60 Hz and a tick of 64 Hz some frames run no tick at all, and
+        // a view that only turned on ticks would stutter. The ticks that follow
+        // read the same yaw the first of them used to receive, so the physics
+        // sees no difference.
+        look.apply_mouse(&mut input);
+
         let ticks = clock.advance();
         for _ in 0..ticks {
-            look.apply_mouse(&mut input);
+            // The eye the previous tick left, for the interpolation below.
+            previous_eye = simulation.eye();
             simulation.tick(&mut input, look);
             // The HUD reads the confirmed state: the crouch flag is the one the
             // physics produced (`M-6`, `M-9`). There is no weapon yet (`8b-1`),
@@ -238,7 +241,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             hud_state.tick(simulation.horizontal_speed(), false);
         }
 
-        let camera = Camera::new(simulation.eye(), look.yaw, look.pitch);
+        // The world advances in whole ticks of 15.625 ms but a frame lands
+        // anywhere between two of them, so the camera is drawn that fraction of
+        // the way from the previous tick to the current one. Without it the
+        // picture moves in 64 Hz steps and judders on any other refresh rate.
+        let eye = interpolate(previous_eye, simulation.eye(), clock.alpha());
+        let camera = Camera::new(eye, look.yaw, look.pitch);
         renderer.draw_frame(&camera, clock.alpha());
         hud.draw(&mut renderer, &hud_state);
         window.swap();
@@ -249,6 +257,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // the context and the window.
     log::info!("OpenStrike closed cleanly");
     Ok(())
+}
+
+/// Point `alpha` of the way from `from` to `to`; `alpha` is clamped to `0..=1`.
+///
+/// It is the render interpolation of the camera: a presentation detail of the
+/// game loop, outside the deterministic simulation.
+#[must_use]
+fn interpolate(from: Vec3, to: Vec3, alpha: f32) -> Vec3 {
+    let alpha = if alpha.is_finite() {
+        alpha.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    from.add(to.sub(from).scale(alpha))
 }
 
 /// The player plus the world it moves in: what a tick and a frame need.
@@ -283,7 +305,8 @@ impl<'world> Simulation<'world> {
             crouch: input.crouch,
             walk: input.walk,
         };
-        self.player.tick(&physics, self.map, self.broadphase, TICK_DT);
+        self.player
+            .tick(&physics, self.map, self.broadphase, TICK_DT);
         // The edge belongs to one tick: the second tick of the same frame sees
         // `jump_edge == false`, so holding SPACE never auto-jumps.
         input.clear_jump_edge();
@@ -437,7 +460,8 @@ impl Clock {
         self.accumulator.advance(frame_ms)
     }
 
-    /// Interpolation fraction the renderer reserves (`14b-1`).
+    /// Fraction of a tick left over: the camera interpolates by it, and the
+    /// renderer receives it for the remote players of `14b-1`.
     fn alpha(&self) -> f32 {
         self.accumulator.alpha()
     }
@@ -667,6 +691,37 @@ mod tests {
         assert!(!input.jump_held);
         input.set_key(Keycode::Space, true);
         assert!(input.jump_edge, "a second press is a second edge");
+    }
+
+    #[test]
+    fn the_camera_is_drawn_between_the_two_last_ticks() {
+        let from = Vec3::new(0.0, 28.0, 0.0);
+        let to = Vec3::new(10.0, 36.0, -4.0);
+        assert_eq!(interpolate(from, to, 0.0), from);
+        assert_eq!(interpolate(from, to, 1.0), to);
+        let half = interpolate(from, to, 0.5);
+        assert_eq!((half.x, half.y, half.z), (5.0, 32.0, -2.0));
+    }
+
+    #[test]
+    fn a_bad_alpha_never_draws_outside_the_two_ticks() {
+        let from = Vec3::new(0.0, 0.0, 0.0);
+        let to = Vec3::new(8.0, 0.0, 0.0);
+        assert_eq!(interpolate(from, to, -3.0), from);
+        assert_eq!(interpolate(from, to, 7.0), to);
+        assert_eq!(interpolate(from, to, f32::NAN), to);
+    }
+
+    #[test]
+    fn a_frame_without_a_tick_still_turns_the_view() {
+        // The loop applies the mouse once per frame, before the ticks: a frame
+        // that runs no tick must not keep the delta waiting.
+        let mut input = InputState::default();
+        let mut look = Look::default();
+        input.add_mouse(10, 0);
+        look.apply_mouse(&mut input);
+        assert!(look.yaw > 0.0);
+        assert_eq!(input.mouse_dx, 0.0);
     }
 
     #[test]
