@@ -26,8 +26,8 @@
 
 use core::fmt;
 
-use sdl2::video::{GLContext, Window as SdlWindow};
-use sdl2::{EventPump, Sdl, VideoSubsystem};
+use sdl2::video::{GLContext, SwapInterval, Window as SdlWindow};
+use sdl2::{EventPump, Sdl, TimerSubsystem, VideoSubsystem};
 
 use super::gl;
 
@@ -78,6 +78,7 @@ pub struct Window {
     context: GLContext,
     drawable: SdlWindow,
     video: VideoSubsystem,
+    timer: Option<TimerSubsystem>,
     sdl: Sdl,
     title: String,
 }
@@ -110,17 +111,31 @@ impl Window {
             .map_err(|error| WindowError::Build(error.to_string()))?;
         let context = window.gl_create_context().map_err(WindowError::Context)?;
 
-        // `VSync` needs the context; a driver may refuse it and the game keeps
-        // running at the swap rate of the compositor (`D-39` spirit: the
-        // renderer never aborts for a missing feature).
-        if let Err(message) = video.gl_set_swap_interval(sdl2::video::SwapInterval::VSync) {
-            log::warn!("VSync is not available: {message}");
+        // The swap interval needs the context. Late-swap tearing (`-1`) goes first:
+        // when a frame misses the refresh it swaps at once instead of waiting
+        // for the next one, so a GPU that is a little too slow shows 55 fps and
+        // not a vsync that snaps 60 to 30. A driver without the extension
+        // refuses it and plain vsync is asked next; a driver that refuses both
+        // leaves the game running at the swap rate of the compositor (`D-39`
+        // spirit: the renderer never aborts for a missing feature).
+        if video
+            .gl_set_swap_interval(SwapInterval::LateSwapTearing)
+            .is_err()
+        {
+            if let Err(message) = video.gl_set_swap_interval(SwapInterval::VSync) {
+                log::warn!("VSync is not available: {message}");
+            }
         }
+        // `SDL_Delay` raises the timer resolution of Windows, which a plain
+        // `Sleep` does not: the frame pacer sleeps through it (`None` only when
+        // SDL has no timer, and then the pacer spins).
+        let timer = sdl.timer().ok();
 
         Ok(Self {
             context,
             drawable: window,
             video,
+            timer,
             sdl,
             title: title.to_owned(),
         })
@@ -147,6 +162,38 @@ impl Window {
     /// Presents the back buffer.
     pub fn swap(&self) {
         self.drawable.gl_swap_window();
+    }
+
+    /// The swap interval the driver reports after the request of the
+    /// constructor: `Immediate` means that no vsync is holding the frame rate.
+    #[must_use]
+    pub fn swap_interval(&self) -> SwapInterval {
+        self.video.gl_get_swap_interval()
+    }
+
+    /// Refresh rate of the display the window is on, `60` when SDL cannot say.
+    #[must_use]
+    pub fn refresh_rate(&self) -> u32 {
+        let index = self.drawable.display_index().unwrap_or(0);
+        match self.video.current_display_mode(index) {
+            Ok(mode) if mode.refresh_rate > 0 => u32::try_from(mode.refresh_rate).unwrap_or(60),
+            _ => 60,
+        }
+    }
+
+    /// Replaces the title of the window; a title with an interior NUL is ignored.
+    pub fn set_title(&mut self, title: &str) {
+        // SDL copies the text, so this allocates once per call: the loop calls
+        // it once per second, never per frame.
+        let _ = self.drawable.set_title(title);
+    }
+
+    /// Sleeps for `milliseconds` through the SDL timer, or yields when SDL has none.
+    pub fn delay_ms(&self, milliseconds: u32) {
+        match &self.timer {
+            Some(timer) => timer.delay(milliseconds),
+            None => std::thread::yield_now(),
+        }
     }
 
     /// Creates the event pump used by the loop and by the smoke test.

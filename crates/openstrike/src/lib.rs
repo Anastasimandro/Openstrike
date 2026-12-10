@@ -38,5 +38,6 @@
     clippy::multiple_crate_versions
 )]
 
+pub mod frame_stats;
 pub mod platform;
 pub mod renderer;

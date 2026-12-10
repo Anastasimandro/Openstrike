@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## [0.0.27] — 2026-12-10
+- Unstable frame rate: measure it, and stop depending on a vsync that may not be there.
+  A headless probe showed the renderer's CPU side is cheap and steady (median 0.23 ms,
+  99th percentile 0.55 ms per frame), so the instability comes from how frames are presented.
+- New `frame_stats` module (no heap): `FrameStats` (rolling 256 frames: fps, average, 99th
+  percentile, worst), `FramePacer` (deadline-based limiter, no catch-up bursts) and `StackText`.
+- The window title now shows `fps | avg | 99% | max | mode` once per second, and the log gets one
+  `frame summary` line at exit (frames, average, worst, frames over 20 ms and 33 ms).
+- The swap interval asks for late-swap tearing first (a slightly slow GPU shows 55 fps instead of
+  a vsync that snaps 60 to 30) and falls back to plain vsync. If the driver reports no vsync, or
+  the frames are much shorter than a refresh (a driver that ignores the request), the loop holds
+  the display's refresh rate itself, sleeping through the SDL timer and spinning the last 2 ms.
+- Eight unit tests (percentiles, ring window, bad samples, pacer deadline, stall re-basing,
+  heap-free title text). Checked under Xvfb: no vsync there, so the limiter engaged and held
+  16.67 ms per frame; the summary and the clean shutdown were logged.
+
 ## [0.0.26] — 2026-12-10
 - Frame pacing: the picture no longer moves in 64 Hz steps. The camera is drawn between the
   eye of the previous tick and the one of the current tick, by the fraction of a tick the

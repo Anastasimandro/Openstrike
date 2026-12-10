@@ -52,11 +52,14 @@
     clippy::missing_const_for_fn
 )]
 
-use std::time::Instant;
+use std::fmt::Write as _;
+use std::time::{Duration, Instant};
 
 use sdl2::event::{Event, WindowEvent};
 use sdl2::keyboard::Keycode;
+use sdl2::video::SwapInterval;
 
+use openstrike::frame_stats::{FramePacer, FrameStats, StackText};
 use openstrike::platform::audio::Audio;
 use openstrike::platform::file_log;
 use openstrike::platform::window::Window;
@@ -70,6 +73,16 @@ use openstrike_core::types::{TICK_DT, TICK_RATE};
 
 /// Map drawn until the menus select another one.
 const TEST_ROOM: &str = "assets/maps/sala_prueba.json";
+
+/// Frames that are not measured: shader, texture and driver warm-up.
+const WARM_UP_FRAMES: u32 = 30;
+
+/// Frames after which a missing vsync may be inferred from the frame times.
+const FORCED_LIMITER_AFTER: u32 = 150;
+
+/// Average frames shorter than this fraction of a refresh mean that nothing
+/// holds the frame rate, so the loop holds it itself.
+const UNHELD_FRACTION: f32 = 0.7;
 
 /// One tick in milliseconds (`1000 / 64`), the `TICK_MS` of `main.c`.
 const TICK_MS: f64 = 15.625;
@@ -156,7 +169,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // `Window` keeps; the audio device needs one and the window owns its own.
     let sdl = sdl2::init()?;
 
-    let window = Window::new("OpenStrike")?;
+    let mut window = Window::new("OpenStrike")?;
     window.load_gl();
     let (width, height) = window.size();
     let mut renderer = Renderer::new(width, height)?;
@@ -195,6 +208,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if audio.is_enabled() { "on" } else { "disabled" }
     );
 
+    // Frame-rate measurement and pacing (`frame_stats`). The swap interval the
+    // driver reports decides whether the loop needs its own limiter; a driver
+    // that claims a vsync it does not deliver is caught by the check below.
+    let interval = window.swap_interval();
+    let refresh_hz = window.refresh_rate();
+    #[allow(clippy::cast_precision_loss)] // a refresh rate is far below 2^24
+    let refresh_period_ms = 1_000.0 / refresh_hz as f32;
+    let mut pacer =
+        (interval == SwapInterval::Immediate).then(|| FramePacer::new(refresh_hz, Instant::now()));
+    let mut limiter_forced = false;
+    let mut stats = FrameStats::new();
+    let mut frame_number: u32 = 0;
+    let mut title_clock = Instant::now();
+    log::info!(
+        "swap interval {interval:?}, display {refresh_hz} Hz, frame limiter {}",
+        if pacer.is_some() { "on" } else { "off" }
+    );
+
     let mut running = true;
     while running {
         for event in pump.poll_iter() {
@@ -229,6 +260,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         look.apply_mouse(&mut input);
 
         let ticks = clock.advance();
+        // The first frames pay for shader, texture and driver warm-up; they say
+        // nothing about the steady rate.
+        frame_number = frame_number.saturating_add(1);
+        if frame_number > WARM_UP_FRAMES {
+            stats.record(clock.frame_ms());
+        }
         for _ in 0..ticks {
             // The eye the previous tick left, for the interpolation below.
             previous_eye = simulation.eye();
@@ -250,6 +287,61 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         renderer.draw_frame(&camera, clock.alpha());
         hud.draw(&mut renderer, &hud_state);
         window.swap();
+        if let Some(active) = pacer.as_mut() {
+            pace(active, &window);
+        }
+
+        // Once per second: show the numbers in the title and check that the
+        // vsync the driver reported is really holding the frame rate.
+        if title_clock.elapsed() >= Duration::from_secs(1) {
+            title_clock = Instant::now();
+            if let Some(report) = stats.report() {
+                if pacer.is_none()
+                    && frame_number > FORCED_LIMITER_AFTER
+                    && report.avg_ms < refresh_period_ms * UNHELD_FRACTION
+                {
+                    // Frames are much shorter than a refresh: no vsync holds
+                    // them, whatever the driver said. Hold them here.
+                    pacer = Some(FramePacer::new(refresh_hz, Instant::now()));
+                    limiter_forced = true;
+                }
+                let mut title = StackText::<128>::new();
+                let mode = if pacer.is_some() {
+                    "limiter"
+                } else {
+                    match interval {
+                        SwapInterval::VSync => "vsync",
+                        SwapInterval::LateSwapTearing => "adaptive vsync",
+                        SwapInterval::Immediate => "no vsync",
+                    }
+                };
+                let _ = write!(
+                    title,
+                    "OpenStrike | {:.0} fps | avg {:.1} ms | 99% {:.1} ms | max {:.1} ms | {mode}",
+                    report.fps, report.avg_ms, report.p99_ms, report.max_ms
+                );
+                window.set_title(title.as_str());
+            }
+        }
+    }
+
+    // The run's numbers go to the log once, outside the loop (`D-40`).
+    if let Some(summary) = stats.summary() {
+        log::info!(
+            "frame summary: {} frames, avg {:.2} ms ({:.0} fps), worst {:.1} ms, \
+             {} over 20 ms, {} over 33 ms{}",
+            summary.frames,
+            summary.avg_ms,
+            1_000.0 / summary.avg_ms.max(f32::EPSILON),
+            summary.worst_ms,
+            summary.hitches,
+            summary.stalls,
+            if limiter_forced {
+                " (the driver ignored the vsync; the limiter was forced)"
+            } else {
+                ""
+            }
+        );
     }
 
     // The shutdown order is the declaration order reversed, which is the one
@@ -257,6 +349,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // the context and the window.
     log::info!("OpenStrike closed cleanly");
     Ok(())
+}
+
+/// Sleeps until the pacer's deadline: short of it through the SDL timer, whose
+/// resolution is coarse on Windows, and the last two milliseconds spinning.
+fn pace(pacer: &mut FramePacer, window: &Window) {
+    const SPIN: Duration = Duration::from_millis(2);
+    loop {
+        let remaining = pacer.remaining(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        if remaining > SPIN + Duration::from_millis(1) {
+            let sleep = u32::try_from(remaining.saturating_sub(SPIN).as_millis()).unwrap_or(1);
+            window.delay_ms(sleep.max(1));
+        } else {
+            std::hint::spin_loop();
+        }
+    }
+    pacer.advance(Instant::now());
 }
 
 /// Point `alpha` of the way from `from` to `to`; `alpha` is clamped to `0..=1`.
@@ -440,6 +551,7 @@ impl Look {
 /// Frame clock: wall time in, whole ticks out (`SDL_GetTicks64` of `main.c`).
 struct Clock {
     last: Instant,
+    frame_ms: f64,
     accumulator: Accumulator,
 }
 
@@ -448,6 +560,7 @@ impl Clock {
     fn new() -> Self {
         Self {
             last: Instant::now(),
+            frame_ms: 0.0,
             accumulator: Accumulator::default(),
         }
     }
@@ -457,7 +570,15 @@ impl Clock {
         let now = Instant::now();
         let frame_ms = now.duration_since(self.last).as_secs_f64() * 1000.0;
         self.last = now;
+        self.frame_ms = frame_ms;
         self.accumulator.advance(frame_ms)
+    }
+
+    /// Wall time of the last frame in milliseconds, as the clock measured it.
+    // A frame time is a few milliseconds; the f32 is plenty for a report.
+    #[allow(clippy::cast_possible_truncation)]
+    fn frame_ms(&self) -> f32 {
+        self.frame_ms as f32
     }
 
     /// Fraction of a tick left over: the camera interpolates by it, and the
