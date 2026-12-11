@@ -244,6 +244,7 @@ Openstrike/
 | Behaviour | The candidate array and the order of the first 1,024 do not change, so the 14 golden traces and `EXPECTED_TRACE_HASH` are identical |
 | Tests | `tests/hull.rs`: `more_triangles_than_the_candidate_cap_are_counted_not_hidden` (1,300 floors), `fewer_triangles_than_the_candidate_cap_are_not_counted` (900), `the_32u_box_of_the_test_room_cannot_be_cut_across_its_corner` (three diagonal runs at the corner). `tests/no_alloc.rs` calls `block_walls_checked` inside `assert_no_alloc` |
 | Not covered | The extra triangles are still dropped (only reported); the 20 u step-up jump; player–player collision |
+| CI | run `48876603455` on `b2c92aa`: all 15 jobs green (fmt, clippy, both test jobs, Miri, ASan, no-alloc, deny, fuzz smoke, gl smoke, version check, win7 build, Wine, Linux, lockfile) |
 
 ### M-7 — platform glue and renderer (implemented, repo `0.0.11`, 2026-12-06)
 

@@ -150,7 +150,9 @@ Rules:
 > 900-triangle control and the corner test on the real `sala_prueba` box. The 14 golden traces and
 > `EXPECTED_TRACE_HASH` are unchanged. **Deviation:** the card expected repo `0.0.26`, but `main`
 > was already at `0.0.29` (frame stats `0.0.27`, two clippy fixes), so the PATCH bump is `0.0.30`.
-> Next unit in board order is `7c-1` (radar and kill feed, needs `7b` and `M-4`, both ✅).
+> CI run `48876603455` on `b2c92aa` is green in all 15 jobs; build
+> `v0.0.30_2026-12-11_run-48876603455`. Next unit in board order is `7c-1` (radar and kill feed,
+> needs `7b` and `M-4`, both ✅).
 
 > **2026-12-07 — gate closed (guide 3.8.0, repo `0.0.16`).** `M-9b` measured H-13 on the
 > target hardware (i3-330M @ 2.13 GHz, 4 GB, Windows 10 19044): median 2.698 µs/tick Rust vs
