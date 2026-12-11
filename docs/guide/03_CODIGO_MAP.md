@@ -231,7 +231,19 @@ Openstrike/
 | `collision::try_step_up` | Now asks `has_room` before moving: `lowest_ceiling_above` must leave the crouch height free and `max_wall_overlap` must be ≤ `STEP_CLEARANCE_TOLERANCE`. It still moves 20 u ahead in one tick (as C) |
 | Walkable limit | Floor rays skip faces with `normal.y < 0.7` (about 45°); faces in `[0.3, 0.7)` are walls for the cylinder pass |
 | Tests | `tests/hull.rs` (11): convex corner, wall end, thin band, doorway, rim, edge through the tick, steep and walkable slope, head under a ceiling, fast fall (both `hull_pass` values), step under a low ceiling. `tests/no_alloc.rs` runs `detect_floor_swept` and `block_ceiling` inside `assert_no_alloc`. `tests/physics.rs`: `ramps_are_climbed_and_descended` walks 100 ticks (was 60) |
-| Not covered | The 20 u step-up jump; the silent cut at `BLOCK_MAX_CANDIDATES = 1024` (`HULL-2`); player–player collision; no hand test in the real room; CI not observed by the session |
+| Not covered | The 20 u step-up jump; the cut at `BLOCK_MAX_CANDIDATES = 1024` still drops the extra triangles, but it is counted now (`HULL-2`); player–player collision |
+
+### HULL-2 — close the hull pass (implemented, repo `0.0.30`, 2026-12-11)
+
+| Item | Real API / value |
+|---|---|
+| `collision::block_walls_checked(bp, &mut pos, &mut vel, dt, box, &mut bool) -> bool` | The body of `block_walls`; sets the flag when a triangle arrives and the candidate array is full, and stops one triangle after the cap |
+| `collision::block_walls(...)` | Unchanged signature and result; a wrapper that passes a throw-away `bool` |
+| `collision::BLOCK_MAX_CANDIDATES` | `1024`, now `pub` so the caller and the tests name the same bound |
+| `PhysPlayer::wall_overflows: u32` | Ticks whose wall gather hit the cap, saturating; `0` in `Default` (and so in `at`) |
+| Behaviour | The candidate array and the order of the first 1,024 do not change, so the 14 golden traces and `EXPECTED_TRACE_HASH` are identical |
+| Tests | `tests/hull.rs`: `more_triangles_than_the_candidate_cap_are_counted_not_hidden` (1,300 floors), `fewer_triangles_than_the_candidate_cap_are_not_counted` (900), `the_32u_box_of_the_test_room_cannot_be_cut_across_its_corner` (three diagonal runs at the corner). `tests/no_alloc.rs` calls `block_walls_checked` inside `assert_no_alloc` |
+| Not covered | The extra triangles are still dropped (only reported); the 20 u step-up jump; player–player collision |
 
 ### M-7 — platform glue and renderer (implemented, repo `0.0.11`, 2026-12-06)
 

@@ -113,7 +113,7 @@ Rules:
 | `M-6c` | Head clearance: a standing player cannot walk into a low space (`F-31`) | `M-6b`, **PD-5** | ⛔ | `tareas/fase0/M-6c_holgura_techo.md` |
 | `M-6d` | Positional resolution: a player inside geometry is pushed out (`F-32`) | `M-6b` | ✅ | `tareas/fase0/M-6d_resolucion_spawn.md` |
 | `HULL-1` | Hull pass: the box collides as a box (corners, slope limit, ledge, head, fast fall, step clearance) behind `hull_pass` (`D-50`) | `M-6d` | ✅ | `tareas/fase0/HULL-1_pasada_cilindro.md` |
-| `HULL-2` | Close `HULL-1`: CI check, observable 1,024-candidate cut, corner test on the real room | `HULL-1` | ⬜ | `tareas/fase0/HULL-2_cierre_colision.md` |
+| `HULL-2` | Close `HULL-1`: CI check, observable 1,024-candidate cut, corner test on the real room | `HULL-1` | ✅ | `tareas/fase0/HULL-2_cierre_colision.md` |
 | `M-7` | Platform glue and renderer: window, GL 2.1 loader, shaders, map draw, PNG textures | `M-4`, `M-2` | ✅ | `tareas/fase0/M-7_plataforma_renderer.md` |
 | `M-8` | Audio port with non-fatal initialisation | `M-7` | ✅ | `tareas/fase0/M-8_audio.md` |
 | `M-9` | Main loop at 64 Hz, input and the parity gate | `M-6`, `M-7`, `M-8` | ✅ | `tareas/fase0/M-9_bucle_y_puerta_paridad.md` |
@@ -143,6 +143,15 @@ Rules:
 > Tick and frame time compare the CPU loop only — no renderer on either side — and GPU frame
 > pacing stays with `V-12`. `M-9` stays 🟡 until the table is in and Rust ≤ 1.10 × C.
 >
+> **2026-12-11 — `HULL-2` done (guide 3.10.1, repo `0.0.30`).** Steps 1–5 of the card:
+> `collision::block_walls_checked` carries the overflow flag (`block_walls` is its wrapper with the
+> same signature and result), `PhysPlayer::wall_overflows` counts the ticks that hit
+> `BLOCK_MAX_CANDIDATES`, and `tests/hull.rs` gains the 1,300-triangle overflow test, the
+> 900-triangle control and the corner test on the real `sala_prueba` box. The 14 golden traces and
+> `EXPECTED_TRACE_HASH` are unchanged. **Deviation:** the card expected repo `0.0.26`, but `main`
+> was already at `0.0.29` (frame stats `0.0.27`, two clippy fixes), so the PATCH bump is `0.0.30`.
+> Next unit in board order is `7c-1` (radar and kill feed, needs `7b` and `M-4`, both ✅).
+
 > **2026-12-07 — gate closed (guide 3.8.0, repo `0.0.16`).** `M-9b` measured H-13 on the
 > target hardware (i3-330M @ 2.13 GHz, 4 GB, Windows 10 19044): median 2.698 µs/tick Rust vs
 > 6.549 µs/tick C (0.41×) and 2.641 µs/frame vs 6.487 µs/frame (0.41×), 7 runs each, well

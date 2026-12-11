@@ -381,3 +381,59 @@ fn a_step_under_a_low_ceiling_is_refused() {
         "the step under the ceiling must be refused: peak {blocked_peak}, {blocked:?}"
     );
 }
+
+/// `count` tiny floor triangles packed inside the player's wall query box.
+/// Each is 1 u wide, so 60 per row fit in 66 u; rows are 1 u apart.
+fn dense_floor(count: usize) -> Vec<[Vec3; 3]> {
+    (0..count)
+        .map(|i| {
+            let x = -30.0 + (i % 60) as f32;
+            let z = -30.0 + (i / 60) as f32;
+            [v(x, 0.0, z), v(x + 1.0, 0.0, z), v(x, 0.0, z + 1.0)]
+        })
+        .collect()
+}
+
+#[test]
+fn more_triangles_than_the_candidate_cap_are_counted_not_hidden() {
+    // 1,300 floor triangles inside the 66 x 66 u query box of the player.
+    let triangles = dense_floor(1_300);
+    let grid = Broadphase::build_from_vertices(&triangles);
+    let map = map();
+    let mut player = PhysPlayer::at(v(0.0, 1.0, 0.0));
+    player.vel = v(200.0, 0.0, 0.0);
+    player.tick(&moving(1.0, 0.0), &map, &grid, TICK_DT);
+    assert!(player.wall_overflows >= 1, "the cut must be counted");
+}
+
+#[test]
+fn fewer_triangles_than_the_candidate_cap_are_not_counted() {
+    let triangles = dense_floor(900);
+    let grid = Broadphase::build_from_vertices(&triangles);
+    let map = map();
+    let mut player = PhysPlayer::at(v(0.0, 1.0, 0.0));
+    player.vel = v(200.0, 0.0, 0.0);
+    for _ in 0..10 {
+        player.tick(&moving(1.0, 0.0), &map, &grid, TICK_DT);
+    }
+    assert_eq!(player.wall_overflows, 0);
+}
+
+#[test]
+fn the_32u_box_of_the_test_room_cannot_be_cut_across_its_corner() {
+    // The box of `sala_prueba` (`M-6b`): x in [-220, -188], z in [-16, 16], 32 u
+    // tall, above the 18 u step, so it is a wall for a walking player.
+    let room = map();
+    let grid = Broadphase::build(&room);
+    // Diagonal run at the corner (-188, 16) from the +x +z side.
+    for (vx, vz) in [(-160.0, -160.0), (-160.0, -150.0), (-150.0, -160.0)] {
+        let mut closest = f32::MAX;
+        walk(&grid, v(-150.0, 1.0, 54.0), v(vx, 0.0, vz), 60, |pos| {
+            closest = closest.min(distance_to_rect(pos.x, pos.z, -220.0, -188.0, -16.0, 16.0));
+        });
+        assert!(
+            closest >= PLAYER_RADIUS - 0.1,
+            "velocity ({vx}, {vz}) sank into the box: closest {closest}"
+        );
+    }
+}

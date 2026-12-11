@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## [0.0.30] — 2026-12-11
+- `HULL-2`: the 1,024-candidate wall cut is observable. New `collision::block_walls_checked`
+  (sets `overflowed`; `block_walls` stays as its wrapper, same signature and result),
+  `PhysPlayer::wall_overflows` counts the ticks that hit the cap, `BLOCK_MAX_CANDIDATES` is exported.
+  New tests: 1,300 triangles overflow, 900 do not, and the 32 u box of `sala_prueba` cannot be cut
+  across its corner. `no_alloc` covers the checked query. No golden trace, `06` value or tick
+  rate moved.
+
 ## [0.0.29] — 2026-12-10
 - Second `clippy::manual_midpoint` of the pinned nightly, in the HUD test (`hud.rs`): the first
   error had hidden it (clippy stops at the first failing crate). Now `f32::midpoint`.

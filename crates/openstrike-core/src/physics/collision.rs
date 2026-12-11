@@ -92,10 +92,12 @@ const WALL_QUERY_VERTICAL: f32 = PLAYER_RADIUS + 2.0 * WALL_NORMAL_Y_MAX * PLAYE
 /// Maximum wall candidates one query sorts.
 ///
 /// A 33 × 110 × 33-unit box on a map within the `MAP_MAX_*` limits holds a
-/// handful of triangles; the bound is documented in `M-5` §12 and reported as
-/// a finding instead of dropping triangles silently. The wall candidates are
-/// sorted so they reach the corrections in map order, as the C loop did.
-const BLOCK_MAX_CANDIDATES: usize = 1024;
+/// handful of triangles; the bound is documented in `M-5` §12. A gather that
+/// reaches the bound is reported through [`block_walls_checked`] and
+/// [`super::PhysPlayer::wall_overflows`] (`HULL-2`), never dropped silently. The
+/// wall candidates are sorted so they reach the corrections in map order, as the
+/// C loop did.
+pub const BLOCK_MAX_CANDIDATES: usize = 1024;
 
 /// Corrections one [`resolve_penetration`] call applies: a corner needs one per
 /// face, and a floor under a ceiling needs one each.
@@ -710,12 +712,17 @@ pub fn block_ceiling(
 /// perpendicular to the wall and removes the velocity component into it, so the
 /// player slides along the wall; in a corner each wall is corrected
 /// separately. Returns `true` when it corrected something.
-pub fn block_walls(
+///
+/// Sets `*overflowed` when more candidates arrived than
+/// [`BLOCK_MAX_CANDIDATES`]: the triangles past the cap are still dropped, but
+/// the caller can count the tick instead of losing them unseen (`HULL-2`).
+pub fn block_walls_checked(
     broadphase: &Broadphase,
     pos: &mut Vec3,
     vel: &mut Vec3,
     _dt: f32,
     crouch_height: f32,
+    overflowed: &mut bool,
 ) -> bool {
     if broadphase.is_empty() {
         return false;
@@ -742,8 +749,10 @@ pub fn block_walls(
         if let Some(slot) = candidates.get_mut(gathered) {
             *slot = index;
             gathered += 1;
+            return true;
         }
-        gathered < BLOCK_MAX_CANDIDATES
+        *overflowed = true;
+        false
     });
 
     // The C loop reached the walls in map order, so sort the candidates: two
@@ -801,6 +810,18 @@ pub fn block_walls(
     // projects onto is already one radius away.
     corrected |= push_out_of_corners(sorted, broadphase, pos, vel, crouch_height);
     corrected
+}
+
+/// [`block_walls_checked`] without the overflow flag.
+pub fn block_walls(
+    broadphase: &Broadphase,
+    pos: &mut Vec3,
+    vel: &mut Vec3,
+    dt: f32,
+    crouch_height: f32,
+) -> bool {
+    let mut overflowed = false;
+    block_walls_checked(broadphase, pos, vel, dt, crouch_height, &mut overflowed)
 }
 
 /// The cylinder pass of [`block_walls`]: pushes the axis out of the corner, the

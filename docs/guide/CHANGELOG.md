@@ -3,6 +3,12 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.10.1] — 2026-12-11
+- `HULL-2` recorded as done (repo `0.0.30`): board row ✅ with the deviation note (the card expected
+  `0.0.26`, `main` was at `0.0.29`), and the `HULL-2` table in `03_CODIGO_MAP.md`
+  (`block_walls_checked`, `PhysPlayer::wall_overflows`, the three new tests); the `HULL-1` "Not
+  covered" row no longer calls the cut silent.
+
 ## [3.10.0] — 2026-12-10
 - **For executors that are smaller models.** New `11_GUIA_EJECUTOR.md` (one-page playbook: ten
   rules, reading plan, how to read a card, work loop with the `gh` commands, safe editing, stop

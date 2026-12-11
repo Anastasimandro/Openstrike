@@ -30,8 +30,8 @@ use openstrike_core::map::Map;
 use openstrike_core::math::{atan2_deg, cos_deg, sin_deg, sqrt, Mat4, Vec3};
 use openstrike_core::physics::broadphase::Broadphase;
 use openstrike_core::physics::{
-    block_ceiling, block_walls, ceiling_blocked, closest_hit, detect_floor, detect_floor_swept,
-    resolve_penetration, try_step_up, PhysInput, PhysPlayer,
+    block_ceiling, block_walls, block_walls_checked, ceiling_blocked, closest_hit, detect_floor,
+    detect_floor_swept, resolve_penetration, try_step_up, PhysInput, PhysPlayer,
 };
 use openstrike_core::types::TICK_DT;
 
@@ -145,6 +145,17 @@ fn collision_queries_do_not_allocate() {
         let mut pos = Vec3::new(0.0, 0.0, 0.0);
         let mut vel = Vec3::new(250.0, 0.0, 250.0);
         let blocked = block_walls(&broadphase, &mut pos, &mut vel, 1.0 / 64.0, 72.0);
+        // The same gather with the overflow flag of `HULL-2` set from the stack.
+        let mut overflowed = false;
+        let checked = block_walls_checked(
+            &broadphase,
+            &mut pos,
+            &mut vel,
+            1.0 / 64.0,
+            72.0,
+            &mut overflowed,
+        );
+        std::hint::black_box((checked, overflowed));
         let stepped = try_step_up(&broadphase, &mut pos, Vec3::new(1.0, 0.0, 0.0), true, 72.0);
         let ceiling = ceiling_blocked(&broadphase, pos, 36.0);
 

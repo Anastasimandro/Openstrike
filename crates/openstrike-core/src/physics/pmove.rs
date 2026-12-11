@@ -43,7 +43,7 @@
 
 use super::log;
 use super::{
-    block_ceiling, block_walls, ceiling_blocked, detect_floor_swept, resolve_penetration,
+    block_ceiling, block_walls_checked, ceiling_blocked, detect_floor_swept, resolve_penetration,
     try_step_up, Broadphase, CROUCH_HEIGHT_DUCK, CROUCH_HEIGHT_STAND, GEOMETRIC_EPSILON,
     SV_STEPSIZE,
 };
@@ -188,6 +188,12 @@ pub struct PhysPlayer {
     /// falls, step clearance) only act where the C tick was wrong and are always
     /// on.
     pub hull_pass: bool,
+    /// Ticks whose wall gather hit
+    /// [`BLOCK_MAX_CANDIDATES`](super::collision::BLOCK_MAX_CANDIDATES),
+    /// saturating. A map with more than 1,024 triangles in a 66 u cell is a map
+    /// error: the extra triangles are dropped, so the count is the only signal
+    /// (`HULL-2`).
+    pub wall_overflows: u32,
 }
 
 impl Default for PhysPlayer {
@@ -205,6 +211,7 @@ impl Default for PhysPlayer {
             crouch_target: CROUCH_HEIGHT_STAND,
             crouch_transition: 0,
             hull_pass: true,
+            wall_overflows: 0,
         }
     }
 }
@@ -335,13 +342,19 @@ impl PhysPlayer {
 
         // 8. Walls: slide along vertical faces. It must run before the floor
         //    detection so the position is trimmed before the floor is measured.
-        let blocked = block_walls(
+        //    A gather that hit the candidate cap is counted (`HULL-2`).
+        let mut overflowed = false;
+        let blocked = block_walls_checked(
             broadphase,
             &mut self.pos,
             &mut self.vel,
             dt,
             self.crouch_height,
+            &mut overflowed,
         );
+        if overflowed {
+            self.wall_overflows = self.wall_overflows.saturating_add(1);
+        }
 
         // 9. Step-up: only after a wall blocked, and not on the jump tick.
         //    Jumping against a block must not teleport the player on top of it.
