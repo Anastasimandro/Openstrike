@@ -24,7 +24,9 @@ mod counting_alloc;
 
 use counting_alloc::{assert_no_alloc, measure_allocations, CountingAlloc};
 use openstrike_core::fixed::{FixedStr, FixedVec, Ring};
-use openstrike_core::hud_state::{format_i32, HudState, HUD_NUMBER_MAX};
+use openstrike_core::hud_state::{
+    format_i32, HudState, KillFeed, Radar, HUD_NUMBER_MAX, KILL_LINE_MAX,
+};
 use openstrike_core::map::waypoints::{AStarWork, WP_MAX_NODES};
 use openstrike_core::map::Map;
 use openstrike_core::math::{atan2_deg, cos_deg, sin_deg, sqrt, Mat4, Vec3};
@@ -255,6 +257,49 @@ fn the_hud_state_and_number_formatting_do_not_allocate() {
     // The result stays observable, so the loop is not optimised away.
     assert!(!state.weapon.is_empty());
     assert!(state.flash.ticks_left() <= 1);
+}
+
+/// The radar and the kill feed of `7c-1` allocate nothing over 1 000 ticks.
+#[test]
+fn the_radar_and_kill_feed_do_not_allocate() {
+    let mut radar = Radar::new();
+    radar.set_bounds(0.0, 0.0, 1024.0, 1024.0);
+    let mut feed = KillFeed::new();
+    let mut line = FixedStr::<KILL_LINE_MAX>::new();
+    let teammates = [1.0_f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+    let mut active = 0_usize;
+
+    assert_no_alloc(|| {
+        for tick in 0..1_000_u32 {
+            // A full radar is refilled every tick, as the host reports it.
+            radar.clear_points();
+            for x in teammates {
+                radar.push_teammate(x, 1.0);
+            }
+            if tick % 50 == 0 {
+                feed.add("killer", "victim", "AK-47");
+            }
+            feed.tick();
+            for index in 0..feed.len() {
+                if let Some(entry) = feed.entry(index) {
+                    if entry.is_active() {
+                        let text = entry.line(&mut line);
+                        assert!(text.len() <= KILL_LINE_MAX);
+                    }
+                }
+            }
+        }
+    });
+
+    // The result stays observable, so nothing above is optimised away.
+    for index in 0..feed.len() {
+        if feed.entry(index).is_some_and(|entry| entry.is_active()) {
+            active += 1;
+        }
+    }
+    assert_eq!(radar.len(), teammates.len());
+    assert_eq!(feed.len(), 5);
+    assert!(active > 0, "the feed must still hold an entry");
 }
 
 /// The movement tick allocates nothing over 10,000 ticks (`M-6`, `D-38`).

@@ -38,6 +38,7 @@ use std::path::PathBuf;
 use openstrike::platform::{gl, window::Window};
 use openstrike::renderer::{
     hud::{Hud, HudLayout},
+    radar::{self, KillFeedLayout, RadarLayout},
     text,
     textures::{FALLBACK_INDEX, FALLBACK_SIZE},
     Camera, Renderer, TEST_ROOM_DRAW_CALL_BUDGET,
@@ -57,6 +58,28 @@ const BACKGROUND_TOLERANCE: i32 = 8;
 
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// Number of pixels that differ between two readbacks in a rectangle.
+fn changed_pixels(
+    before: &[u8],
+    after: &[u8],
+    width: u32,
+    height: u32,
+    x0: u32,
+    y0: u32,
+    x1: u32,
+    y1: u32,
+) -> usize {
+    let mut changed = 0;
+    for y in y0..y1.min(height) {
+        for x in x0..x1.min(width) {
+            if pixel_at(before, width, height, x, y) != pixel_at(after, width, height, x, y) {
+                changed += 1;
+            }
+        }
+    }
+    changed
 }
 
 /// RGB of one pixel of a `glReadPixels` buffer.
@@ -438,12 +461,89 @@ fn the_test_room_draws_without_leaks_or_allocations() {
         "the C4 indicator must stay above the crosshair"
     );
 
-    // The steady-state HUD frame allocates nothing: the first draw uploads the
-    // lines it does not have yet, every later one is a cache hit.
-    hud.draw(&mut renderer, &state);
+    // ---- 7c-1: radar and kill feed -----------------------------------------
+    // The radar is a corner panel of the same shape batch and the kill feed one
+    // text line per entry; an enemy is drawn only when the host confirmed it.
+    let mut radar_state = state;
+    radar_state.radar.set_bounds(-512.0, -512.0, 512.0, 512.0);
+    assert!(radar_state.radar.push_teammate(-512.0, -512.0));
+    assert!(radar_state.radar.push_teammate(512.0, 512.0));
+    assert!(
+        !radar_state.radar.push_enemy(0.0, 0.0, false),
+        "an unconfirmed enemy must be refused by the state"
+    );
+    radar_state.kill_feed.add("killer", "victim", "AK-47");
+    let radar_layout = RadarLayout::new(width, height);
+    let feed_layout = KillFeedLayout::new(width);
+    let radar_pixel = (
+        (radar_layout.panel.corners[0][0] + 4.0) as u32,
+        (radar_layout.panel.corners[0][1] + 4.0) as u32,
+    );
+    renderer.draw_frame(&camera, 0.0);
+    let without_radar = gl::read_rgba_pixels(width, height).expect("readback before the radar");
+    let radar_calls = hud.draw(&mut renderer, &radar_state);
+    let with_radar = gl::read_rgba_pixels(width, height).expect("readback after the radar");
+    assert_ne!(
+        pixel_at(&with_radar, width, height, radar_pixel.0, radar_pixel.1),
+        pixel_at(&without_radar, width, height, radar_pixel.0, radar_pixel.1),
+        "the radar panel was not drawn"
+    );
+    let bounds = ((-512.0_f32, -512.0_f32), (512.0_f32, 512.0_f32));
+    // The first teammate sits on the top-left corner of the map.
+    let blip = radar::project(-512.0, -512.0, bounds.0, bounds.1, radar_layout.inner)
+        .expect("the corner projects");
+    assert_ne!(
+        pixel_at(&with_radar, width, height, blip.0 as u32, blip.1 as u32),
+        pixel_at(&without_radar, width, height, blip.0 as u32, blip.1 as u32),
+        "the teammate blip was not drawn"
+    );
+    assert!(
+        radar_calls >= hud_calls,
+        "the radar and the feed only add draw calls: {radar_calls} < {hud_calls}"
+    );
+    // The radar is a corner panel, so the crosshair of the plain HUD frame stays.
+    assert_eq!(
+        pixel_at(&with_radar, width, height, centre_x, centre_y),
+        pixel_at(&without_radar, width, height, centre_x, centre_y),
+        "the radar must not cover the crosshair"
+    );
+    // The kill feed paints its line in the top-right band.
+    let feed_changed = changed_pixels(
+        &without_radar,
+        &with_radar,
+        width,
+        height,
+        width.saturating_sub(420),
+        feed_layout.top as u32,
+        width.saturating_sub(4),
+        (feed_layout.top as u32) + 24,
+    );
+    assert!(feed_changed > 0, "the kill feed line was not drawn");
+    // An enemy appears only after the host confirms it as visible.
+    let enemy = radar::project(0.0, 0.0, bounds.0, bounds.1, radar_layout.inner)
+        .expect("the centre projects");
+    let enemy_pixel = (enemy.0 as u32 + 1, enemy.1 as u32 + 1);
+    let mut confirmed = radar_state;
+    assert!(confirmed.radar.push_enemy(0.0, 0.0, true));
+    renderer.draw_frame(&camera, 0.0);
+    hud.draw(&mut renderer, &radar_state);
+    let without_enemy = gl::read_rgba_pixels(width, height).expect("readback before the enemy");
+    renderer.draw_frame(&camera, 0.0);
+    hud.draw(&mut renderer, &confirmed);
+    let with_enemy = gl::read_rgba_pixels(width, height).expect("readback after the enemy");
+    assert_ne!(
+        pixel_at(&with_enemy, width, height, enemy_pixel.0, enemy_pixel.1),
+        pixel_at(&without_enemy, width, height, enemy_pixel.0, enemy_pixel.1),
+        "the confirmed enemy was not drawn"
+    );
+
+    // The steady-state HUD frame — radar and kill feed included — allocates
+    // nothing: the first draw uploads the lines it does not have yet, every
+    // later one is a cache hit.
+    hud.draw(&mut renderer, &radar_state);
     let allocations = counting_alloc::measure_allocations(|| {
         for _ in 0..60 {
-            hud.draw(&mut renderer, &state);
+            hud.draw(&mut renderer, &radar_state);
         }
     });
     assert_eq!(

@@ -38,12 +38,18 @@
 //! The big figures come from a second font instance, the bold face of Rajdhani
 //! at [`crate::renderer::text::FONT_LARGE_POINT_SIZE`].
 //!
+//! `7c-1` adds the team radar in the top-left corner
+//! ([`crate::renderer::radar`]) and the kill feed in the top-right one. The
+//! radar joins the same shape batch; the feed costs one extra text line per
+//! entry still on screen, at most five.
+//!
 //! One frame of the HUD costs **one** draw call for every panel, icon, line, arm
 //! and overlay, plus one per line of text that is already in the text cache
 //! so a full HUD stays around ten calls of the 150 of
-//! `AGENTS.md` §4. Nothing on the steady-state path allocates: the numbers are
-//! formatted into [`FixedStr`] buffers on the stack and the labels are stable
-//! strings the cache answers.
+//! `AGENTS.md` §4, plus at most five lines of kill feed. Nothing on the
+//! steady-state path allocates: the numbers and the kill lines are built into
+//! [`FixedStr`] buffers on the stack and the labels are stable strings the cache
+//! answers.
 //!
 //! The HUD **reads** the state and never writes it: health, money, ammo and the
 //! round phase belong to `8e`, `10b`, `8a`/`8c` and `10a`. Until those exist the
@@ -58,9 +64,12 @@
 #![allow(clippy::missing_const_for_fn)]
 
 use openstrike_core::fixed::FixedStr;
-use openstrike_core::hud_state::{format_i32, HudState, HUD_NUMBER_MAX};
+use openstrike_core::hud_state::{
+    format_i32, HudState, HUD_NUMBER_MAX, KILL_FEED_CAPACITY, KILL_LINE_MAX,
+};
 
 use crate::renderer::draw2d::{rect_quad, Draw2d, Quad};
+use crate::renderer::radar::{self, KillFeedLayout, RadarLayout, KILL_FEED_COLOR};
 use crate::renderer::Renderer;
 
 /// Distance of the panels from the screen edges, in pixels.
@@ -439,6 +448,30 @@ impl Hud {
         let money_text = money_line(state, &mut scratch, &mut money_text);
         let reserve_text = reserve_line(state, &mut scratch, &mut reserve_text);
         let phase_text = state.phase.label();
+        // Kill feed: at most five lines, built and measured on the stack. Only
+        // the entries still on screen are built, so the font is never measured
+        // for a line that would not be drawn.
+        let mut feed_lines = [FixedStr::<KILL_LINE_MAX>::new(); KILL_FEED_CAPACITY];
+        let mut feed_widths = [0_u32; KILL_FEED_CAPACITY];
+        let mut feed_alphas = [0.0_f32; KILL_FEED_CAPACITY];
+        let mut feed_count = 0_usize;
+        for index in 0..state.kill_feed.len() {
+            if feed_count >= KILL_FEED_CAPACITY {
+                break;
+            }
+            let Some(entry) = state.kill_feed.entry(index) else {
+                continue;
+            };
+            if !entry.is_active() {
+                continue;
+            }
+            let text = entry.line(&mut feed_lines[feed_count]);
+            feed_widths[feed_count] = renderer.measure_text(text).0;
+            feed_alphas[feed_count] = entry.alpha();
+            feed_count += 1;
+        }
+        let radar_layout = RadarLayout::new(width, height);
+        let feed_layout = KillFeedLayout::new(width);
         let has_weapon = !state.weapon.is_empty();
         let has_armour = state.armour_max > 0;
         // Only the lines that reach the screen are measured: `measure_text`
@@ -504,6 +537,9 @@ impl Hud {
                 panel(shapes, layout.ammo_panel);
                 draw_bullet(shapes, layout.ammo_icon, ammo_icon_color);
             }
+
+            // Team radar: panel, grid, map outline and the blips of the state.
+            radar::draw_radar(shapes, &radar_layout, &state.radar);
 
             // Round phase pill at the top centre.
             if phase_width > 0 {
@@ -624,6 +660,19 @@ impl Hud {
             let (bomb_x, bomb_y, bomb_w, _) = bounds(layout.bomb);
             let x = bomb_x + (bomb_w - bomb_width as f32) / 2.0;
             line(renderer, HUD_BOMB_LABEL, (x, bomb_y + 4.0), HUD_BOMB_FRAME);
+        }
+
+        // Kill feed: right-aligned from the newest entry down, each line faded
+        // by its own timer.
+        for index in 0..feed_count {
+            let x = feed_layout.right - feed_widths[index] as f32;
+            let y = radar::row_y(&feed_layout, index);
+            line(
+                renderer,
+                feed_lines[index].as_str(),
+                (x, y),
+                radar::fade(KILL_FEED_COLOR, feed_alphas[index]),
+            );
         }
 
         self.draw_calls = renderer.draw_calls().saturating_sub(calls_before);

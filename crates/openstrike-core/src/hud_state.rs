@@ -229,6 +229,369 @@ impl DamageFlash {
     }
 }
 
+/// Capacity of the radar point table.
+///
+/// One team has at most ten players, so a longer list could only be a bug
+/// (`sistemas/07_HUD_MENUS_AJUSTES.md` §4).
+pub const RADAR_MAX_POINTS: usize = 10;
+
+/// Whose blip a radar point is.
+///
+/// The client never decides this. The host of `13d` is the authority on what
+/// is visible and only the enemies it confirms arrive as
+/// [`RadarKind::ConfirmedEnemy`]; a teammate is always drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RadarKind {
+    /// A player of the same team: always shown.
+    #[default]
+    Teammate,
+    /// An enemy the host confirmed as visible.
+    ConfirmedEnemy,
+}
+
+/// One blip of the radar: a position on the map plane (X and Z) and its kind.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RadarPoint {
+    /// World X, in units.
+    pub x: f32,
+    /// World Z, in units.
+    pub z: f32,
+    /// Whose blip it is.
+    pub kind: RadarKind,
+}
+
+impl RadarPoint {
+    /// An empty blip at the origin, used to fill the fixed table.
+    pub const ORIGIN: Self = Self {
+        x: 0.0,
+        z: 0.0,
+        kind: RadarKind::Teammate,
+    };
+}
+
+/// The radar data of one frame: the map bounds and the blips (`7c-1`).
+///
+/// It holds no rendering: the transform and the drawing are the job of
+/// `renderer::radar`. The bounds are the `bounds_min`/`bounds_max` of the
+/// [`Map`](crate::map::Map) reduced to the XZ plane, and the table is fixed, so
+/// filling it in the loop allocates nothing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Radar {
+    bounds_min: (f32, f32),
+    bounds_max: (f32, f32),
+    points: [RadarPoint; RADAR_MAX_POINTS],
+    count: usize,
+}
+
+impl Radar {
+    /// An empty radar: no bounds and no blips, so the renderer draws nothing.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            bounds_min: (0.0, 0.0),
+            bounds_max: (0.0, 0.0),
+            points: [RadarPoint::ORIGIN; RADAR_MAX_POINTS],
+            count: 0,
+        }
+    }
+
+    /// Sets the map bounds of the radar; the two corners are sorted and a
+    /// non-finite value is refused, so a broken map cannot move the blips.
+    pub fn set_bounds(&mut self, min_x: f32, min_z: f32, max_x: f32, max_z: f32) {
+        if [min_x, min_z, max_x, max_z]
+            .iter()
+            .all(|value| value.is_finite())
+        {
+            self.bounds_min = (min_x.min(max_x), min_z.min(max_z));
+            self.bounds_max = (min_x.max(max_x), min_z.max(max_z));
+        }
+    }
+
+    /// Bounds of the map on the XZ plane, or `None` while they cover no area.
+    #[must_use]
+    pub fn bounds(&self) -> Option<((f32, f32), (f32, f32))> {
+        let (min, max) = (self.bounds_min, self.bounds_max);
+        let width = max.0 - min.0;
+        let depth = max.1 - min.1;
+        if width > 0.0 && depth > 0.0 && width.is_finite() && depth.is_finite() {
+            Some((min, max))
+        } else {
+            None
+        }
+    }
+
+    /// Adds a teammate; `false` when the table is full or a value is not finite.
+    pub fn push_teammate(&mut self, x: f32, z: f32) -> bool {
+        self.push(RadarPoint {
+            x,
+            z,
+            kind: RadarKind::Teammate,
+        })
+    }
+
+    /// Adds an enemy the host confirmed as visible.
+    ///
+    /// `visible` is the host's decision (`13d`). An enemy that is not confirmed
+    /// as visible is refused, so the radar can never become a wallhack of the
+    /// client (`sistemas/07_HUD_MENUS_AJUSTES.md` §4).
+    pub fn push_enemy(&mut self, x: f32, z: f32, visible: bool) -> bool {
+        if !visible {
+            return false;
+        }
+        self.push(RadarPoint {
+            x,
+            z,
+            kind: RadarKind::ConfirmedEnemy,
+        })
+    }
+
+    /// Appends one point to the fixed table.
+    fn push(&mut self, point: RadarPoint) -> bool {
+        if self.count >= RADAR_MAX_POINTS || !point.x.is_finite() || !point.z.is_finite() {
+            return false;
+        }
+        self.points[self.count] = point;
+        self.count += 1;
+        true
+    }
+
+    /// The blips stored this frame.
+    #[inline]
+    #[must_use]
+    pub fn points(&self) -> &[RadarPoint] {
+        &self.points[..self.count]
+    }
+
+    /// Number of stored blips.
+    #[inline]
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.count
+    }
+
+    /// `true` when there is no blip.
+    #[inline]
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    /// Removes every blip, keeping the capacity and the bounds.
+    pub const fn clear_points(&mut self) {
+        self.count = 0;
+    }
+}
+
+impl Default for Radar {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Entries of the kill feed: five, as `sistemas/07_HUD_MENUS_AJUSTES.md` §4 says.
+pub const KILL_FEED_CAPACITY: usize = 5;
+
+/// Longest player name the kill feed keeps, in bytes (the weapon name of
+/// [`HUD_WEAPON_MAX`] needs the same room).
+pub const KILL_NAME_MAX: usize = HUD_WEAPON_MAX;
+
+/// Longest kill feed line: three names plus the separators of [`KillEntry::line`].
+pub const KILL_LINE_MAX: usize = 3 * KILL_NAME_MAX + 8;
+
+/// Ticks a kill entry stays in the feed: 320 ticks are 5 s at the 64 Hz tick.
+pub const KILL_FEED_TICKS: u16 = 320;
+
+/// Ticks of the fade at the end of an entry: 64 ticks are 1 s.
+pub const KILL_FEED_FADE_TICKS: u16 = 64;
+
+/// Separator between the killer and the victim (`"  >  "`).
+pub const KILL_FEED_ARROW: &str = "  >  ";
+
+/// Opening bracket of the weapon name (`" ("`).
+pub const KILL_FEED_WEAPON_OPEN: &str = " (";
+
+/// Closing bracket of the weapon name (`")"`).
+pub const KILL_FEED_WEAPON_CLOSE: &str = ")";
+
+/// One entry of the kill feed: who killed whom, with what, and how long it
+/// stays on screen (`7c-1`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KillEntry {
+    killer: FixedStr<KILL_NAME_MAX>,
+    victim: FixedStr<KILL_NAME_MAX>,
+    weapon: FixedStr<KILL_NAME_MAX>,
+    ticks_left: u16,
+}
+
+impl KillEntry {
+    /// An empty, expired entry, used to fill the fixed ring.
+    const EMPTY: Self = Self {
+        killer: FixedStr::new(),
+        victim: FixedStr::new(),
+        weapon: FixedStr::new(),
+        ticks_left: 0,
+    };
+
+    /// Builds a fresh entry; long names are truncated by [`FixedStr`].
+    fn new(killer: &str, victim: &str, weapon: &str) -> Self {
+        Self {
+            killer: FixedStr::from_text(killer),
+            victim: FixedStr::from_text(victim),
+            weapon: FixedStr::from_text(weapon),
+            ticks_left: KILL_FEED_TICKS,
+        }
+    }
+
+    /// Name of the player who made the kill.
+    #[inline]
+    #[must_use]
+    pub fn killer(&self) -> &str {
+        self.killer.as_str()
+    }
+
+    /// Name of the player who died.
+    #[inline]
+    #[must_use]
+    pub fn victim(&self) -> &str {
+        self.victim.as_str()
+    }
+
+    /// Name of the weapon the kill used.
+    #[inline]
+    #[must_use]
+    pub fn weapon(&self) -> &str {
+        self.weapon.as_str()
+    }
+
+    /// Ticks left before the entry leaves the feed.
+    #[inline]
+    #[must_use]
+    pub const fn ticks_left(&self) -> u16 {
+        self.ticks_left
+    }
+
+    /// Whether the entry is still on screen.
+    #[inline]
+    #[must_use]
+    pub const fn is_active(&self) -> bool {
+        self.ticks_left > 0
+    }
+
+    /// Opacity of the entry, `0.0..=1.0`: opaque until the last
+    /// [`KILL_FEED_FADE_TICKS`] ticks, then a linear fade to zero.
+    #[inline]
+    #[must_use]
+    pub fn alpha(&self) -> f32 {
+        if self.ticks_left == 0 {
+            return 0.0;
+        }
+        if self.ticks_left >= KILL_FEED_FADE_TICKS {
+            return 1.0;
+        }
+        f32::from(self.ticks_left) / f32::from(KILL_FEED_FADE_TICKS)
+    }
+
+    /// Builds the line the HUD draws (`"killer  >  victim (weapon)"`) into
+    /// `out`, on the stack and with no allocation.
+    pub fn line<'out>(&self, out: &'out mut FixedStr<KILL_LINE_MAX>) -> &'out str {
+        out.clear();
+        let _ = out.push_str(self.killer.as_str());
+        let _ = out.push_str(KILL_FEED_ARROW);
+        let _ = out.push_str(self.victim.as_str());
+        let _ = out.push_str(KILL_FEED_WEAPON_OPEN);
+        let _ = out.push_str(self.weapon.as_str());
+        let _ = out.push_str(KILL_FEED_WEAPON_CLOSE);
+        out.as_str()
+    }
+}
+
+/// The kill feed of `7c-1`: a ring of [`KILL_FEED_CAPACITY`] entries.
+///
+/// A new kill overwrites the oldest entry once the ring is full, and every
+/// entry counts down its own timer, so the feed never grows, never allocates
+/// and never shows more than five lines. An expired entry stays in the ring
+/// until a new kill replaces it and is skipped by the renderer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KillFeed {
+    entries: [KillEntry; KILL_FEED_CAPACITY],
+    head: usize,
+    len: usize,
+}
+
+impl KillFeed {
+    /// An empty feed.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            entries: [KillEntry::EMPTY; KILL_FEED_CAPACITY],
+            head: 0,
+            len: 0,
+        }
+    }
+
+    /// Adds a kill: `killer` killed `victim` with `weapon`.
+    ///
+    /// Long names are truncated to [`KILL_NAME_MAX`] bytes by [`FixedStr`], so a
+    /// hostile or broken name cannot push the other fields out of the line.
+    pub fn add(&mut self, killer: &str, victim: &str, weapon: &str) {
+        let entry = KillEntry::new(killer, victim, weapon);
+        if self.len < KILL_FEED_CAPACITY {
+            let index = (self.head + self.len) % KILL_FEED_CAPACITY;
+            self.entries[index] = entry;
+            self.len += 1;
+        } else {
+            self.entries[self.head] = entry;
+            self.head = (self.head + 1) % KILL_FEED_CAPACITY;
+        }
+    }
+
+    /// Advances the five timers by one 64 Hz tick.
+    pub fn tick(&mut self) {
+        for index in 0..self.len {
+            let slot = (self.head + index) % KILL_FEED_CAPACITY;
+            let ticks_left = self.entries[slot].ticks_left.saturating_sub(1);
+            self.entries[slot].ticks_left = ticks_left;
+        }
+    }
+
+    /// Number of entries in the ring, expired ones included; never more than
+    /// [`KILL_FEED_CAPACITY`].
+    #[inline]
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.len
+    }
+
+    /// `true` when the ring holds no entry at all.
+    #[inline]
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Entry at `index`, counted from the oldest; `None` when out of range.
+    #[inline]
+    #[must_use]
+    pub fn entry(&self, index: usize) -> Option<&KillEntry> {
+        if index >= self.len {
+            return None;
+        }
+        self.entries.get((self.head + index) % KILL_FEED_CAPACITY)
+    }
+
+    /// Removes every entry, keeping the capacity.
+    pub const fn clear(&mut self) {
+        self.head = 0;
+        self.len = 0;
+    }
+}
+
+impl Default for KillFeed {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The confirmed state of one HUD frame.
 ///
 /// The field types are the ones `06_REFERENCIA_GAME.md` already fixes: `hp` is
@@ -264,6 +627,10 @@ pub struct HudState {
     pub crosshair: Crosshair,
     /// Damage flash timer.
     pub flash: DamageFlash,
+    /// Team radar: map bounds and the blips of the confirmed players (`7c-1`).
+    pub radar: Radar,
+    /// Kill feed ring of the last five kills (`7c-1`).
+    pub kill_feed: KillFeed,
 }
 
 impl Default for HudState {
@@ -282,6 +649,8 @@ impl Default for HudState {
             bomb_active: false,
             crosshair: Crosshair::new(),
             flash: DamageFlash::new(),
+            radar: Radar::new(),
+            kill_feed: KillFeed::new(),
         }
     }
 }
@@ -319,17 +688,21 @@ impl HudState {
             bomb_active: false,
             crosshair: Crosshair::new(),
             flash: DamageFlash::new(),
+            radar: Radar::new(),
+            kill_feed: KillFeed::new(),
         }
     }
 
-    /// Advances the two timers of the HUD by one 64 Hz tick.
+    /// Advances the timers of the HUD by one 64 Hz tick.
     ///
-    /// Only the crosshair and the flash move: `hp`, `money`, the ammo and the
-    /// phase belong to their systems and the HUD must not touch them.
+    /// Only the crosshair, the flash and the kill feed move: `hp`, `money`, the
+    /// ammo, the phase and the radar blips belong to their systems and the HUD
+    /// must not touch them.
     #[inline]
     pub fn tick(&mut self, speed: f32, shooting: bool) {
         self.crosshair.update(speed, shooting);
         self.flash.tick();
+        self.kill_feed.tick();
     }
 
     /// Starts the damage flash for a hit of `damage` health points (`8e`).
@@ -531,7 +904,124 @@ mod tests {
     }
 
     #[test]
-    fn the_hud_tick_only_moves_the_timers() {
+    fn the_radar_keeps_a_teammate_list_inside_its_capacity() {
+        let mut radar = Radar::new();
+        assert!(radar.bounds().is_none(), "no bounds, no radar");
+        radar.set_bounds(100.0, 100.0, 0.0, 0.0);
+        assert_eq!(
+            radar.bounds(),
+            Some(((0.0, 0.0), (100.0, 100.0))),
+            "the corners are sorted"
+        );
+        for _ in 0..RADAR_MAX_POINTS {
+            assert!(radar.push_teammate(10.0, 20.0));
+        }
+        assert_eq!(radar.len(), RADAR_MAX_POINTS);
+        assert!(!radar.push_teammate(1.0, 1.0), "the table is full");
+        assert!(
+            !radar.push_teammate(f32::NAN, 0.0),
+            "a broken blip is refused"
+        );
+        assert!(!radar.push_teammate(0.0, f32::INFINITY));
+        radar.clear_points();
+        assert!(radar.is_empty());
+        // A degenerate map has no transform at all.
+        radar.set_bounds(5.0, 5.0, 5.0, 5.0);
+        assert!(radar.bounds().is_none());
+        radar.set_bounds(f32::NAN, 0.0, 10.0, 10.0);
+        assert!(radar.bounds().is_none(), "a non-finite bounds is refused");
+    }
+
+    #[test]
+    fn the_radar_never_shows_an_unconfirmed_enemy() {
+        let mut radar = Radar::new();
+        radar.set_bounds(0.0, 0.0, 64.0, 64.0);
+        assert!(!radar.push_enemy(32.0, 32.0, false));
+        assert!(radar.is_empty(), "an unconfirmed enemy must never be drawn");
+        assert!(radar.push_enemy(32.0, 32.0, true));
+        assert_eq!(radar.len(), 1);
+        assert_eq!(radar.points()[0].kind, RadarKind::ConfirmedEnemy);
+    }
+
+    #[test]
+    fn the_kill_feed_keeps_five_entries_and_drops_the_oldest() {
+        let mut feed = KillFeed::new();
+        assert!(feed.is_empty());
+        for killer in ["a", "b", "c", "d", "e", "f"] {
+            feed.add(killer, "victim", "AK-47");
+        }
+        assert_eq!(feed.len(), KILL_FEED_CAPACITY);
+        assert_eq!(
+            feed.entry(0).map(KillEntry::killer),
+            Some("b"),
+            "the oldest entry leaves when a sixth kill arrives"
+        );
+        assert_eq!(feed.entry(4).map(KillEntry::killer), Some("f"));
+        assert!(feed.entry(5).is_none());
+        assert_eq!(feed.entry(0).map(KillEntry::victim), Some("victim"));
+        assert_eq!(feed.entry(0).map(KillEntry::weapon), Some("AK-47"));
+        feed.clear();
+        assert!(feed.is_empty());
+    }
+
+    #[test]
+    fn a_kill_entry_fades_and_disappears_after_five_seconds() {
+        let mut feed = KillFeed::new();
+        feed.add("killer", "victim", "AK-47");
+        let entry = feed.entry(0).expect("one entry");
+        assert!(entry.is_active());
+        assert_eq!(entry.ticks_left(), KILL_FEED_TICKS);
+        assert_eq!(entry.alpha(), 1.0, "the entry is opaque while it is fresh");
+        // The fade starts once the last KILL_FEED_FADE_TICKS are left.
+        for _ in 0..(KILL_FEED_TICKS - KILL_FEED_FADE_TICKS) {
+            feed.tick();
+        }
+        let entry = feed.entry(0).expect("still there");
+        assert_eq!(entry.ticks_left(), KILL_FEED_FADE_TICKS);
+        assert_eq!(entry.alpha(), 1.0);
+        for _ in 0..u32::from(KILL_FEED_FADE_TICKS) / 2 {
+            feed.tick();
+        }
+        let halfway = feed.entry(0).expect("halfway").alpha();
+        assert!(
+            (halfway - 0.5).abs() < 1e-6,
+            "the fade is linear, saw {halfway}"
+        );
+        for _ in 0..u32::from(KILL_FEED_FADE_TICKS) {
+            feed.tick();
+        }
+        let entry = feed.entry(0).expect("the entry stays in the ring");
+        assert!(!entry.is_active(), "five seconds are over");
+        assert_eq!(entry.alpha(), 0.0);
+        // A brand new kill starts a new timer and the expired entries stay out.
+        feed.add("next", "other", "M4");
+        let newest = feed.entry(feed.len() - 1).expect("the newest entry");
+        assert!(newest.is_active(), "a new kill starts a new timer");
+        assert_eq!(newest.killer(), "next");
+        assert!(!feed.entry(0).expect("the oldest").is_active());
+    }
+
+    #[test]
+    fn the_kill_line_is_built_on_the_stack_and_truncates_names() {
+        let mut feed = KillFeed::new();
+        feed.add(
+            "a_player_name_that_is_longer_than_the_buffer",
+            "victim",
+            "AK-47",
+        );
+        let entry = feed.entry(0).expect("one entry");
+        let mut out = FixedStr::<KILL_LINE_MAX>::new();
+        let line = entry.line(&mut out);
+        assert_eq!(entry.killer().len(), KILL_NAME_MAX, "the name is truncated");
+        assert!(line.contains("victim"), "the victim is never pushed out");
+        assert!(line.ends_with("(AK-47)"));
+        assert!(line.len() <= KILL_LINE_MAX);
+        // The widest possible entry still fits the buffer exactly.
+        assert_eq!(KILL_LINE_MAX, 3 * KILL_NAME_MAX + 8);
+    }
+
+    #[test]
+    fn the_hud_tick_advances_the_kill_feed() {
         let mut state = HudState::stub();
         state.hurt(30);
         let before = state;
@@ -543,6 +1033,8 @@ mod tests {
         assert_eq!(state.phase, before.phase);
         assert!(state.crosshair.gap() > before.crosshair.gap());
         assert_eq!(state.flash.ticks_left(), before.flash.ticks_left() - 1);
+        assert!(state.radar.is_empty(), "the HUD must not invent blips");
+        assert!(state.kill_feed.is_empty(), "the HUD must not invent kills");
     }
 
     #[test]
@@ -556,6 +1048,8 @@ mod tests {
         assert_eq!(state.weapon.as_str(), "AK-47");
         // Nothing that belongs to a later system is faked.
         assert_eq!(state.phase, HudPhase::None);
+        assert!(state.radar.is_empty());
+        assert!(state.kill_feed.is_empty());
         assert!(!state.bomb_active);
         assert!(!state.flash.is_active());
         assert!(!state.crouched);

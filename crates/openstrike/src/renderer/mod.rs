@@ -41,6 +41,7 @@
 pub mod batch;
 pub mod draw2d;
 pub mod hud;
+pub mod radar;
 pub mod text;
 pub mod textures;
 

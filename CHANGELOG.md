@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## [0.0.31] — 2026-12-11
+- `7c-1`: team radar and kill feed. `hud_state` gains `Radar` (the map bounds of `M-4`
+  on the XZ plane plus a fixed table of teammate blips; `push_enemy(.., visible)`
+  refuses an enemy the host has not confirmed) and `KillFeed` (ring of 5 entries,
+  320 ticks = 5 s with a 64-tick linear fade, `add(killer, victim, weapon)`), and
+  `HudState::tick` advances the feed timer. New `renderer/radar.rs`: `RadarLayout`,
+  `KillFeedLayout`, the pure `project` transform (one scale for both axes, clamped
+  inside the panel), `fade` and `draw_radar`. `Hud::draw` adds the radar to its one
+  shape batch and at most five right-aligned faded feed lines built on the stack.
+  Tests: 5 new `hud_state` tests, 7 in `radar.rs`, the `no_alloc` radar/feed
+  scenario, the `gl_smoke` radar/feed pixels and 60 steady frames with 0
+  allocations. No `06` value, invariant or tick rate moved.
+
 ## [0.0.30] — 2026-12-11
 - `HULL-2`: the 1,024-candidate wall cut is observable. New `collision::block_walls_checked`
   (sets `overflowed`; `block_walls` stays as its wrapper, same signature and result),
