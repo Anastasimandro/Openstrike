@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## [0.0.32] — 2026-12-11
+- `8a`: the weapon table. New `core/src/weapons/{mod,table}.rs` holds the 33 entries of `06`
+  (`WeaponId`: the 31 firearms, the knife and the C4), `WeaponCategory` (the seven groups),
+  `WeaponData` (name, category, price, RPM, head/body damage, penetration, magazine, reserve and
+  move speed; 40 B with a compile-time 64 B bound) and `const WEAPONS: [WeaponData; 33]`. The
+  five VERIFIED rows of `06` are literal and a test compares all nine fields; the other 28 rows
+  are public CS:GO figures marked `// TUNING`. `weapon_data`, `weapon_name`, `weapon_price` and
+  the bounds-checked `weapon_data_at`/`WeaponId::from_index` never read outside the table.
+  `head_damage`/`body_damage` are `u16` because the VERIFIED AWP head damage is 459, which does
+  not fit the `u8` that `DatosArma` declares; no value of `06` changed. Tests: 7 in
+  `core/tests/weapons_table.rs` and 3 in `table.rs`; no `no_alloc` change (no per-tick code).
+
 ## [0.0.31] — 2026-12-11
 - `7c-1`: team radar and kill feed. `hud_state` gains `Radar` (the map bounds of `M-4`
   on the XZ plane plus a fixed table of teammate blips; `push_enemy(.., visible)`

@@ -45,6 +45,7 @@ pub mod map;
 pub mod math;
 pub mod physics;
 pub mod types;
+pub mod weapons;
 
 /// Returns the game version from the workspace Cargo.toml.
 #[must_use]
