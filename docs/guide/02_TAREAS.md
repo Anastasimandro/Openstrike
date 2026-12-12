@@ -386,7 +386,8 @@ Rules:
 > The session machine has no MSVC linker (`AGENTS.md` §6) and the MinGW import libraries
 > cannot link the MSVC std, so the module and its tests were type-checked with
 > `rustc --emit=metadata` against a stub of the `8a` table; the real crate is verified by CI.
-> CI run `PENDING_RUN`; build `PENDING_BUILD`. No `06` value, invariant, tick rate or
+> CI run `48969416942` (all 15 jobs green, Miri included); build
+> `v0.0.36_2026-12-12_run-48969416942`. No `06` value, invariant, tick rate or
 > frequency moved. Next unit in board order is `8d` (inventory and switching, needs `8a` ✅
 > and `8c` ✅).
 

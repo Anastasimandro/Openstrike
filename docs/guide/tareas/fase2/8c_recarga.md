@@ -96,11 +96,12 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 
 ```text
 RESULT  8c — done
-COMMIT  PENDING_SHA  ·  CI PENDING_RUN
+COMMIT  a0d7bcf  ·  CI 48969416942 (15/15 jobs green)
 FILES   crates/openstrike-core/src/weapons/reload.rs (new)
         crates/openstrike-core/tests/reload.rs (new)
         crates/openstrike-core/src/weapons/mod.rs (one `pub mod reload;` plus the re-exports)
 TESTS   core/tests/reload.rs (12) and 5 unit tests in reload.rs
+BUILD   C:/Users/A/Proyectos/openstrike-juego/v0.0.36_2026-12-12_run-48969416942
 ```
 
 ### Criteria
@@ -125,7 +126,7 @@ TESTS   core/tests/reload.rs (12) and 5 unit tests in reload.rs
 [x] Common Rust gates.
     evidence: `rustc --emit=metadata` typecheck of reload.rs and tests/reload.rs against a
     stub of the `8a` table is clean (no MSVC linker on this machine, `AGENTS.md` §6);
-    fmt of the new files is rustfmt-clean; the real crate is verified by CI run PENDING_RUN.
+    fmt of the new files is rustfmt-clean; the real crate is verified by CI run 48969416942.
 ```
 
 ### Notes
