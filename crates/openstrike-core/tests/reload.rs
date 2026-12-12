@@ -125,19 +125,22 @@ fn a_reload_takes_only_what_the_reserve_holds() {
     for _ in 0..reload_ticks(WeaponId::Awp) {
         partial.tick();
     }
-    // 10/10 now: shoot ten, then three of the next magazine.
+    // 10/10 now: three shots leave 7/10 and the reload moves exactly three.
+    shoot(&mut partial, 3);
+    assert_eq!((partial.magazine(), partial.reserve()), (7, 10));
+    assert!(partial.start());
+    for _ in 0..reload_ticks(WeaponId::Awp) {
+        partial.tick();
+    }
+    assert_eq!((partial.magazine(), partial.reserve()), (10, 7));
+
+    // A reserve smaller than the missing rounds moves only what it has.
     shoot(&mut partial, 10);
     assert!(partial.start());
     for _ in 0..reload_ticks(WeaponId::Awp) {
         partial.tick();
     }
-    shoot(&mut partial, 7);
-    assert_eq!((partial.magazine(), partial.reserve()), (3, 10));
-    assert!(partial.start());
-    for _ in 0..reload_ticks(WeaponId::Awp) {
-        partial.tick();
-    }
-    assert_eq!((partial.magazine(), partial.reserve()), (10, 3));
+    assert_eq!((partial.magazine(), partial.reserve()), (7, 0));
 }
 
 /// A full magazine starts no reload, and the knife and the C4 never reload.
