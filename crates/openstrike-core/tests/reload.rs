@@ -34,6 +34,15 @@ use openstrike_core::weapons::{weapon_data, WeaponId};
 #[global_allocator]
 static GLOBAL: CountingAlloc = CountingAlloc;
 
+/// Reload cycles of the allocation test.
+#[cfg(not(miri))]
+const RELOAD_CYCLES: usize = 1_000;
+
+/// Reload cycles of the allocation test, cut down for Miri: it interprets every
+/// instruction and one cycle is 188 ticks (`tests/collision.rs` does the same).
+#[cfg(miri)]
+const RELOAD_CYCLES: usize = 8;
+
 /// Shoots `rounds` times and fails if the weapon refuses a shot.
 fn shoot(state: &mut Reload, rounds: u32) {
     for _ in 0..rounds {
@@ -288,9 +297,9 @@ fn the_state_is_copy_and_small() {
 #[test]
 fn reload_cycles_do_not_allocate() {
     let ticks = reload_ticks(WeaponId::Ak47);
-    let mut cycles = 0_u32;
+    let mut cycles = 0_usize;
     assert_no_alloc(|| {
-        for _ in 0..1_000_u32 {
+        for _ in 0..RELOAD_CYCLES {
             // A fresh state per cycle: the AK-47 30/90 cannot pay 1,000
             // reloads, and `Reload::new` reads the table on the stack.
             let mut state = Reload::new(WeaponId::Ak47);
@@ -305,5 +314,5 @@ fn reload_cycles_do_not_allocate() {
         }
     });
     // The result stays observable, so the loop is not optimised away.
-    assert_eq!(cycles, 1_000);
+    assert_eq!(cycles, RELOAD_CYCLES);
 }
