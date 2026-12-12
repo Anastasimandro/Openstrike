@@ -3,6 +3,14 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.10.7] — 2026-12-12
+- `8c` recorded as done (repo `0.0.36`): board row ✅ with its note, the `8c` table in
+  `03_CODIGO_MAP.md` (`WeaponState`, `Reload`, its transitions, `consume_round`, the
+  `RELOAD_TICKS`/`DRAW_TICKS`/`SWITCH_TICKS` TUNING values and the 17 tests) and the rules of
+  reload, draw and switch in `sistemas/05_ARMAS_GRANADAS.md` §6. The note in the
+  `8b-3` entry of the board and the task card carry the CI run and the build. No value of
+  `06`, invariant, tick rate or frequency moved.
+
 ## [3.10.6] — 2026-12-12
 - `8b-3` recorded as done (repo `0.0.35`): board row ✅ with its note, the `8b-3` table in
   `03_CODIGO_MAP.md` (`RecoilPattern`, `pattern`, `spread_degrees`, `shot_direction`,

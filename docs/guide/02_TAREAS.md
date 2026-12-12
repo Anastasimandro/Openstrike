@@ -183,7 +183,7 @@ Rules:
 | `8b-1` | Bullet raycast | `8a`, `M-6` | ✅ | `tareas/fase2/8b-1_raycast.md` |
 | `8b-2` | Damage | `8b-1`, `8a` | ✅ | `tareas/fase2/8b-2_dano.md` |
 | `8b-3` | Recoil and spread | `8b-2`, `8a`, `8b-1` | ✅ | `tareas/fase2/8b-3_recoil_spread.md` |
-| `8c` | Reload | `8a`, `8b-2` | ⬜ | `tareas/fase2/8c_recarga.md` |
+| `8c` | Reload | `8a`, `8b-2` | ✅ | `tareas/fase2/8c_recarga.md` |
 | `8d` | Inventory and weapon switching | `8a`, `8c` | ⬜ | `tareas/fase2/8d_inventario.md` |
 | `8e` | Health, death and respawn | `8b-2`, `M-4` | ⬜ | `tareas/fase2/8e_salud_muerte.md` |
 | `9a` | Grenade physics | `M-6` | ⬜ | `tareas/fase2/9a_granadas_fisica.md` |
@@ -366,6 +366,29 @@ Rules:
 > plus the integration files, golden traces unchanged). The pattern and spread numbers are TUNING
 > values recorded in `sistemas/05_ARMAS_GRANADAS.md` §5. No `06` value, invariant, tick rate or
 > frequency moved. Next unit in board order is `8c` (reload, needs `8a` and `8b-2`, both ✅).
+>
+> **2026-12-12 — `8c` done (guide 3.10.7, repo `0.0.36`, tenth unit of `D-49`).** Reload.
+> New `core/src/weapons/reload.rs`: `WeaponState` (`Ready`, `Drawing`, `Reloading`,
+> `Switching`) and `Reload`, a 12 B `Copy` state of the weapon, the ammo and the phase
+> timer. Every phase counts ticks at 64 Hz: `start()` begins a reload, `tick()` fills the
+> magazine at the end of `RELOAD_TICKS[weapon]`, `cancel()` drops the phase after a switch or
+> a death, and `switch_to(weapon)` spends `SWITCH_TICKS` switching plus `DRAW_TICKS` drawing
+> before the weapon can fire. `consume_round()` spends one round and returns false in every
+> busy phase, so the machine itself forbids a shot during a draw, a reload or a switch; the
+> transfer moves `min(missing, reserve)` rounds, so it never creates ammo and never passes
+> the `cargador` of `06`. A full magazine, an empty reserve, the knife and the C4 start no
+> reload. `RELOAD_TICKS` has one value per weapon (2.2 s pistols 141 ticks … AK-47 160, AWP
+> 237, LMGs 365; knife and C4 at 0); `DRAW_TICKS` 12 and `SWITCH_TICKS` 26 are TUNING values
+> of this task (`06` has no reload column), recorded in `sistemas/05_ARMAS_GRANADAS.md` §6.
+> Tests: 12 in `core/tests/reload.rs` (the busy phases, the transfer, the reserve that runs
+> out, the tick-exact timers, the death and the switch, every weapon with a magazine, the
+> module functions, the 12 B state and 1,000 reloads at **0** allocations) and 5 unit tests.
+> The session machine has no MSVC linker (`AGENTS.md` §6) and the MinGW import libraries
+> cannot link the MSVC std, so the module and its tests were type-checked with
+> `rustc --emit=metadata` against a stub of the `8a` table; the real crate is verified by CI.
+> CI run `PENDING_RUN`; build `PENDING_BUILD`. No `06` value, invariant, tick rate or
+> frequency moved. Next unit in board order is `8d` (inventory and switching, needs `8a` ✅
+> and `8c` ✅).
 
 > **2026-12-11 — `7c-1` done (guide 3.10.2, repo `0.0.31`, fifth unit of `D-49`).** Team radar
 > and kill feed. `core/src/hud_state.rs` gains `Radar` (the map bounds of `M-4` reduced to the

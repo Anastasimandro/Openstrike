@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## [0.0.36] — 2026-12-12
+- `8c`: reload. New `core/src/weapons/reload.rs`: `WeaponState` (`Ready`, `Drawing`,
+  `Reloading`, `Switching`) and `Reload`, a 12 B `Copy` state of the weapon, its ammo and
+  the phase timer. Every phase counts simulation ticks at 64 Hz: `start()` begins a reload,
+  `tick()` fills the magazine at the end of `RELOAD_TICKS[weapon]`, `cancel()` drops the
+  phase after a weapon switch or a death, and `switch_to(weapon)` spends `SWITCH_TICKS`
+  switching plus `DRAW_TICKS` drawing before the weapon can fire. `consume_round()` spends
+  one round and returns false in every busy phase, so the state itself forbids a shot
+  during the draw, the reload and the switch. The transfer moves `min(missing, reserve)`
+  rounds, so a reload never creates ammo and never passes the `cargador` of `06`; a full
+  magazine, an empty reserve, the knife and the C4 start no reload. `RELOAD_TICKS` holds
+  one value per weapon (2.2 s pistols … AWP 237 ticks, LMGs 365; knife and C4 at 0),
+  `DRAW_TICKS` 12 and `SWITCH_TICKS` 26. The timings are TUNING values that `06` leaves to
+  this task (recorded in `sistemas/05_ARMAS_GRANADAS.md` §6 of the guide). Tests: 12 in
+  `core/tests/reload.rs` (including the reserve that runs out and 1,000 reloads at 0
+  allocations) and 5 unit tests in `reload.rs`. No `06` value, invariant or tick rate moved.
+
 ## [0.0.35] — 2026-12-12
 - `8b-3`: recoil and spread. New `core/src/weapons/recoil.rs`: `RecoilPattern` holds a fixed
   array of 30 yaw/pitch increments per weapon (`RECOIL_PATTERN_MAX`); `step(k)` returns the

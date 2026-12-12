@@ -117,6 +117,7 @@ Openstrike/
 | `core/src/weapons/raycast.rs` (bullet trace: map through the broadphase plus the player boxes), `core/tests/raycast.rs` | ✅ created | `8b-1` |
 | `core/src/weapons/damage.rs` (damage: zone, distance fall-off, penetration and armour), `core/tests/damage.rs` | ✅ created | `8b-2` |
 | `core/src/weapons/recoil.rs` (fixed recoil pattern per weapon, spread cone, xorshift32, burst recovery), `core/tests/recoil.rs` | ✅ created | `8b-3` |
+| `core/src/weapons/reload.rs` (reload, draw and switch state machine in ticks), `core/tests/reload.rs` | ✅ created | `8c` |
 | `assets/fonts/{Rajdhani-Regular.ttf,OFL.txt,CREDITS.md}` (OFL 1.1 font, credited and hash-pinned) | ✅ created | `7a-1` |
 | `app/src/main.rs` (64 Hz loop, input, logger, `--version`, `--selftest`) | ✅ | `M-9` |
 | `app/src/platform/file_log.rs` (log file + panic hook) | ✅ | `M-9` |
@@ -428,7 +429,23 @@ Openstrike/
 | Wiring | `pub mod recoil;` plus the re-exports of `weapons/mod.rs` (outside §7 of the card; one line per module, like `7b`/`7c-1`/`8b-2`). `main.rs` is outside §7, so the game has no shot yet |
 | Tests | `core/tests/recoil.rs` (11: the accurate first shot for seven weapons and the knife/C4; the burst climbs (AK +4° over ten shots) and the pattern grows; the same seed gives the same bits for every weapon and step; two players differ; movement/air/crouch/burst spread with the caps and broken speeds; the recovery after 32 ticks and a reseed; the state equals the pure function; every weapon unit-length and usable; a broken aim; the `H-19` hash of 1,000 shots; 1 000 shots at **0** allocations) and 5 unit tests in `recoil.rs` (first step zero and finite steps, a step past the pattern, the seed mix, the generator, the angle round trip) |
 | Mutation check | Making the first AK yaw increment non-zero fails `the_first_shot_is_accurate`, `automatic_fire_scales_with_the_burst` and the `H-19` hash |
-| Not covered | Applying HP, death and respawn (`8e`); reload (`8c`); the client-side visual recovery of the aim and the prediction of recoil on the network (`13c-*`); lag compensation; effects and sound |
+| Not covered | Applying HP, death and respawn (`8e`); the client-side visual recovery of the aim and the prediction of recoil on the network (`13c-*`); lag compensation; effects and sound |
+
+### 8c — reload (implemented, repo `0.0.36`, 2026-12-12)
+
+| Item | Real API / value |
+|---|---|
+| `weapons::reload::WeaponState` | `Ready` (default), `Drawing`, `Reloading`, `Switching`; `COUNT` 4, `ALL`, `label()` (`"ready"`, `"drawing"`, `"reloading"`, `"switching"`), `can_fire()` (only `Ready`), `is_busy()` |
+| `weapons::reload::Reload` | `weapon`, `pending`, `magazine`, `reserve`, `state`, `ticks_left` (12 B, `Copy`/`Eq`); `new(weapon)` (full magazine and reserve of the row), `weapon()`, `state()`, `magazine()`, `reserve()`, `ticks_left()`, `magazine_capacity()`, `can_fire()` |
+| Transitions | `start() -> bool` (needs `Ready`, magazine below capacity and a reserve above 0), `tick()` (one simulation tick: fills the magazine, equips the pending weapon and draws it, or returns to `Ready`), `consume_round() -> bool` (one shot leaves the magazine; false and no change in every busy phase or with an empty magazine), `cancel() -> bool` (switch or death: phase `Ready`, ammo untouched), `switch_to(weapon) -> bool` (the `8d` entry: cancels a reload, `SWITCH_TICKS` switching, then `DRAW_TICKS` drawing) |
+| Module functions | `start(&mut Reload)`, `tick(&mut Reload)` and `cancel(&mut Reload)` — the names of `09_GLOSARIO.md`, thin wrappers of the methods |
+| Ammo transfer | `min(capacity − magazine, reserve)` rounds move at the end of the reload; a reload never creates ammo and never passes the `cargador` of `06` |
+| Constants | `RELOAD_TICKS: [u32; WeaponId::COUNT]` (2.2 s pistols 141 … AK-47 160, AWP 237, LMGs 365; knife and C4 0) with a compile-time length check, `reload_ticks(WeaponId) -> u32` (total, bounds-checked), `DRAW_TICKS` 12, `SWITCH_TICKS` 26 |
+| TUNING | The reload, draw and switch times are TUNING values owned by `8c` (`06` has no reload column); recorded in `sistemas/05_ARMAS_GRANADAS.md` §6. No value of `06` changes |
+| Wiring | `pub mod reload;` plus the re-exports of `weapons/mod.rs` (outside §7 of the card; one line per module, like `7b`/`7c-1`/`8b-2`/`8b-3`). `main.rs` is outside §7, so the game has no reload key yet |
+| Tests | `core/tests/reload.rs` (12: no firing in the busy phases; the transfer of 27 rounds of the AK-47 (30/90 → 30/63); the reserve that runs out over three AWP magazines and a reserve smaller than the missing rounds; a full magazine and the knife/C4; the tick-exact timer of the AK-47, AWP and Negev; a death that cancels without a transfer; a switch that cancels the reload and equips the Desert Eagle row; every weapon with a magazine; the module functions; the 12 B `Copy` state; 1,000 reloads at **0** allocations) and 5 unit tests in `reload.rs` (the table and its order, the phase names and `can_fire`, the refused start, the 159/160 tick transfer, the switch and the draw) |
+| Mutation check | Removing the transfer from `finish_reload` fails `a_reload_fills_the_magazine_and_spends_the_reserve`, `a_reload_takes_only_what_the_reserve_holds` and `every_weapon_with_a_magazine_reloads`; returning `true` from `consume_round` while busy fails `no_firing_during_the_busy_phases` |
+| Not covered | The inventory, the slots and the switch keys (`8d`); HP, death and respawn (`8e`) — `cancel` is the hook they call; network serialization and host validation (`13b-3`, `13d-2`); reload animations and sounds |
 
 ### M-9 — the 64 Hz loop, the input and the log file (implemented, repo `0.0.13`, 2026-12-06)
 

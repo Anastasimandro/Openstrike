@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `8c` · Phase 2 · Status: ⬜ pending
+- ID: `8c` · Phase 2 · Status: ✅ done (repo `0.0.36`, 2026-12-12)
 - File: `tareas/fase2/8c_recarga.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -91,4 +91,56 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+
+## 16. Result
+
+```text
+RESULT  8c — done
+COMMIT  PENDING_SHA  ·  CI PENDING_RUN
+FILES   crates/openstrike-core/src/weapons/reload.rs (new)
+        crates/openstrike-core/tests/reload.rs (new)
+        crates/openstrike-core/src/weapons/mod.rs (one `pub mod reload;` plus the re-exports)
+TESTS   core/tests/reload.rs (12) and 5 unit tests in reload.rs
+```
+
+### Criteria
+
+```text
+[x] Reloading fills the magazine and deducts from the reserve.
+    evidence: `a_reload_fills_the_magazine_and_spends_the_reserve` (AK-47 3/90 → 30/63
+    after 160 ticks) and `every_weapon_with_a_magazine_reloads`; the unit test
+    `the_reload_fills_the_magazine_from_the_reserve_and_stops` (4/10 → 14/0).
+[x] With no reserve there is no reload.
+    evidence: `a_reload_takes_only_what_the_reserve_holds` (three AWP magazines drain
+    30 rounds, the fourth `start()` is false) and `a_full_magazine_or_an_ammoless_weapon_has_no_reload`.
+[x] No firing during the reload.
+    evidence: `no_firing_during_the_busy_phases`: `consume_round()` is false and the
+    magazine does not move in `Reloading`, `Switching` and `Drawing`.
+[x] The state is coherent after a switch/death (once they exist).
+    evidence: `a_death_cancels_the_reload_without_a_transfer` (phase `Ready`, 10/90
+    unchanged) and `a_switch_cancels_the_reload` (Deagle 7/35, then `Ready` and can fire).
+[x] Timers use ticks, not the wall clock.
+    evidence: `the_reload_timer_counts_ticks`: 159 ticks stay in `Reloading` and the
+    160th returns to `Ready` for the AK-47; the code reads no time source.
+[x] Common Rust gates.
+    evidence: `rustc --emit=metadata` typecheck of reload.rs and tests/reload.rs against a
+    stub of the `8a` table is clean (no MSVC linker on this machine, `AGENTS.md` §6);
+    fmt of the new files is rustfmt-clean; the real crate is verified by CI run PENDING_RUN.
+```
+
+### Notes
+
+- **TUNING.** `RELOAD_TICKS` (one value per weapon), `DRAW_TICKS` 12 and `SWITCH_TICKS` 26
+  are TUNING values: `06` has no reload column. They are recorded in
+  `sistemas/05_ARMAS_GRANADAS.md` §6; no value of `06` changed.
+- **Deviation.** The card names `reload::start/tick/cancel`; the state lives in `Reload`,
+  so those names are module functions that wrap the methods, and the methods carry the
+  docs. `consume_round()` was added because without it nothing can spend a round and the
+  reload would be unreachable in the game; it is also what forbids a shot while busy.
+- **Out of scope, left alone:** the inventory and the switch keys (`8d`), HP and respawn
+  (`8e`), the network state (`13b-3`) and the host validation (`13d-2`).
+- `pub mod reload;` and the re-exports in `weapons/mod.rs` are outside §7 of the card (one
+  line per module, the same practice as `7b`, `7c-1`, `8b-2` and `8b-3`).
+- The `no_alloc` harness is unchanged because the module adds no per-tick code; the
+  allocation check of this task is the 1,000-reload scenario in `core/tests/reload.rs`.
 

@@ -119,13 +119,39 @@ duplicates values. Lookup by id is bounds-checked (`weapon_data(id)` returns
 
 ## 6. Reload and switching (8c, 8d)
 
-### 8c — Reload
+### 8c — Reload (implemented)
 
-- States: ready, drawing, reloading, switching.
-- Per-weapon timer in **ticks**; the reload is not cancelled by shooting without a
-  valid transition.
-- Reserve and magazine have limits (transfer never creates ammo).
-- The host validates the reload in multiplayer.
+- `weapons::reload` in `crates/openstrike-core`. Module of `02_TAREAS.md` `8c`.
+- **States.** `WeaponState`: `Ready`, `Drawing`, `Reloading`, `Switching`, with
+  `label()`, `can_fire()` and `is_busy()`. Only `Ready` fires: the shot path asks
+  `Reload::can_fire` or calls `Reload::consume_round`, which returns false (and
+  spends no round) in every other phase, so the state itself is the rule.
+- **Ticks.** Every phase counts simulation ticks at 64 Hz; nothing reads a
+  clock. `Reload::tick` advances one tick: the reload fills the magazine at the
+  end of `RELOAD_TICKS[weapon]`, a switch tries the pending weapon after
+  `SWITCH_TICKS` and then draws it for `DRAW_TICKS`, and the draw returns to
+  `Ready`.
+- **Ammo.** The reserve is the only source. `Reload::start` needs `Ready`, a
+  magazine below its capacity and a reserve above 0; it returns false
+  otherwise, which is also the host check of `13d-2`. The transfer moves
+  `min(missing, reserve)` rounds, so a reload never creates ammo and never
+  passes the `cargador` of `06`.
+- **Cancellation.** Only `Reload::cancel` cancels, and `8d`/`8e` call it on a
+  weapon switch or a death. The phase becomes `Ready`, the rounds stay where
+  they were (an unfinished reload transfers nothing) and the respawn of `8e`
+  decides the ammo of the next life.
+- **Switching.** `Reload::switch_to(weapon)` is what `8d` will drive: it cancels
+  a running reload, spends `SWITCH_TICKS`, equips the weapon with its own row
+  and draws it. The slots, the keys and the ownership stay with `8d`.
+- **Timings (TUNING).** `RELOAD_TICKS` holds one value per weapon in ticks
+  (2.2 s pistols … 3.7 s AWP, 5.7 s LMGs; knife and C4 at 0), `DRAW_TICKS` 12
+  (0.19 s) and `SWITCH_TICKS` 26 (0.41 s). `06` has no reload column, so these
+  are TUNING values of this task; no value of `06` changes.
+- **Tests.** `core/tests/reload.rs` (12) and 5 unit tests in `reload.rs`, plus a
+  1,000-reload allocation check.
+- The host validates the reload in multiplayer (`13d-2`); the network state
+  carried by `13b-3` reads the getters `state`, `weapon`, `magazine`, `reserve`
+  and `ticks_left`.
 
 ### 8d — Inventory and switching
 

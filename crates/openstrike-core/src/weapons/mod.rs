@@ -27,11 +27,14 @@
 //! `8b-2` is [`damage`](crate::weapons::damage): a pure function over one row
 //! of the table. Recoil and spread of `8b-3` are
 //! [`recoil`](crate::weapons::recoil): a fixed, learnable pattern per weapon
-//! plus a deterministic cone. Reload and the inventory are later tasks.
+//! plus a deterministic cone. The state machine of `8c` is
+//! [`reload`](crate::weapons::reload): the per-weapon reload, the draw and the
+//! switch, all counted in ticks. The inventory is a later task.
 
 pub mod damage;
 pub mod raycast;
 pub mod recoil;
+pub mod reload;
 pub mod table;
 
 pub use damage::{
@@ -48,6 +51,10 @@ pub use recoil::{
 
 pub use raycast::{
     raycast_bullet, PlayerBox, RaycastHit, RaycastKind, MAX_RAYCAST_TARGETS, NO_ENTITY, NO_TRIANGLE,
+};
+
+pub use reload::{
+    cancel, reload_ticks, start, tick, Reload, WeaponState, DRAW_TICKS, RELOAD_TICKS, SWITCH_TICKS,
 };
 pub use table::{
     weapon_data, weapon_data_at, weapon_name, weapon_price, WeaponCategory, WeaponData, WeaponId,
