@@ -177,12 +177,12 @@ Rules:
 | `7a-1` | TTF text | `M-7` | ✅ | `tareas/fase2/7a-1_texto_ttf.md` |
 | `7a-2` | 2D shapes | `7a-1` | ✅ | `tareas/fase2/7a-2_formas_2d.md` |
 | `7b` | Basic HUD | `7a-2`, `M-6` | ✅ | `tareas/fase2/7b_hud_basico.md` |
-| `7c-1` | Radar and kill feed | `7b`, `M-4` | ⬜ | `tareas/fase2/7c-1_radar_killfeed.md` |
+| `7c-1` | Radar and kill feed | `7b`, `M-4` | ✅ | `tareas/fase2/7c-1_radar_killfeed.md` |
 | `7c-2` | Round timer and scoreboard | `7b`, `10a` | ⬜ | `tareas/fase2/7c-2_timer_marcador.md` |
-| `8a` | Weapon table | `06` | ⬜ | `tareas/fase2/8a_tabla_armas.md` |
-| `8b-1` | Bullet raycast | `8a`, `M-6` | ⬜ | `tareas/fase2/8b-1_raycast.md` |
-| `8b-2` | Damage | `8b-1`, `8a` | ⬜ | `tareas/fase2/8b-2_dano.md` |
-| `8b-3` | Recoil and spread | `8b-2`, `8a`, `8b-1` | ⬜ | `tareas/fase2/8b-3_recoil_spread.md` |
+| `8a` | Weapon table | `06` | ✅ | `tareas/fase2/8a_tabla_armas.md` |
+| `8b-1` | Bullet raycast | `8a`, `M-6` | ✅ | `tareas/fase2/8b-1_raycast.md` |
+| `8b-2` | Damage | `8b-1`, `8a` | ✅ | `tareas/fase2/8b-2_dano.md` |
+| `8b-3` | Recoil and spread | `8b-2`, `8a`, `8b-1` | ✅ | `tareas/fase2/8b-3_recoil_spread.md` |
 | `8c` | Reload | `8a`, `8b-2` | ⬜ | `tareas/fase2/8c_recarga.md` |
 | `8d` | Inventory and weapon switching | `8a`, `8c` | ⬜ | `tareas/fase2/8d_inventario.md` |
 | `8e` | Health, death and respawn | `8b-2`, `M-4` | ⬜ | `tareas/fase2/8e_salud_muerte.md` |
@@ -298,6 +298,124 @@ Rules:
 > `renderer/mod.rs`) are one line each and are outside §7 of the task; recorded in its
 > Result. No value of `06`, no invariant, no tick rate and no frequency moved. Next unit
 > in board order is `7c-1` (radar and kill feed, needs `7b` and `M-4`, both ✅).
+>
+> **2026-12-12 — `8b-1` done (guide 3.10.4, repo `0.0.33`, seventh unit of `D-49`).** Bullet trace.
+> New `core/src/weapons/raycast.rs`: `raycast_bullet(broadphase, targets, origin, direction,
+> max_dist, ignore_id, &mut hit) -> bool` reuses `collision::closest_hit` (broadphase grid, nearest
+> triangle of `M-5`) and adds an axis-aligned slab test for the player boxes (`PlayerBox`: id, feet,
+> crouch flag; `PLAYER_RADIUS` half-width, the 72/36 u heights of `06`). `RaycastHit` carries
+> `kind` (`RaycastKind::Map` / `Player`), `entity`, `point`, `normal`, `distance` (world units) and
+> `triangle`. The nearest of both kinds wins; the map wins a tie and two boxes resolve in slice
+> order, so the tree order cannot change a shot. The shooter is skipped by `ignore_id`, a box the
+> ray starts inside is not a hit, and a miss clears the hit to `NO_ENTITY`/`NO_TRIANGLE`. No damage
+> (`8b-2`), spread (`8b-3`), penetration, effect or sound. `pub use` in `weapons/mod.rs` only: no
+> other file is touched, so `main.rs` still has no shot. Tests: `core/tests/raycast.rs` (9: wall
+> point and normal, floor `+Y`, player id, crouch box passes a 50 u shot, nearest of both kinds, a
+> short shot clears the hit, empty map and a NaN box, 2 000 random rays equal to the brute-force
+> grid, 1 000 traces with **0** allocations), 3 unit tests in `raycast.rs` and one doc example; the
+> whole `openstrike-core` suite is green (53 unit + 12 integration files, golden traces unchanged).
+> Local gates on the `x86_64-pc-windows-gnu` target of the pinned `nightly-2026-10-14`:
+> `clippy --all-targets -- -D warnings` clean and `cargo test -p openstrike-core` green; the MSVC
+> linker is absent on this machine (`AGENTS.md` §6), so the official verdict is CI: run
+> `48950495634` on `d7b74e6` is **green in all 15 jobs**; build
+> `v0.0.33_2026-12-12_run-48950495634`. No `06` value, invariant, tick rate or frequency moved. Next
+> unit in board order is `8b-2` (damage, needs `8b-1` ✅ and `8a` ✅).
+>
+> **2026-12-12 — `8b-2` done (guide 3.10.5, repo `0.0.34`, eighth unit of `D-49`).** Damage.
+> New `core/src/weapons/damage.rs`: `calculate(weapon, zone, distance, armour, helmet) -> DamageResult`
+> is pure and total. `HitZone` (head, body, legs): head is the `head_damage` row of `06`, body is
+> `body_damage` and legs are 0.75 of it — the table already holds the "≈ 4× body" value, so no
+> second multiplier is applied. Distance fall-off is one application per 500 u of a per-category
+> range modifier (pistol 0.85, SMG 0.84, rifle 0.97, shotgun 0.70, LMG 0.97; knife and C4 none),
+> evaluated as the whole power of every completed step plus a straight line inside it (no platform
+> maths library, so Miri runs it). Armour: the `penetracion` column sets the fraction that reaches the health
+> (1 → 0.50, 2 → 0.70, 3 → 0.85), the armour spends 0.5 points per absorbed point, a head hit is
+> protected only with the helmet, and an armour too small absorbs 2 per point, breaks and lets the
+> rest through. `DamageResult` carries `damage`, `armour_used`, `absorbed`, `zone`, `hit_armour`
+> and `armour_broken`; HP, death and respawn stay with `8e`. A non-finite distance is a no-damage
+> result and a negative one counts as 0. The fall-off, penetration and armour curves are TUNING:
+> `06` leaves them to this task; recorded in `sistemas/05_ARMAS_GRANADAS.md` §4. Tests:
+> `core/tests/damage.rs` (14, with the mutation check: changing `ARMOUR_COST_SCALE` fails three of
+> them) and 3 unit tests in `damage.rs`; `no_alloc` is unchanged because the module adds no
+> per-tick code. `pub mod damage;` plus the re-exports in `weapons/mod.rs` are outside §7 of the
+> card (one line per module, like `7b`/`7c-1`) and are recorded. No `06` value, invariant, tick
+> rate or frequency moved. The first run (`48956101883`) failed only `Miri (UB check)`:
+> `libm::powf` is inline assembly on x86, so the fall-off is now the whole power of every
+> completed 500 u step plus a straight line inside it. CI run `48957318545` on `8cbbf2d` is green
+> in all 15 jobs; build `v0.0.34_2026-12-12_run-48957318545`. Next unit in board order is `8b-3`
+> (recoil and spread, needs `8b-2`, `8a` and `8b-1`, all ✅).
+>
+> **2026-12-12 — `8b-3` done (guide 3.10.6, repo `0.0.35`, ninth unit of `D-49`).** Recoil and
+> spread. New `core/src/weapons/recoil.rs`: `RecoilPattern` holds `RECOIL_PATTERN_MAX` 30 yaw and
+> pitch increments per weapon and `step(k)` returns the **sum** of the increments `0..=k`, so the
+> first shot of a burst is accurate (step 0 is zero) and automatic fire climbs; a step past the
+> pattern keeps the last one. The AK-47, the M4A4, the Desert Eagle, the sniper rifles and the LMGs
+> have their own learnable pattern, every other weapon takes the one of its category, and the knife
+> and the C4 have none. `spread_degrees(weapon, speed, airborne, crouched, shots)` is the cone: the
+> base spread of the category (0.10° rifle … 1.00° shotgun) plus a speed term (2.5° at
+> `SPEED_SPREAD_REFERENCE` 250 u/s), plus 0.25° per earlier shot capped at 1.5°, plus `SPREAD_AIR`
+> 5° and the full speed term in the air, times `SPREAD_CROUCH_SCALE` 0.75 while crouched, clamped
+> to `SPREAD_MAX` 12°. `shot_direction(...)` applies the step and a cone drawn from xorshift32 on
+> `recoil_seed(server_tick, player_id)`, with the pitch clamped to 89°; `Recoil` keeps the burst and
+> a 32-tick (0.5 s) idle timer that restarts it, so the pattern recovers. No `rand` crate, no
+> `f64`, no allocation, no `unsafe`; trigonometry stays on `core::math`. Tests: 11 in
+> `core/tests/recoil.rs` (including the `H-19` hash of 1,000 shots and 1,000 shots at 0
+> allocations) and 5 unit tests; the mutation check (non-zero first increment) fails three of them.
+> Local gates on the `x86_64-pc-windows-gnu` target of the pinned `nightly-2026-10-14`: clippy
+> `--all-targets -- -D warnings` clean and the whole `openstrike-core` suite green (61 unit tests
+> plus the integration files, golden traces unchanged). The pattern and spread numbers are TUNING
+> values recorded in `sistemas/05_ARMAS_GRANADAS.md` §5. No `06` value, invariant, tick rate or
+> frequency moved. Next unit in board order is `8c` (reload, needs `8a` and `8b-2`, both ✅).
+
+> **2026-12-11 — `7c-1` done (guide 3.10.2, repo `0.0.31`, fifth unit of `D-49`).** Team radar
+> and kill feed. `core/src/hud_state.rs` gains `Radar` (the map bounds of `M-4` reduced to the
+> XZ plane plus a fixed table of `RADAR_MAX_POINTS` 10 blips; `push_enemy(x, z, visible)`
+> refuses an enemy the host has not confirmed, so the client cannot turn the radar into a
+> wallhack) and `KillFeed` (ring of `KILL_FEED_CAPACITY` 5 entries, `KILL_FEED_TICKS` 320 =
+> 5 s with a `KILL_FEED_FADE_TICKS` 64 linear fade, `add(killer, victim, weapon)`; names are
+> `FixedStr<24>`, the line is `killer  >  victim (weapon)` built on the stack). `HudState`
+> carries both and `tick` advances the feed timer — `9b`/`8e` call `add` when they exist.
+> New `app/src/renderer/radar.rs`: `RadarLayout` (150 px square at the top-left margin, shrinks
+> on a tiny drawable), `KillFeedLayout` (right-aligned rows from the top-right margin), the
+> pure `project` transform (one scale for both axes so a wide map keeps its shape, result
+> clamped inside the panel, `None` for broken input), `fade` and `draw_radar` (panel, grid,
+> map outline and blips). `Hud::draw` calls the radar inside its one shape batch and draws at
+> most five feed lines after the text layer. The `pub mod radar;` line of
+> `renderer/mod.rs` is outside §7 (one line, like `7b`'s module declarations); recorded in the
+> card. Tests: 5 new `hud_state` tests (radar capacity/bounds, unconfirmed enemy refused, ring
+> of five and the drop of the oldest, 5 s fade, stack line and truncation), 7 in `radar.rs`
+> (corner layout clear of the crosshair and the panels, small drawable, centre and corners of
+> the transform, wide map, clamped stray blip, feed rows and fade), the `no_alloc` radar/feed
+> scenario and the `gl_smoke` radar/feed pixel block with 60 steady frames at 0 allocations.
+> No `06` value, invariant, tick rate or frequency moved. CI run `48896250688` on `493ed9f` is
+> green in all 15 jobs; build `v0.0.31_2026-12-12_run-48896250688`. Next unit in board order is
+> `7c-2` (round timer and scoreboard), which needs `10a` (`⬜`), so it stays closed: `8a` (weapon
+> table) is the first startable unit after this one.
+>
+> **2026-12-11 — `8a` done (guide 3.10.3, repo `0.0.32`, sixth unit of `D-49`).** Weapon table.
+> New `core/src/weapons/{mod,table}.rs`: `WeaponId` (33 variants — the 31 firearms, the knife and
+> the C4 of `06`, in the order of `ArmaID`; `COUNT` derived from the last variant, so a new
+> weapon without a row does not compile), `WeaponCategory` (the seven groups of `06`),
+> `WeaponData` (`name`, `category`, `price`, `rpm`, `head_damage`, `body_damage`, `penetration`,
+> `magazine`, `reserve`, `speed`; 40 B, compile-time bound 64 B) and the `const` array
+> `WEAPONS: [WeaponData; 33]`. The five VERIFIED rows of `06` are literal (a test compares all
+> nine fields); the other 28 rows are public CS:GO figures marked `// TUNING`. Lookups:
+> `weapon_data(WeaponId)`, `weapon_name`, `weapon_price`, plus the bounds-checked
+> `weapon_data_at(usize) -> Option` and `WeaponId::from_index(usize) -> Option` for an id from a
+> file or the network. `pub mod weapons;` in `core/src/lib.rs` is one line outside §7 (same
+> practice as `7b`/`7c-1`) and is recorded in the card.
+> **Deviation from `06`:** `DatosArma` declares `u8 dano_cabeza`, but the VERIFIED AWP row has
+> 459 head damage, which does not fit `u8`; the field is `u16` in Rust. The protected value wins
+> over the declared C width and no value of `06` changed.
+> Tests: `core/tests/weapons_table.rs` (7: completeness and order, the five verified rows,
+> names and categories, 7+7+11+4+2+1+1, sane values, out-of-range ids, repeated lookups) and 3
+> unit tests in `table.rs`; `no_alloc` is unchanged because the module adds no per-tick code. The
+> session machine has no MSVC linker (`AGENTS.md` §6), so the module was compiled, linted with
+> the crate's lint set and tested in a dependency-free copy of it (10/10 green); the real crate
+> is verified by CI. No `06` value, invariant, tick rate or frequency moved. CI run
+> `48902494165` on `8001b55` is green in all 15 jobs (`Miri (UB check)` took about 30 min); build
+> `v0.0.32_2026-12-12_run-48902494165`. Next unit in board order is `8b-1` (bullet raycast,
+> needs `8a` ✅ and `M-6` ✅).
 >
 > **2026-12-08 — `7b` CI and build.** Two runs were needed after the first push:
 > `48087439118` (`0f3d401`) failed `GL smoke` and `ASan` on `unused_mut` in the new

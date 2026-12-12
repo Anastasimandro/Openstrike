@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `8b-3` · Phase 2 · Status: ⬜ pending
+- ID: `8b-3` · Phase 2 · Status: ✅ done (repo `0.0.35`, 2026-12-12)
 - File: `tareas/fase2/8b-3_recoil_spread.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -92,3 +92,72 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
 
+
+---
+
+## 16. Result
+
+```text
+RESULT 8b-3 — done
+COMMITS 2507276 (repo code + version)   ·   CI run 48961226467 on 2507276: green in all 15 jobs
+FILES   crates/openstrike-core/src/weapons/recoil.rs (new)
+        crates/openstrike-core/tests/recoil.rs (new)
+        crates/openstrike-core/src/weapons/mod.rs (one `pub mod recoil;` plus the re-exports)
+        VERSION, GUIDE_VERSION, Cargo.toml, CHANGELOG.md, docs/guide/VERSION
+TESTS   core/tests/recoil.rs (11) and 5 unit tests in recoil.rs;
+        local `cargo test -p openstrike-core` (x86_64-pc-windows-gnu, pinned
+        nightly-2026-10-14): 61 unit + 12 integration files green, golden traces
+        unchanged; `clippy --all-targets -- -D warnings` clean; `rustfmt --check`
+        clean on both new files; CI covers Miri, Linux, Windows 7 and the
+        import gate.
+BUILD   C:/Users/A/Proyectos/openstrike-juego/v0.0.35_2026-12-12_run-48961226467
+```
+
+Criteria, one by one:
+
+```text
+[x] 1. The first shot is accurate; automatic fire scales.
+        evidence: pattern step 0 is (0,0) for every weapon; tests
+        `the_first_shot_is_accurate` (offset <= base spread, <= 2°) and
+        `automatic_fire_scales_with_the_burst` (ten AK shots climb > 4°) — green,
+        CI run 48961226467 (Tests Linux + Windows).
+[x] 2. The pattern is reproducible with the same seed.
+        evidence: `the_same_seed_gives_the_same_direction` compares the bits for
+        every weapon and 8 steps; `different_players_get_different_cones` shows
+        the seed mix — green.
+[x] 3. Moving or being airborne raises the spread; crouching lowers it.
+        evidence: `movement_air_and_crouch_change_the_spread` (still < walking <
+        running, cap at 10 000 u/s, crouch = 0.75 × the cone, air adds 5° and the
+        full speed term) — green.
+[x] 4. The pattern recovers after firing stops.
+        evidence: `the_pattern_recovers_after_firing_stops` (burst 7 after 31 idle
+        ticks, 0 after 32; the recovered first shot is <= 2° off; `reseed` also
+        clears it) — green.
+[x] 5. No `rand` crate, no `f64`, no allocations.
+        evidence: the module imports only `core::math` and the weapon table; the
+        test crate counts 1 000 shots at 0 allocations (`shots_do_not_allocate`);
+        no `f64` anywhere in the two files.
+[x] 6. Common Rust gates.
+        evidence: local clippy `-D warnings` and the whole core suite green;
+        CI run 48961226467 green in fmt, clippy, test-linux, test-windows, miri,
+        asan, no-alloc, deny, fuzz-smoke, gl-smoke, version-check, legacy-c,
+        win7-build, wine-smoke and summary. `#![forbid(unsafe_code)]` untouched;
+        `no_alloc` unchanged and green (the module adds no per-tick code).
+```
+
+Findings and deviations:
+
+- **Deviation (card §6).** The card asks for "a fixed array of `yaw`/`pitch` increments".
+  The arrays hold the increment of each shot and `RecoilPattern::step(k)` sums the
+  increments `0..=k`. Storing the total offset of every shot instead made the
+  pattern a per-shot kick that never climbs, so the burst would not scale.
+  Agreement with the card: the array is still the precomputed, learnable pattern
+  and step 0 is still the accurate first shot.
+- **Out of scope, for the caller.** `main.rs` is not in §7, so the game still has no
+  shot: `8b-3` exposes `Recoil` and `shot_direction` for the shot path of `8c`/`8e`
+  and the network of `13c-*`.
+- The per-weapon patterns, the base spreads and the scale factors are TUNING
+  values (recorded in `sistemas/05_ARMAS_GRANADAS.md` §5). No value of `06` moved.
+- The spread reference is a local constant (`SPEED_SPREAD_REFERENCE` 250 u/s) that
+  repeats `SPEED_RUN` of `physics::pmove`; importing it would couple the weapon
+  module to the physics module for one number.

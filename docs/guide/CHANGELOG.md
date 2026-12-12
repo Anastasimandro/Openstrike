@@ -3,11 +3,48 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.10.6] — 2026-12-12
+- `8b-3` recorded as done (repo `0.0.35`): board row ✅ with its note, the `8b-3` table in
+  `03_CODIGO_MAP.md` (`RecoilPattern`, `pattern`, `spread_degrees`, `shot_direction`,
+  `angles_of`/`direction_of`, `xorshift32`/`recoil_seed`, the `Recoil` state, the constants and
+  the 16 tests) and the rules with their TUNING values in `sistemas/05_ARMAS_GRANADAS.md` §5.
+  CI run `48961226467` on `2507276` is green in all 15 jobs; build
+  `v0.0.35_2026-12-12_run-48961226467`. Deviation: the card described the array as the
+  tick-0-accurate **offset** of each shot; the module stores the **increment** of each shot and
+  `step(k)` sums them, because a pattern of offsets alone does not climb.
+
+## [3.10.5] — 2026-12-12
+- `8b-2` recorded as done (repo `0.0.34`): board row ✅ with its note, the `8b-2` table in
+  `03_CODIGO_MAP.md` (`calculate`, `HitZone`, `DamageResult`, the fall-off, penetration and
+  armour curves and the 17 tests) and the rules with their TUNING values in
+  `sistemas/05_ARMAS_GRANADAS.md` §4. The first run (`48956101883`) failed only `Miri` on
+  `libm::powf` (inline assembly); the fall-off now uses whole powers and a straight line inside
+  each step. CI run `48957318545` on `8cbbf2d` green in all 15 jobs; build
+  `v0.0.34_2026-12-12_run-48957318545`.
+
+## [3.10.4] — 2026-12-12
+- `8b-1` recorded as done (repo `0.0.33`): board row ✅ with its note, the `8b-1` table in
+  `03_CODIGO_MAP.md` (`raycast_bullet`, `PlayerBox`, `RaycastHit`, `RaycastKind`, `NO_ENTITY`,
+  `NO_TRIANGLE`, the tie rules and the nine tests) and the card's Result. CI run `48950495634` on
+  `d7b74e6` green in all 15 jobs; build `v0.0.33_2026-12-12_run-48950495634`.
+
+## [3.10.3] — 2026-12-11
+- `8a` recorded as done (repo `0.0.32`): board row ✅ with its note, the `8a` table in
+  `03_CODIGO_MAP.md` (the `WeaponId`/`WeaponData`/`WEAPONS` API and the `u16` damage deviation
+  from `DatosArma`), and the card's Result with its verified criteria, its CI run
+  (`48902494165`, 15 of 15 jobs green) and its downloaded build.
+
+## [3.10.2] — 2026-12-11
+- `7c-1` recorded as done (repo `0.0.31`): board row ✅ with its note, the `7c-1` table in
+  `03_CODIGO_MAP.md` (`Radar`, `KillFeed`, `RadarLayout`, `KillFeedLayout`, `project`), the
+  `7b` "Not covered" row narrowed, `sistemas/07_HUD_MENUS_AJUSTES.md` §4 filled, and the
+  card's Result.
+
 ## [3.10.1] — 2026-12-11
 - `HULL-2` recorded as done (repo `0.0.30`): board row ✅ with the deviation note (the card expected
-  `0.0.26`, `main` was at `0.0.29`), and the `HULL-2` table in `03_CODIGO_MAP.md`
-  (`block_walls_checked`, `PhysPlayer::wall_overflows`, the three new tests); the `HULL-1` "Not
-  covered" row no longer calls the cut silent.
+  `0.0.26`, `main` was at `0.0.29`), the `HULL-2` table in `03_CODIGO_MAP.md`
+  (`block_walls_checked`, `PhysPlayer::wall_overflows`, the three new tests), the `HULL-1` "Not
+  covered" row fixed, and the card's §16 filled.
 
 ## [3.10.0] — 2026-12-10
 - **For executors that are smaller models.** New `11_GUIA_EJECUTOR.md` (one-page playbook: ten

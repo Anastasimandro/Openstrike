@@ -110,8 +110,13 @@ Openstrike/
 | `app/tests/audio_positional.rs` (positioning, entity table and surfaces on the dummy driver) | ✅ created | `6b` |
 | `app/src/renderer/text.rs` (TTF text, ortho quad, 32-line cache) | ✅ created | `7a-1` |
 | `app/src/renderer/draw2d.rs` (2D shapes: pure geometry + one fixed vertex batch) | ✅ created | `7a-2` |
-| `core/src/hud_state.rs` (HUD data model, crosshair and flash timers, stack number formatting) | ✅ created | `7b` |
-| `app/src/renderer/hud.rs` (bottom bar, crosshair, damage flash, C4 indicator: one shape batch) | ✅ created | `7b` |
+| `core/src/hud_state.rs` (HUD data model, crosshair and flash timers, stack number formatting, radar and kill feed of `7c-1`) | ✅ created | `7b` |
+| `app/src/renderer/hud.rs` (bottom bar, crosshair, damage flash, C4 indicator, radar and kill feed: one shape batch) | ✅ created | `7b` |
+| `app/src/renderer/radar.rs` (radar panel and projection, kill feed layout and fade) | ✅ created | `7c-1` |
+| `core/src/weapons/{mod,table}.rs` (the single weapon table: `WeaponId`, `WeaponData`, `WEAPONS`, lookups), `core/tests/weapons_table.rs` | ✅ created | `8a` |
+| `core/src/weapons/raycast.rs` (bullet trace: map through the broadphase plus the player boxes), `core/tests/raycast.rs` | ✅ created | `8b-1` |
+| `core/src/weapons/damage.rs` (damage: zone, distance fall-off, penetration and armour), `core/tests/damage.rs` | ✅ created | `8b-2` |
+| `core/src/weapons/recoil.rs` (fixed recoil pattern per weapon, spread cone, xorshift32, burst recovery), `core/tests/recoil.rs` | ✅ created | `8b-3` |
 | `assets/fonts/{Rajdhani-Regular.ttf,OFL.txt,CREDITS.md}` (OFL 1.1 font, credited and hash-pinned) | ✅ created | `7a-1` |
 | `app/src/main.rs` (64 Hz loop, input, logger, `--version`, `--selftest`) | ✅ | `M-9` |
 | `app/src/platform/file_log.rs` (log file + panic hook) | ✅ | `M-9` |
@@ -244,7 +249,6 @@ Openstrike/
 | Behaviour | The candidate array and the order of the first 1,024 do not change, so the 14 golden traces and `EXPECTED_TRACE_HASH` are identical |
 | Tests | `tests/hull.rs`: `more_triangles_than_the_candidate_cap_are_counted_not_hidden` (1,300 floors), `fewer_triangles_than_the_candidate_cap_are_not_counted` (900), `the_32u_box_of_the_test_room_cannot_be_cut_across_its_corner` (three diagonal runs at the corner). `tests/no_alloc.rs` calls `block_walls_checked` inside `assert_no_alloc` |
 | Not covered | The extra triangles are still dropped (only reported); the 20 u step-up jump; player–player collision |
-| CI | run `48876603455` on `b2c92aa`: all 15 jobs green (fmt, clippy, both test jobs, Miri, ASan, no-alloc, deny, fuzz smoke, gl smoke, version check, win7 build, Wine, Linux, lockfile) |
 
 ### M-7 — platform glue and renderer (implemented, repo `0.0.11`, 2026-12-06)
 
@@ -348,7 +352,83 @@ Openstrike/
 | Colours | `HUD_BAR_BG` 0.07/0.07/0.09 α 0.78, `HUD_FRAME` orange 0.95/0.45/0.10, `HUD_TRACK`, `HUD_HEALTH_FILL` 0.86/0.30/0.16, `HUD_ARMOUR_FILL` 0.38/0.60/0.95, `HUD_TEXT`, `HUD_TEXT_DIM`, `HUD_CROSSHAIR_COLOR`, `HUD_BOMB_BG`/`HUD_BOMB_FRAME`, `HUD_FLASH_RGB` 0.62/0.02/0.02 (the black/grey/orange palette of `sistemas/07` §1) |
 | Wiring | `main.rs`: `HudState::stub()` and `Hud::new()` before the loop, `hud_state.crouched = player.crouched` and `hud_state.tick(horizontal_speed(), false)` inside the tick loop, `hud.draw(&mut renderer, &hud_state)` after `draw_frame`. `Simulation::horizontal_speed()` is the XZ length of the velocity through `core::math`; there is no weapon yet, so nothing counts as shooting (`8b-1`) |
 | Tests | 10 unit tests in `hud_state.rs` (crosshair open/close/shot/range, flash appear/fade/disappear, bar fractions, the tick moving only the timers, the stub values, the phase labels, the formatter) and 7 in `hud.rs` (bar and both tracks inside it at 1280×720 and 1024×768, the fill quad, the arms and their clear centre, both text lines, the label rows, the flash alpha, pixel rounding); `no_alloc` HUD scenario (1 000 ticks, 0 allocations); `gl_smoke` HUD block |
-| Not covered | Radar and kill feed (`7c-1`), timer and scoreboard (`7c-2`), menus (`12*`), real weapons (`8*`), economy (`10b`), rounds (`10a`), C4 (`10c`) and the network HUD (`13*`). Rounded corners, icons and vector art stay out |
+| Not covered | Radar and kill feed (`7c-1`, now in its own table below), timer and scoreboard (`7c-2`), menus (`12*`), real weapons (`8*`), economy (`10b`), rounds (`10a`), C4 (`10c`) and the network HUD (`13*`). Rounded corners, icons and vector art stay out |
+
+### 7c-1 — radar and kill feed (implemented, repo `0.0.31`, 2026-12-11)
+
+| Item | Real API / value |
+|---|---|
+| `core::hud_state::Radar` | `bounds_min`/`bounds_max` on the XZ plane and a fixed `[RadarPoint; RADAR_MAX_POINTS]` table (`RADAR_MAX_POINTS` 10); `new()`, `set_bounds(min_x, min_z, max_x, max_z)` (corners sorted, non-finite refused), `bounds() -> Option<((f32, f32), (f32, f32))>` (`None` while the area is empty), `push_teammate(x, z) -> bool`, `push_enemy(x, z, visible) -> bool` (an enemy the host has not confirmed is refused), `points()`, `len()`, `is_empty()`, `clear_points()`; `Copy`. No trigonometry and no heap |
+| `RadarPoint` / `RadarKind` | `x`, `z` (`f32`), `kind` = `Teammate` (default) or `ConfirmedEnemy`. The client never decides an enemy kind by itself (`13d` is the authority) |
+| `core::hud_state::KillFeed` | Ring of `KILL_FEED_CAPACITY` 5 entries: `new()`, `add(killer, victim, weapon)`, `tick()`, `entry(index)` (from the oldest), `len()`, `is_empty()`, `clear()`; `Copy`. `HudState::tick` advances it |
+| `KillEntry` | `killer()`/`victim()`/`weapon()` (`&str`, `FixedStr<KILL_NAME_MAX>` 24 each), `ticks_left()` (`u16`), `is_active()`, `alpha()` (1.0 until `KILL_FEED_FADE_TICKS` 64, then linear to 0), `line(out)` → `"killer  >  victim (weapon)"` in a `FixedStr<KILL_LINE_MAX>` 80 on the stack. `KILL_FEED_TICKS` 320 = 5 s at 64 Hz |
+| `renderer::radar::RadarLayout` | `new(width, height)` → `panel` (square, `RADAR_SIZE` 150 px at the top-left `HUD_MARGIN`, shrinks when the drawable is smaller) and `inner` (inset by `RADAR_INSET` 3 px). `KillFeedLayout::new(width)` → `right`/`top` at `KILL_FEED_MARGIN`; `row_y(layout, index)` steps `KILL_FEED_ROW` 20 px down |
+| `radar::project` | `(x, z, bounds_min, bounds_max, inner) -> Option<(f32, f32)>`: one scale for both axes (`width.min(height) / range`, so a wide map keeps its shape), `0.5` midpoints, result clamped inside `inner`; `None` for a non-finite input or an empty bounds/rectangle |
+| `radar::draw_radar` | Appends `RADAR_BG` panel, `RADAR_FRAME`, the two `RADAR_GRID` centre lines, the outline of the map bounds and one `RADAR_BLIP_SIZE` 4 px quad per blip (`RADAR_TEAMMATE` green, `RADAR_CONFIRMED_ENEMY` red) to the current batch; draws nothing without bounds. `fade(color, alpha)` scales the alpha only |
+| `Hud::draw` | The radar joins the one shape batch; the kill feed builds at most five lines on the stack, measures them before `begin_2d` and draws them right-aligned in `KILL_FEED_COLOR` with their fade, after the text layer. A full HUD frame is now about ten calls plus at most five feed lines, of the 150 |
+| Tests | 5 in `hud_state.rs` (capacity and bounds, unconfirmed enemy refused, ring of five and the dropped oldest, 5 s fade, stack line and truncation) and 7 in `radar.rs` (corner layout clear of the crosshair and the panels, small drawable, centre and corners of the transform, wide map, clamped stray blip, feed rows, fade); `no_alloc` radar/feed scenario (1 000 ticks, 0 allocations); `gl_smoke` radar/feed block (panel, blip, feed line, confirmed enemy, still-clear crosshair, 60 steady frames at 0 allocations) |
+| Not covered | No producer yet: `main.rs` is outside §7, so nothing fills the bounds or calls `add` in the game (`13b-1`, `8e`, `9b`, `13d` will). Timer and scoreboard (`7c-2`), spectator (`15`) and statistics (`18`) stay out. No client-side visibility tracing |
+
+### 8a — weapon table (implemented, repo `0.0.32`, 2026-12-11)
+
+| Item | Real API / value |
+|---|---|
+| `core::weapons::WeaponId` | The 33 entries of `ArmaID` of `06` in the `06` order (7 pistols, 7 SMGs, 11 rifles, 4 shotguns, 2 LMGs, knife, C4); `#[repr(u8)]`; `COUNT = Self::C4 as usize + 1` (33, derived from the last variant); `ALL: [Self; COUNT]`; `index()`; `from_index(usize) -> Option<Self>` |
+| `WeaponCategory` | `Pistol`, `Smg`, `Rifle`, `Shotgun`, `Lmg`, `Knife`, `Bomb` (the C4 is objective equipment); `WEAPON_CATEGORY_COUNT` 7, `ALL`, `label()` (`"pistol"`, `"smg"`, …) |
+| `WeaponData` | `name: &'static str`, `category`, `price: u16`, `rpm: u16`, `head_damage: u16`, `body_damage: u16`, `penetration: u8`, `magazine: u8`, `reserve: u8`, `speed: f32`; 40 B, with `const _: () = assert!(size_of::<WeaponData>() <= 64)`. The two damage fields are `u16` although `DatosArma` declares `u8`, because the VERIFIED AWP head damage is 459 |
+| `WEAPONS` | `pub const WEAPONS: [WeaponData; WeaponId::COUNT]`, one row per variant in enum order. The five VERIFIED rows of `06` (AK-47, M4A4, AWP, Desert Eagle, Glock-18) are literal; the other 28 rows are public CS:GO figures marked `// TUNING` |
+| Lookups | `weapon_data(WeaponId) -> &'static WeaponData` (total; falls back to row 0 instead of panicking), `weapon_data_at(usize) -> Option<&'static WeaponData>` (for an id from a file or the network), `weapon_name(WeaponId) -> &'static str`, `weapon_price(WeaponId) -> u16` |
+| Wiring | `pub mod weapons;` in `core/src/lib.rs` and the re-exports of `weapons/mod.rs`; no consumer yet (`main.rs`, the HUD and the bots are wired by `8b-*`/`8d`) |
+| Tests | `core/tests/weapons_table.rs` (7: completeness and order, the five verified rows field by field, names and categories inside `HUD_WEAPON_MAX`, 7+7+11+4+2+1+1, sane values per category, out-of-range ids, 10 000 repeated lookups) and 3 unit tests in `table.rs` (count and `from_index`, the AK-47 row, the bounds-checked lookup) |
+| Not covered | Shooting and raycast (`8b-1`), damage (`8b-2`), recoil (`8b-3`), reload (`8c`), inventory and switching (`8d`), models and sounds. The `no_alloc` harness is unchanged because the module adds no per-tick code |
+| CI / build | run `48902494165` on `8001b55`, all 15 jobs green; build `v0.0.32_2026-12-12_run-48902494165` |
+
+### 8b-1 — bullet raycast (implemented, repo `0.0.33`, 2026-12-12)
+
+| Item | Real API / value |
+|---|---|
+| `weapons::raycast_bullet` | `raycast_bullet(broadphase: &Broadphase, targets: &[PlayerBox], origin: Vec3, direction: Vec3, max_dist: f32, ignore_id: u32, hit: &mut RaycastHit) -> bool`. The direction is normalised once, so `distance` is in world units; a zero or non-finite direction, a non-finite origin and a `max_dist` of 0 or less are a miss |
+| Map hit | `collision::closest_hit` over the grid of `M-5`: nearest triangle, its normal and its index. `entity` is `NO_ENTITY` (`u32::MAX`) |
+| Player box | `PlayerBox { id: u32, feet: Vec3, crouched: bool }`, `new`, `height()` (`CROUCH_HEIGHT_STAND` 72 / `CROUCH_HEIGHT_DUCK` 36 of `06`), `mins()`, `maxs()` = feet ± `PLAYER_RADIUS` on XZ; hit with an axis-aligned slab test (`ray_box`, private) that rejects a miss, a box behind the origin and an origin inside the box. `triangle` is `NO_TRIANGLE` (`u32::MAX`) |
+| `RaycastHit` | `kind` (`RaycastKind::Map` / `RaycastKind::Player`), `entity: u32`, `point: Vec3`, `normal: Vec3` (normalised, pointing to the side the shot came from), `distance: f32`, `triangle: u32`; `Copy`, `Default` = no hit. Cleared to `cleared()` before every call, so a miss never returns stale values |
+| Tie rules | The nearest of the map and the players wins; a player must be **strictly** nearer, so the map wins a tie; two boxes at the same distance resolve in slice order; the box whose `id == ignore_id` is skipped |
+| Constants | `NO_ENTITY` `u32::MAX`, `NO_TRIANGLE` `u32::MAX`, `MAX_RAYCAST_TARGETS` 64 (the round's fixed list), `HIT_TOLERANCE` = `GEOMETRIC_EPSILON` for the callers of `8b-2` |
+| Wiring | `pub mod raycast;` and the re-exports of `weapons/mod.rs` only. `main.rs` is outside §7, so the game has no shot yet |
+| Tests | `core/tests/raycast.rs` (9: wall point, distance and normal; floor `+Y`; player id and west face; crouched box vs standing; nearest of both kinds and the skipped shooter; a short shot clears the hit; an empty map and a NaN box; 2 000 random rays equal to `build_brute_force`; 1 000 traces at **0** allocations) and 3 unit tests in `raycast.rs` (`06` heights and corners, the slab entry face, unusable shots) |
+| Not covered | Damage (`8b-2`), recoil and spread (`8b-3`), material penetration, lag compensation, effects and sound; the trace is not called by the tick or the network |
+
+### 8b-2 — damage (implemented, repo `0.0.34`, 2026-12-12)
+
+| Item | Real API / value |
+|---|---|
+| `weapons::damage::calculate` | `calculate(weapon: WeaponId, zone: HitZone, distance: f32, armour: u8, helmet: bool) -> DamageResult`. Pure and total: no state, no randomness, no `f64`, no allocation. A non-finite distance returns `DamageResult::none(zone)`; a negative distance counts as 0; a zero-damage row (the C4) returns the same no-damage result |
+| `HitZone` | `Head`, `Body` (default), `Legs`; `is_head()`. Base damage: head = `head_damage` of the row, body = `body_damage`, legs = `LEG_DAMAGE_SCALE` 0.75 × body. The table already holds the ≈4× head value of `06`, so there is no second multiplier |
+| `DamageResult` | `damage: u16` (integer HP, rounded), `armour_used: u8`, `absorbed: u16`, `zone`, `hit_armour: bool`, `armour_broken: bool`; `Copy`, `Default`, `Eq`, and `none(zone)` |
+| Distance fall-off | `range_modifier(category)`: pistol 0.85, SMG 0.84, rifle 0.97, shotgun 0.70, LMG 0.97, knife and C4 1.0; `modifier ^ (distance / FALLOFF_DISTANCE)` with `FALLOFF_DISTANCE` 500 u, evaluated as the whole power of every completed step (`integer_power`, a plain multiply loop, `MAX_FALLOFF_STEPS` 64) plus a straight line inside the step, so it is deterministic on both targets and runs under Miri. 1.0 at 0 u |
+| Armour | `armour_ratio(penetration)`: 0 or 1 → 0.50, 2 → 0.70, 3 or more → 0.85. Armour 0 protects nothing; a head hit needs the helmet. The armour spends `ARMOUR_COST_SCALE` 0.5 points per absorbed point; a hit it cannot pay absorbs 2 per armour point and the rest reaches the health. `ARMOUR_MAX` 100 clamps the input |
+| TUNING | The three curves (fall-off, penetration, armour cost) are TUNING values chosen by `8b-2` because `06` leaves them to this task; recorded in `sistemas/05_ARMAS_GRANADAS.md` §4. No value of `06` changes |
+| Wiring | `pub mod damage;` and the re-exports of `weapons/mod.rs` (that file is outside §7 of the card; one line per module, like `7b`/`7c-1`). `main.rs` is outside §7, so the game has no shot and no health yet |
+| Tests | `core/tests/damage.rs` (14: head > body > legs for six weapons; the point-blank rows of `06`; the 4× head/body ratio; legs 27 of 36; the fall-off at 200/500/1 000/2 000/4 000 u and the knife that does not fall off; armour reduces and is spent (AK 36 → 25 HP, 11 absorbed, 6 armour); the helmet protects the head and the armour alone does not; armour of 1 breaks on one AWP shot (113 HP, 2 absorbed); more penetration keeps more damage; `u8::MAX` armour equals 100; NaN and infinite distances, a negative distance and the C4; the same hit twice gives the same value; 1 000 hits at **0** allocations) and 3 unit tests in `damage.rs` (the constants and the ratios, the per-category factor, the rounding helpers on NaN, infinity and negatives) |
+| Not covered | Applying HP, death and respawn (`8e`); grenade damage (`9b`); wall penetration, lag compensation and effects; the knife backstab named in a comment of `table.rs` is not in the scope of this card |
+
+### 8b-3 — recoil and spread (implemented, repo `0.0.35`, 2026-12-12)
+
+| Item | Real API / value |
+|---|---|
+| `weapons::recoil::RecoilPattern` | `steps: usize`, `yaw: [f32; 30]`, `pitch: [f32; 30]`, `Copy`. The arrays hold the **increment** of each shot; `step(shot_index) -> (f32, f32)` sums the increments `0..=k` and returns the total offset in degrees, so shot 0 is `(0, 0)` and the burst climbs. A step past the pattern keeps the last one; an empty pattern is `(0, 0)` |
+| `pattern(weapon)` | `&'static RecoilPattern`. Own patterns for `Ak47`, `M4A4`, `Deagle`, the sniper rifles (`Awp`, `Ssg08`, `G3sg1`, `Scar20`) and the LMGs (`Negev`, `M249`); every other weapon takes `category_pattern` (`Pistol`, `Smg`, `Rifle` → the M4A4 pattern, `Shotgun`, `Lmg`); `Knife` and `C4` are `NO_RECOIL` (0 steps) |
+| Constants | `RECOIL_PATTERN_MAX` 30, `BURST_RESET_TICKS` 32, `SPEED_SPREAD_REFERENCE` 250 (u/s), `SPREAD_SPEED_SCALE` 2.5, `SPREAD_AIR` 5.0, `SPREAD_CROUCH_SCALE` 0.75, `SPREAD_PER_SHOT` 0.25, `SPREAD_BURST_MAX` 1.5, `SPREAD_MAX` 12.0, `PITCH_LIMIT_DEG` 89.0 (all in degrees) |
+| `base_spread(category)` | pistol 0.20, SMG 0.35, rifle 0.10, shotgun 1.00, LMG 0.30, knife and C4 0.0 |
+| `spread_degrees` | `spread_degrees(weapon: WeaponId, speed: f32, airborne: bool, crouched: bool, shots_so_far: u32) -> f32`: base + speed term (clamped to `0..=1` of the reference) + burst term (capped) + `SPREAD_AIR` and the full speed term in the air, × crouch scale, clamped to `0..=SPREAD_MAX`. A non-finite or negative speed is 0 |
+| `shot_direction` | `shot_direction(weapon, aim: Vec3, shot_index: u32, walk_speed: f32, airborne: bool, crouched: bool, seed: u32) -> Vec3`: `angles_of(aim)` + pattern step + cone from `xorshift32(seed ^ shot_index * 0x9E37_79B9)`, pitch clamped to ±89°. Pure: the same arguments give the same bits |
+| `angles_of` / `direction_of` | `angles_of(Vec3) -> (yaw, pitch)` in degrees (`atan2_deg`, `sqrt` of `math`; a zero/unusable direction is `(0, 0)`), `direction_of(yaw, pitch) -> Vec3` following the `math` convention (yaw 0 looks at `-Z`, positive yaw right, positive pitch up) |
+| PRNG | `xorshift32(&mut u32) -> u32` (const fn; a state of 0 is replaced by `0x9E37_79B9`) and `recoil_seed(server_tick: u32, player_id: u32) -> u32` (integer finaliser over `server_tick ^ player_id * 0x9E37_79B9`) |
+| `Recoil` state | `seed: u32`, `burst: u32`, `idle_ticks: u32`, `Copy`/`Eq`; `new(server_tick, player_id)`, `reseed(..)`, `seed()`, `burst()`, `tick()` (clears the burst after 32 idle ticks), `shot(weapon, aim, speed, airborne) -> Vec3` (advances the burst and calls `shot_direction`) |
+| TUNING | The patterns, the base spreads and the scale factors are TUNING values owned by `8b-3` (`06` has no recoil column); recorded in `sistemas/05_ARMAS_GRANADAS.md` §5. No value of `06` changes |
+| Wiring | `pub mod recoil;` plus the re-exports of `weapons/mod.rs` (outside §7 of the card; one line per module, like `7b`/`7c-1`/`8b-2`). `main.rs` is outside §7, so the game has no shot yet |
+| Tests | `core/tests/recoil.rs` (11: the accurate first shot for seven weapons and the knife/C4; the burst climbs (AK +4° over ten shots) and the pattern grows; the same seed gives the same bits for every weapon and step; two players differ; movement/air/crouch/burst spread with the caps and broken speeds; the recovery after 32 ticks and a reseed; the state equals the pure function; every weapon unit-length and usable; a broken aim; the `H-19` hash of 1,000 shots; 1 000 shots at **0** allocations) and 5 unit tests in `recoil.rs` (first step zero and finite steps, a step past the pattern, the seed mix, the generator, the angle round trip) |
+| Mutation check | Making the first AK yaw increment non-zero fails `the_first_shot_is_accurate`, `automatic_fire_scales_with_the_burst` and the `H-19` hash |
+| Not covered | Applying HP, death and respawn (`8e`); reload (`8c`); the client-side visual recovery of the aim and the prediction of recoil on the network (`13c-*`); lag compensation; effects and sound |
 
 ### M-9 — the 64 Hz loop, the input and the log file (implemented, repo `0.0.13`, 2026-12-06)
 
