@@ -22,11 +22,16 @@
 //! the inventory (`8d`) and the HUD read it through the lookup functions and
 //! never copy a value (`sistemas/05_ARMAS_GRANADAS.md` §2).
 //!
-//! Shooting, damage, recoil, reload and the inventory are later tasks; this
-//! module holds data and lookups only.
+//! The bullet trace of `8b-1` is [`raycast`](crate::weapons::raycast): it
+//! reuses the collision module and the broadphase of `M-5`. Damage, recoil,
+//! reload and the inventory are later tasks.
 
+pub mod raycast;
 pub mod table;
 
+pub use raycast::{
+    raycast_bullet, PlayerBox, RaycastHit, RaycastKind, MAX_RAYCAST_TARGETS, NO_ENTITY, NO_TRIANGLE,
+};
 pub use table::{
     weapon_data, weapon_data_at, weapon_name, weapon_price, WeaponCategory, WeaponData, WeaponId,
     WEAPONS,

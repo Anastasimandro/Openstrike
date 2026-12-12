@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## [0.0.33] — 2026-12-12
+- `8b-1`: the bullet trace. New `core/src/weapons/raycast.rs`: `raycast_bullet(broadphase, targets,
+  origin, direction, max_dist, ignore_id, &mut hit) -> bool` reuses `collision::closest_hit` for the
+  map (broadphase grid, nearest triangle, normal and distance), adds a slab test for the player boxes
+  (`PlayerBox`: id, feet, crouch flag; `PLAYER_RADIUS` half-width and the 72/36 u heights of `06`),
+  and returns the nearest of both in `RaycastHit` (`kind`, `entity`, `point`, `normal`, `distance`,
+  `triangle`). The map wins a tie, two boxes resolve in slice order, the shooter is skipped by
+  `ignore_id`, a box the ray starts inside is not a hit, and a miss clears the hit to `NO_ENTITY` /
+  `NO_TRIANGLE`. No damage, no spread, no penetration, no effects. Tests: `core/tests/raycast.rs`
+  (9: wall point and normal, floor `+Y`, player id, crouch box, nearest of both kinds, short shot,
+  empty map and a NaN box, 2 000 random rays equal to the brute-force grid, 1 000 traces with 0
+  allocations), 3 unit tests in `raycast.rs` and a doc example. No `06` value, invariant or tick rate
+  moved.
+
 ## [0.0.32] — 2026-12-11
 - `8a`: the weapon table. New `core/src/weapons/{mod,table}.rs` holds the 33 entries of `06`
   (`WeaponId`: the 31 firearms, the knife and the C4), `WeaponCategory` (the seven groups),
