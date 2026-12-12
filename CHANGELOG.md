@@ -1,5 +1,28 @@
 # CHANGELOG
 
+## [0.0.35] — 2026-12-12
+- `8b-3`: recoil and spread. New `core/src/weapons/recoil.rs`: `RecoilPattern` holds a fixed
+  array of 30 yaw/pitch increments per weapon (`RECOIL_PATTERN_MAX`); `step(k)` returns the
+  accumulated offset of shot `k` of a burst, so the first shot is accurate (step 0 is zero) and
+  automatic fire climbs. The AK-47, the M4A4, the Desert Eagle, the sniper rifles and the LMGs
+  have their own learnable pattern; the other weapons use the one of their category, and the
+  knife and the C4 have none. `spread_degrees(weapon, speed, airborne, crouched, shots)` is the
+  cone: the base spread of the category plus a term of the horizontal speed (`SPEED_SPREAD_REFERENCE`
+  250 u/s, `SPREAD_SPEED_SCALE` 2.5°) plus a term of the earlier shots (`SPREAD_PER_SHOT` 0.25°,
+  `SPREAD_BURST_MAX` 1.5°), `SPREAD_AIR` 5° and the full speed term in the air, times
+  `SPREAD_CROUCH_SCALE` 0.75 while crouched, capped at `SPREAD_MAX` 12°. `shot_direction(...)`
+  applies the pattern step and a cone drawn from `xorshift32` seeded with
+  `recoil_seed(server_tick, player_id)`; `Recoil` keeps the burst count and clears it after
+  `BURST_RESET_TICKS` 32 idle ticks, so the pattern recovers. No `rand` crate, no `f64`, no
+  allocation, no `unsafe`; the trigonometry stays on `core::math` (`libm`). The pattern and spread
+  numbers are TUNING values that `06` leaves to this task (recorded in
+  `sistemas/05_ARMAS_GRANADAS.md` §5 of the guide). Tests: 11 in `core/tests/recoil.rs` (first
+  shot accurate, the burst climbs, same seed same direction bit for bit, different players
+  different cones, movement/air/crouch spread, the recovery of the pattern, the state vs the pure
+  function, every weapon usable, a broken aim, the H-19 hash of 1,000 shots and 1,000 shots at
+  0 allocations) and 5 unit tests in `recoil.rs`. `no_alloc` is unchanged because the module adds
+  no per-tick code. No `06` value, invariant or tick rate moved.
+
 ## [0.0.34] — 2026-12-12
 - `8b-2`: damage. New `core/src/weapons/damage.rs`: `calculate(weapon, zone, distance, armour,
   helmet) -> DamageResult` is pure and total (no state, no randomness, no `f64`, no allocation).

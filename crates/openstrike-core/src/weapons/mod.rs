@@ -25,15 +25,25 @@
 //! The bullet trace of `8b-1` is [`raycast`](crate::weapons::raycast): it
 //! reuses the collision module and the broadphase of `M-5`. The damage rule of
 //! `8b-2` is [`damage`](crate::weapons::damage): a pure function over one row
-//! of the table. Recoil, reload and the inventory are later tasks.
+//! of the table. Recoil and spread of `8b-3` are
+//! [`recoil`](crate::weapons::recoil): a fixed, learnable pattern per weapon
+//! plus a deterministic cone. Reload and the inventory are later tasks.
 
 pub mod damage;
 pub mod raycast;
+pub mod recoil;
 pub mod table;
 
 pub use damage::{
     armour_ratio, calculate, range_modifier, DamageResult, HitZone, ARMOUR_COST_SCALE, ARMOUR_MAX,
     FALLOFF_DISTANCE, LEG_DAMAGE_SCALE, MAX_FALLOFF_STEPS,
+};
+
+pub use recoil::{
+    angles_of, base_spread, direction_of, pattern, recoil_seed, shot_direction, spread_degrees,
+    xorshift32, Recoil, RecoilPattern, BURST_RESET_TICKS, PITCH_LIMIT_DEG, RECOIL_PATTERN_MAX,
+    SPREAD_AIR, SPREAD_BURST_MAX, SPREAD_CROUCH_SCALE, SPREAD_MAX, SPREAD_PER_SHOT,
+    SPREAD_SPEED_SCALE, SPEED_SPREAD_REFERENCE,
 };
 
 pub use raycast::{
