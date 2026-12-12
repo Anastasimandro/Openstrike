@@ -7,7 +7,8 @@
   `body_damage` and the legs are 0.75 of it, because the table already holds the "≈ 4× body"
   value, so no second multiplier is applied. Distance fall-off is one application per 500 u of a
   per-category range modifier (pistol 0.85, SMG 0.84, rifle 0.97, shotgun 0.70, LMG 0.97; knife
-  and C4 none) through `libm::powf`. Armour: the `penetracion` column sets the fraction that
+  and C4 none), evaluated as the whole power of every completed 500 u step plus a straight line
+  inside the step, so no platform maths library is involved (Miri cannot run `libm::powf`). Armour: the `penetracion` column sets the fraction that
   reaches the health (1 → 0.50, 2 → 0.70, 3 → 0.85), the armour spends 0.5 points per absorbed
   point, a head hit is protected only with the helmet, and an armour too small for the hit
   absorbs 2 points per armour point, breaks and lets the rest through. `DamageResult` carries

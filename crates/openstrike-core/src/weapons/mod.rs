@@ -33,7 +33,7 @@ pub mod table;
 
 pub use damage::{
     armour_ratio, calculate, range_modifier, DamageResult, HitZone, ARMOUR_COST_SCALE, ARMOUR_MAX,
-    FALLOFF_DISTANCE, LEG_DAMAGE_SCALE,
+    FALLOFF_DISTANCE, LEG_DAMAGE_SCALE, MAX_FALLOFF_STEPS,
 };
 
 pub use raycast::{

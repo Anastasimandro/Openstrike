@@ -30,10 +30,13 @@
 //!    table already holds that value (AK-47 143/36, M4A4 131/33, AWP 459/115),
 //!    so no multiplier is applied on top. The knife has 40/40 and therefore no
 //!    head bonus.
-//! 2. **Distance.** The row of the category gives a range modifier, applied
-//!    once per [`FALLOFF_DISTANCE`] (500 u) as `modifier ^ (distance / 500)`.
-//!    At 0 u the factor is 1.0, so the table numbers are the point-blank
-//!    values. The knife and the C4 do not lose damage.
+//! 2. **Distance.** The category gives a range modifier, applied once per
+//!    [`FALLOFF_DISTANCE`] (500 u): the factor is `modifier ^ (distance / 500)`,
+//!    evaluated as the whole power at each completed step and a linear
+//!    interpolation inside the step, so it needs no platform maths library
+//!    (`libm::powf` is inline assembly on x86 and Miri cannot run it). At 0 u
+//!    the factor is 1.0, so the table numbers are the point-blank values. The
+//!    knife and the C4 do not lose damage.
 //! 3. **Armour.** Armour of 0 protects nothing. Armour above 0 keeps
 //!    [`armour_ratio`] of the damage (a function of the `penetracion` column
 //!    of `06`: 1 → 0.50, 2 → 0.70, 3 → 0.85) and spends armour points at
@@ -54,6 +57,10 @@ pub const LEG_DAMAGE_SCALE: f32 = 0.75;
 
 /// Distance of one application of the range modifier, in world units (500 u).
 pub const FALLOFF_DISTANCE: f32 = 500.0;
+
+/// Largest number of fall-off steps one hit evaluates (64 × 500 u = 32,000 u),
+/// which no v1 map reaches. It bounds the loop of [`integer_power`].
+pub const MAX_FALLOFF_STEPS: f32 = 64.0;
 
 /// Highest armour value the rule accepts; a bigger value is cut to this one.
 pub const ARMOUR_MAX: u8 = 100;
@@ -163,16 +170,49 @@ fn base_damage(data: &WeaponData, zone: HitZone) -> f32 {
     }
 }
 
+/// `base ^ exponent` for a whole exponent, by multiplication.
+///
+/// Only additions and multiplications, which are IEEE-exact on every target
+/// (`04_REFERENCIA_C99.md` §6) and executable under Miri. `libm::powf` is
+/// inline assembly on x86 and Miri refuses it, exactly like `libm::sqrtf` in
+/// [`crate::math::sqrt`].
+#[inline]
+fn integer_power(base: f32, exponent: u32) -> f32 {
+    let mut result = 1.0;
+    for _ in 0..exponent {
+        result *= base;
+    }
+    result
+}
+
 /// Factor of the distance fall-off, `1.0` for a category that keeps its
 /// damage and at 0 u.
+///
+/// The curve is `modifier ^ (distance / 500)`, evaluated as the whole power at
+/// every completed step and a straight line inside the step. The result is
+/// identical on Windows and Linux and runs under Miri.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::suboptimal_flops
+)]
+// `steps` is clamped to `0.0..=MAX_FALLOFF_STEPS` first, so every cast is exact
+// and cannot lose a sign (the whole part is at most 64). FMA (`mul_add`) would
+// round differently from the C baseline and from the rest of the simulation
+// (`04_REFERENCIA_C99.md` §6), so the plain multiply and add stay.
 #[inline]
 fn distance_factor(category: WeaponCategory, distance: f32) -> f32 {
     let modifier = range_modifier(category);
     if modifier >= 1.0 || distance <= 0.0 {
         return 1.0;
     }
-    // `libm` keeps the result bit-identical on Windows and Linux (`04` §6).
-    libm::powf(modifier, distance / FALLOFF_DISTANCE)
+    let steps = (distance / FALLOFF_DISTANCE).min(MAX_FALLOFF_STEPS);
+    let whole = steps as u32;
+    let fraction = steps - whole as f32;
+    let low = integer_power(modifier, whole);
+    let high = low * modifier;
+    low + (high - low) * fraction
 }
 
 /// Rounds a damage value to an integer HP value, never negative.
@@ -320,6 +360,22 @@ mod tests {
         for category in WeaponCategory::ALL {
             assert!((distance_factor(category, 0.0) - 1.0).abs() <= f32::EPSILON);
         }
+        // A whole step is the modifier by itself, and the half step sits
+        // between it and 1.0 (the straight line inside the step).
+        let rifle = range_modifier(WeaponCategory::Rifle);
+        assert!((distance_factor(WeaponCategory::Rifle, FALLOFF_DISTANCE) - rifle).abs() <= 1e-5);
+        let half = distance_factor(WeaponCategory::Rifle, FALLOFF_DISTANCE * 0.5);
+        assert!(half < 1.0 && half > rifle, "half step {half}");
+        // The two-step value is the square of the modifier.
+        let two = distance_factor(WeaponCategory::Rifle, FALLOFF_DISTANCE * 2.0);
+        let squared = integer_power(rifle, 2);
+        assert!((two - squared).abs() <= 1e-5, "two steps {two}");
+        // A very long shot stays inside the loop bound and keeps a positive
+        // factor.
+        let far = distance_factor(WeaponCategory::Rifle, 1.0e9);
+        assert!(far > 0.0, "a huge distance must stay positive: {far}");
+        assert!((MAX_FALLOFF_STEPS - 64.0).abs() <= f32::EPSILON);
+        assert!((far - integer_power(rifle, 64)).abs() <= 1e-6);
     }
 
     #[test]
