@@ -305,7 +305,7 @@ impl Reload {
     /// [`WeaponState::Drawing`], [`WeaponState::Reloading`] and
     /// [`WeaponState::Switching`].
     #[must_use]
-    pub fn consume_round(&mut self) -> bool {
+    pub const fn consume_round(&mut self) -> bool {
         if !self.can_fire() || self.magazine == 0 {
             return false;
         }

@@ -284,20 +284,23 @@ fn the_state_is_copy_and_small() {
 /// 1,000 full reloads allocate nothing: the state machine runs in the tick.
 #[test]
 fn reload_cycles_do_not_allocate() {
-    let mut state = Reload::new(WeaponId::Ak47);
     let ticks = reload_ticks(WeaponId::Ak47);
+    let mut cycles = 0_u32;
     assert_no_alloc(|| {
         for _ in 0..1_000_u32 {
+            // A fresh state per cycle: the AK-47 30/90 cannot pay 1,000
+            // reloads, and `Reload::new` reads the table on the stack.
+            let mut state = Reload::new(WeaponId::Ak47);
+            shoot(&mut state, 27);
             assert!(state.start());
             for _ in 0..ticks {
                 state.tick();
             }
-            // Spend the magazine again, without a heap structure in between.
-            while state.magazine() > 0 {
-                assert!(state.consume_round());
-            }
+            assert_eq!(state.magazine(), 30);
+            assert_eq!(state.reserve(), 63);
+            cycles += 1;
         }
     });
     // The result stays observable, so the loop is not optimised away.
-    assert_eq!(state.state(), WeaponState::Ready);
+    assert_eq!(cycles, 1_000);
 }
