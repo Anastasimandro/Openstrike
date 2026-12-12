@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## [0.0.34] — 2026-12-12
+- `8b-2`: damage. New `core/src/weapons/damage.rs`: `calculate(weapon, zone, distance, armour,
+  helmet) -> DamageResult` is pure and total (no state, no randomness, no `f64`, no allocation).
+  `HitZone` (head, body, legs): the head is the `head_damage` row of `06`, the body is
+  `body_damage` and the legs are 0.75 of it, because the table already holds the "≈ 4× body"
+  value, so no second multiplier is applied. Distance fall-off is one application per 500 u of a
+  per-category range modifier (pistol 0.85, SMG 0.84, rifle 0.97, shotgun 0.70, LMG 0.97; knife
+  and C4 none) through `libm::powf`. Armour: the `penetracion` column sets the fraction that
+  reaches the health (1 → 0.50, 2 → 0.70, 3 → 0.85), the armour spends 0.5 points per absorbed
+  point, a head hit is protected only with the helmet, and an armour too small for the hit
+  absorbs 2 points per armour point, breaks and lets the rest through. `DamageResult` carries
+  `damage`, `armour_used`, `absorbed`, `zone`, `hit_armour` and `armour_broken`; HP, death and
+  respawn stay with `8e`. A non-finite distance is a no-damage result and a negative one counts as
+  0. The fall-off, penetration and armour curves are TUNING values that `06` leaves to this task
+  (recorded in `sistemas/05_ARMAS_GRANADAS.md` §4 of the guide). Tests: 14 in `core/tests/damage.rs`
+  and 3 unit tests in `damage.rs`; `no_alloc` is unchanged because the module adds no per-tick
+  code. No `06` value, invariant or tick rate moved.
+
 ## [0.0.33] — 2026-12-12
 - `8b-1`: the bullet trace. New `core/src/weapons/raycast.rs`: `raycast_bullet(broadphase, targets,
   origin, direction, max_dist, ignore_id, &mut hit) -> bool` reuses `collision::closest_hit` for the

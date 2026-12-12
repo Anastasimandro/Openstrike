@@ -23,11 +23,18 @@
 //! never copy a value (`sistemas/05_ARMAS_GRANADAS.md` §2).
 //!
 //! The bullet trace of `8b-1` is [`raycast`](crate::weapons::raycast): it
-//! reuses the collision module and the broadphase of `M-5`. Damage, recoil,
-//! reload and the inventory are later tasks.
+//! reuses the collision module and the broadphase of `M-5`. The damage rule of
+//! `8b-2` is [`damage`](crate::weapons::damage): a pure function over one row
+//! of the table. Recoil, reload and the inventory are later tasks.
 
+pub mod damage;
 pub mod raycast;
 pub mod table;
+
+pub use damage::{
+    armour_ratio, calculate, range_modifier, DamageResult, HitZone, ARMOUR_COST_SCALE, ARMOUR_MAX,
+    FALLOFF_DISTANCE, LEG_DAMAGE_SCALE,
+};
 
 pub use raycast::{
     raycast_bullet, PlayerBox, RaycastHit, RaycastKind, MAX_RAYCAST_TARGETS, NO_ENTITY, NO_TRIANGLE,
