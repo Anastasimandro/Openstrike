@@ -14,7 +14,7 @@
 1. A test can pass for the wrong reason → **disable your fix once and see the test fail** (`HULL-1`).
 2. The first implementation is often wrong; CI finds it → **push early, read the red job, fix only that** (`M-6d`, `6b`, `7b`).
 3. `clippy -D warnings` is part of "done" → **fix the code, do not `#[allow]` it** unless you write why (`M-9`, `6b`, `7a-2`).
-4. `Cargo.lock` is not committed → **CI generates it; never add it** (`M-6d`).
+4. `Cargo.lock` is committed (D-51) → **never regenerate it or run `cargo update` unless the task changes a dependency**; CI runs `--locked` and fails if it is stale.
 5. Golden data is the oracle → **if it fails, your code is wrong** (`M-5`, `HULL-1`).
 6. Frozen C and assets are not yours → **report defects, do not fix them** (`M-6b`, `M-8`).
 7. The tick allocates nothing → **no `Vec::push`, `Box::new`, `String`, `format!`** and check with `no_alloc` (`M-3`, `7b`).

@@ -37,7 +37,8 @@ env:
 
 jobs:
   # ------------------------------------------------------------
-  # Generate lock file (runs first, no cache dependency on lock file)
+  # Lock file gate (D-51): Cargo.lock is committed. This job fails if it is
+  # missing or out of date, then publishes it for the other jobs and the caches.
   # ------------------------------------------------------------
   generate-lockfile:
     name: Generate lockfile
@@ -50,11 +51,13 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: nightly-2026-10-14
-      - name: Generate Cargo.lock if missing
+      - name: Check that Cargo.lock is committed and up to date
         run: |
           if [ ! -f Cargo.lock ]; then
-            cargo generate-lockfile
+            echo "::error::Cargo.lock is not committed (D-51). Commit it."
+            exit 1
           fi
+          cargo metadata --locked --format-version 1 > /dev/null
       - name: Hash lockfile for cache key
         id: hash
         run: echo "hash=$(sha256sum Cargo.lock | cut -d' ' -f1)" >> $GITHUB_OUTPUT

@@ -503,3 +503,23 @@ the history, they are referred to `MIGRACION.md`.
 4. `07_DECISIONES.md` is updated with the new entry or the status change.
 5. Dependent documents and affected tasks are updated.
 6. A decision is not changed "on the way" inside an implementation.
+
+### D-51 — `Cargo.lock` is committed (closes F-37)
+**Resolution (2026-12-13, by the user):** the lock file is part of the repository.
+The game is a binary, `--locked` is used by every cargo step of the CI, and the
+multiplayer task `13a-1` already requires an exactly pinned `rusty_enet` with a
+committed lock. Until now the guide contradicted itself: `00_CONTEXTO`, `03_CODIGO_MAP`,
+`05_REFERENCIA_LIBS`, `M-1` and `13a-1` said "committed", while `11_GUIA_EJECUTOR`,
+`12_TRAMPAS_CONOCIDAS` and `HULL-2` said "never commit it, CI generates it".
+
+Consequences:
+
+- `Cargo.lock` is tracked. A task that adds or changes a dependency commits the lock
+  with it; any other task must leave it untouched (`git checkout -- Cargo.lock`).
+- The job `generate-lockfile` keeps its name (every job depends on it) but no longer
+  generates anything: it fails when the lock is missing or stale (`cargo metadata
+  --locked`) and publishes it as the artifact `cargo-lockfile` and as the cache key.
+- Never run `cargo update` or `cargo generate-lockfile` outside a task that changes a
+  dependency.
+- Supersedes the "CI generates it" sentences of `M-3`, `M-6d` and `I-2`, which stay as
+  history of those sessions.

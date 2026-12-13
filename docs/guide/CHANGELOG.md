@@ -3,6 +3,12 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.10.8] — 2026-12-13
+- `D-51`: `Cargo.lock` is committed (closes `F-37`). Rules that said "never commit it" were
+  corrected in `11_GUIA_EJECUTOR.md` (3 places), `12_TRAMPAS_CONOCIDAS.md` #4 and `HULL-2`; the
+  `generate-lockfile` job only verifies the lock now. Historical notes of `M-3`, `M-6d` and
+  `I-2` are kept as they were.
+
 ## [3.10.7] — 2026-12-12
 - `8c` recorded as done (repo `0.0.36`): board row ✅ with its note, the `8c` table in
   `03_CODIGO_MAP.md` (`WeaponState`, `Reload`, its transitions, `consume_round`, the

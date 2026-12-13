@@ -113,8 +113,9 @@ left three loose ends. This task closes exactly these, in this order:
   the test is wrong: find out which.
 - Never overwrite a file with a command that also reads it (a Python
   `open(p,'w').write(open(p).read())` empties the file first). Use the editor tool.
-- Do not commit `Cargo.lock` (CI generates it and runs `--locked`). If a local
-  build created one, delete it before committing.
+- `Cargo.lock` is committed (D-51). This task changes no dependency, so it must not
+  appear in the diff: if a local build modified it, restore it with
+  `git checkout -- Cargo.lock`.
 - No `unsafe`, no `unwrap`/`expect` outside tests, no `Vec`/`Box`/`String`/`format!`
   in the tick path. Stack arrays only.
 - No new dependency. No `f32::sqrt` (use `openstrike_core::math::sqrt`); clippy

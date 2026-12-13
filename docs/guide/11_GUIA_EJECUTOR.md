@@ -80,7 +80,7 @@ cd "C:/Users/A/Proyectos/Openstrike"
 git fetch && git status -sb && git log --oneline -3     # is the checkout behind origin/main?
 grep -rn "name_you_need" crates/                        # find before you use (rule 5)
 
-# fast local gates, only if cargo exists (no --locked unless a Cargo.lock is present)
+# fast local gates, only if cargo exists (Cargo.lock is committed since D-51: use --locked)
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
@@ -108,7 +108,8 @@ Only then push. Fix a red CI job with the smallest change to the file the log na
   with `git checkout -- <file>` and redo the edit.
 - **Do not commit formatter noise.** `cargo fmt --all` with the pinned nightly rewrites files outside
   your task; keep only the hunks of your files (`git checkout -- <other file>`).
-- **Never commit** `Cargo.lock` (CI generates it), `target/`, `golden/` (gitignored traces).
+- **Never commit** `target/`, `golden/` (gitignored traces). `Cargo.lock` **is** committed (D-51): change it only
+  when the task changes a dependency, and then commit it with that change.
 - `.sh` files must keep LF line endings; a CRLF shebang breaks them.
 - New `.rs` files start with the GPLv3 header copied from a neighbour; identifiers and comments in English.
 
@@ -184,7 +185,7 @@ NEXT    <the next unit on the board; do NOT start it>
 6. Did I use only names I found with `grep`?
 7. Are versions bumped (`10_VERSIONES.md` §4) and `scripts/check_version.sh` green?
 8. Did I update the board row, `03_CODIGO_MAP.md` and the card's §16?
-9. Is `Cargo.lock` out of the commit, and is `git diff --stat` what I expect?
+9. Did `Cargo.lock` change only because the task changed a dependency (D-51), and is `git diff --stat` what I expect?
 10. Am I about to stop instead of starting the next task?
 
 Any "no" → fix it or write it in the report. Then **stop**.
