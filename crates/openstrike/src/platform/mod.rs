@@ -29,4 +29,5 @@
 pub mod audio;
 pub mod file_log;
 pub mod gl;
+pub mod sysinfo;
 pub mod window;

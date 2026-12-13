@@ -41,3 +41,4 @@
 pub mod frame_stats;
 pub mod platform;
 pub mod renderer;
+pub mod telemetry;

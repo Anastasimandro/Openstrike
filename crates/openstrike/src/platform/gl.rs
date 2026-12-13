@@ -115,6 +115,80 @@ pub fn renderer_string() -> String {
     gl_string(gl::RENDERER)
 }
 
+/// Video memory reported by the driver, in kibibytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VramInfo {
+    /// Total dedicated video memory; `0` when the driver only reports the free part.
+    pub total_kb: u32,
+    /// Video memory that is still free right now.
+    pub free_kb: u32,
+}
+
+/// `GL_GPU_MEM_INFO_TOTAL_AVAILABLE_MEM_NVX` of `GL_NVX_gpu_memory_info`.
+const NVX_TOTAL_MEM: u32 = 0x9048;
+/// `GL_GPU_MEM_INFO_CURRENT_AVAILABLE_MEM_NVX` of `GL_NVX_gpu_memory_info`.
+const NVX_FREE_MEM: u32 = 0x9049;
+/// Largest video memory the panel believes, in kibibytes (64 GiB).
+const MAX_PLAUSIBLE_KB: u32 = 64 * 1024 * 1024;
+/// `GL_TEXTURE_FREE_MEMORY_ATI` of `GL_ATI_meminfo`.
+const ATI_TEXTURE_FREE_MEM: u32 = 0x87FC;
+
+/// Whether the extension string of the current context names `extension`.
+#[must_use]
+pub fn has_extension(extension: &str) -> bool {
+    gl_string(gl::EXTENSIONS)
+        .split_ascii_whitespace()
+        .any(|name| name == extension)
+}
+
+/// Asks the driver how much video memory is left.
+///
+/// It uses the vendor extensions that GL 2.1 drivers expose
+/// (`GL_NVX_gpu_memory_info` on NVIDIA, `GL_ATI_meminfo` on AMD). `None` when the driver offers neither (Intel,
+/// Mesa and older NVIDIA mobile drivers); the question is asked at most a few
+/// times per second and never inside the tick.
+#[must_use]
+pub fn vram_info(nvidia: bool, amd: bool) -> Option<VramInfo> {
+    let mut values = [0_i32; 4];
+    if nvidia {
+        // SAFETY: `values` is writable for the one `GLint` the query returns.
+        unsafe { gl::GetIntegerv(NVX_TOTAL_MEM, values.as_mut_ptr()) };
+        // SAFETY: as above, one `GLint` at the second slot.
+        unsafe { gl::GetIntegerv(NVX_FREE_MEM, values[1..].as_mut_ptr()) };
+        // SAFETY: `glGetError` only clears and returns the error flag.
+        let _ = unsafe { gl::GetError() };
+        let total = u32::try_from(values[0]).ok()?;
+        let free = u32::try_from(values[1]).ok()?;
+        // Software drivers (Mesa llvmpipe) fill the query with unrelated
+        // numbers; no graphics card of this era has 64 GiB.
+        return (total > 0 && total <= MAX_PLAUSIBLE_KB).then_some(VramInfo {
+            total_kb: total,
+            free_kb: free.min(total),
+        });
+    }
+    if amd {
+        // SAFETY: the ATI query writes exactly four `GLint`s and `values` has four.
+        unsafe { gl::GetIntegerv(ATI_TEXTURE_FREE_MEM, values.as_mut_ptr()) };
+        // SAFETY: `glGetError` only clears and returns the error flag.
+        let _ = unsafe { gl::GetError() };
+        let free = u32::try_from(values[0]).ok()?;
+        return (free > 0 && free <= MAX_PLAUSIBLE_KB).then_some(VramInfo {
+            total_kb: 0,
+            free_kb: free,
+        });
+    }
+    None
+}
+
+/// Blocks until the GPU has finished every command issued so far.
+///
+/// Used only by the debug panel to measure how long a frame really takes on
+/// the GPU; the game never calls it while the panel is closed.
+pub fn finish() {
+    // SAFETY: `glFinish` has no precondition beyond a current context.
+    unsafe { gl::Finish() };
+}
+
 fn gl_string(name: u32) -> String {
     // SAFETY: `glGetString` returns a pointer to a NUL-terminated string owned
     // by the GL implementation for as long as the context is alive; the

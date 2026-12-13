@@ -62,9 +62,12 @@ use sdl2::video::SwapInterval;
 use openstrike::frame_stats::{FramePacer, FrameStats, StackText};
 use openstrike::platform::audio::Audio;
 use openstrike::platform::file_log;
+use openstrike::platform::gl;
 use openstrike::platform::window::Window;
+use openstrike::renderer::debug_panel;
 use openstrike::renderer::hud::Hud;
 use openstrike::renderer::{Camera, Renderer};
+use openstrike::telemetry::{FrameSample, Telemetry, TelemetryConfig};
 use openstrike_core::hud_state::HudState;
 use openstrike_core::map::Map;
 use openstrike_core::math::{cos_deg, sin_deg, Vec3};
@@ -120,6 +123,22 @@ const TOOLCHAIN: &str = match option_env!("OPENSTRIKE_TOOLCHAIN") {
     None => "unknown",
 };
 
+/// Asks NVIDIA Optimus to run the game on the discrete GPU instead of the
+/// integrated one. On a laptop whose driver profile does not list the game, the
+/// operating system starts it on the Intel graphics, which looks exactly like
+/// a slow start and a low frame rate. The driver looks this exported name up in
+/// the executable; it has no effect anywhere else.
+#[cfg(windows)]
+#[allow(unsafe_code, non_upper_case_globals)] // the driver looks the exact name up
+#[no_mangle]
+pub static NvOptimusEnablement: u32 = 1;
+
+/// The AMD counterpart of [`NvOptimusEnablement`] (`PowerXpress`, Enduro).
+#[cfg(windows)]
+#[allow(unsafe_code, non_upper_case_globals)] // the driver looks the exact name up
+#[no_mangle]
+pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
+
 fn main() {
     // The file first: a Windows release build has no console to write to.
     if !file_log::init() {
@@ -167,22 +186,37 @@ fn banner() -> String {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     // `sdl2::init` is reference counted, so this handle coexists with the one
     // `Window` keeps; the audio device needs one and the window owns its own.
+    // Every phase of the start-up is timed and written to the log once, so a
+    // slow start names its culprit (driver, audio device, fonts, …) instead of
+    // being a feeling.
+    let boot = Instant::now();
+    let mut phase = Instant::now();
+    let mut phases = StartupPhases::default();
+
     let sdl = sdl2::init()?;
+    phases.mark("sdl init", &mut phase);
 
     let mut window = Window::new("OpenStrike")?;
+    phases.mark("window + GL context", &mut phase);
     window.load_gl();
+    phases.mark("GL entry points", &mut phase);
     let (width, height) = window.size();
     let mut renderer = Renderer::new(width, height)?;
+    phases.mark("renderer (shaders, fonts, 2D)", &mut phase);
     let map = Map::load(TEST_ROOM)?;
     let broadphase = Broadphase::build(&map);
+    phases.mark("map + collision", &mut phase);
     renderer.load_map(&map)?;
+    phases.mark("map textures + VBO", &mut phase);
 
     // Audio is optional (`D-39`): a disabled instance is a no-op, never a
     // failure, and a broken WAV only costs the sound (`F-36`).
     let mut audio = Audio::new(&sdl);
+    phases.mark("audio device", &mut phase);
     if let Some(sound) = audio.load_wav("assets/sounds/test.wav") {
         let _ = audio.play(sound);
     }
+    phases.mark("audio test sound", &mut phase);
 
     let mut simulation = Simulation::new(&map, &broadphase, map.spawn_ct(0));
     let mut input = InputState::default();
@@ -198,6 +232,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut hud_state = HudState::stub();
     let mut pump = window.event_pump()?;
     window.set_relative_mouse(true);
+    phases.mark("input", &mut phase);
     log::info!(
         "map '{}': {} vertices, {} faces, {} spawn points, {} batches, audio {}",
         map.name.as_str(),
@@ -226,6 +261,35 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if pacer.is_some() { "on" } else { "off" }
     );
 
+    // Debug panel and CSV log (`F3`); nothing runs until it is opened or the
+    // game was started with `--telemetry`.
+    let mut notes = vec![
+        format!("game: {}", banner()),
+        format!("opengl: {}", gl::version_string()),
+        format!("window: {width}x{height}, display {refresh_hz} Hz"),
+        format!(
+            "swap interval: {interval:?}, frame limiter {}",
+            if pacer.is_some() { "on" } else { "off" }
+        ),
+        format!(
+            "audio: {}",
+            if audio.is_enabled() { "on" } else { "disabled" }
+        ),
+    ];
+    notes.extend(phases.lines());
+    let mut telemetry = Telemetry::new(TelemetryConfig {
+        directory: file_log::executable_directory().join("telemetry"),
+        autostart: std::env::args().any(|argument| argument == "--telemetry"),
+        gpu_name: gl::renderer_string(),
+        notes,
+        probe_vram: true,
+    });
+    phases.finish(boot);
+
+    let mut first_frame_logged = false;
+    // What the previous frame measured; reported with the next frame time.
+    let mut last_submit_ms = 0.0_f32;
+    let mut last_render_ms = -1.0_f32;
     let mut running = true;
     while running {
         for event in pump.poll_iter() {
@@ -235,6 +299,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     keycode: Some(Keycode::Escape),
                     ..
                 } => running = false,
+                Event::KeyDown {
+                    keycode: Some(Keycode::F3),
+                    repeat: false,
+                    ..
+                } => telemetry.cycle_mode(),
                 Event::KeyDown {
                     keycode: Some(key), ..
                 } => input.set_key(key, true),
@@ -265,7 +334,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         frame_number = frame_number.saturating_add(1);
         if frame_number > WARM_UP_FRAMES {
             stats.record(clock.frame_ms());
+            // The warm-up frames pay for shader and driver start-up and say
+            // nothing about the steady rate, so the panel skips them too.
+            telemetry.push_frame(FrameSample {
+                frame_ms: clock.frame_ms(),
+                submit_ms: last_submit_ms,
+                render_ms: last_render_ms,
+                ticks,
+            });
         }
+        telemetry.refresh();
         for _ in 0..ticks {
             // The eye the previous tick left, for the interpolation below.
             previous_eye = simulation.eye();
@@ -284,9 +362,28 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         // picture moves in 64 Hz steps and judders on any other refresh rate.
         let eye = interpolate(previous_eye, simulation.eye(), clock.alpha());
         let camera = Camera::new(eye, look.yaw, look.pitch);
+        let submit_start = Instant::now();
         renderer.draw_frame(&camera, clock.alpha());
         hud.draw(&mut renderer, &hud_state);
+        debug_panel::draw(&mut renderer, &telemetry);
+        last_submit_ms = submit_start.elapsed().as_secs_f32() * 1_000.0;
+        // Only while the panel or the log is on: wait for the GPU to finish the
+        // frame so its real cost can be read. It costs nothing visible on a
+        // scene this small and nothing at all while telemetry is off.
+        if telemetry.wants_gpu_probe() {
+            gl::finish();
+            last_render_ms = submit_start.elapsed().as_secs_f32() * 1_000.0;
+        } else {
+            last_render_ms = -1.0;
+        }
         window.swap();
+        if !first_frame_logged {
+            first_frame_logged = true;
+            log::info!(
+                "first frame presented {:.0} ms after the start of run()",
+                boot.elapsed().as_secs_f32() * 1_000.0
+            );
+        }
         if let Some(active) = pacer.as_mut() {
             pace(active, &window);
         }
@@ -349,6 +446,48 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // the context and the window.
     log::info!("OpenStrike closed cleanly");
     Ok(())
+}
+
+/// Milliseconds spent in each phase of the start-up, for the log and the CSV.
+#[derive(Debug, Default)]
+struct StartupPhases {
+    entries: Vec<(&'static str, f32)>,
+}
+
+impl StartupPhases {
+    /// Records how long the phase that just ended took and restarts `clock`.
+    #[allow(clippy::disallowed_methods)] // about ten pushes at start-up, never per frame
+    fn mark(&mut self, name: &'static str, clock: &mut Instant) {
+        self.entries
+            .push((name, clock.elapsed().as_secs_f32() * 1_000.0));
+        *clock = Instant::now();
+    }
+
+    /// One `start-up <phase>: <ms>` line per phase, for the CSV header.
+    fn lines(&self) -> Vec<String> {
+        self.entries
+            .iter()
+            .map(|(name, ms)| format!("startup {name}: {ms:.0} ms"))
+            .collect()
+    }
+
+    /// Writes the table to the log with the phase that dominated it.
+    fn finish(&self, boot: Instant) {
+        let total = boot.elapsed().as_secs_f32() * 1_000.0;
+        let slowest = self
+            .entries
+            .iter()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or(("-", 0.0), |entry| *entry);
+        for (name, ms) in &self.entries {
+            log::info!("startup: {name:<30} {ms:>8.1} ms");
+        }
+        log::info!(
+            "startup: total {total:.0} ms, slowest phase '{}' ({:.0} ms)",
+            slowest.0,
+            slowest.1
+        );
+    }
 }
 
 /// Sleeps until the pacer's deadline: short of it through the SDL timer, whose

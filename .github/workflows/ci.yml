@@ -579,7 +579,7 @@ jobs:
       - name: Run the GL smoke test
         run: |
           xvfb-run -a -s "-screen 0 1280x720x24" \
-            cargo test -p openstrike --locked --features gl-smoke --test gl_smoke -- --nocapture
+            cargo test -p openstrike --locked --features gl-smoke --test gl_smoke --test debug_panel_smoke -- --nocapture
       - uses: actions/upload-artifact@v4
         if: always()
         with:

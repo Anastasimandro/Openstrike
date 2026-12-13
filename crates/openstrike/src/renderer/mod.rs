@@ -39,6 +39,7 @@
 #![allow(clippy::missing_const_for_fn)]
 
 pub mod batch;
+pub mod debug_panel;
 pub mod draw2d;
 pub mod hud;
 pub mod radar;
