@@ -69,6 +69,21 @@ The radar, the kill feed, the timer and the scoreboard stay with `7c-1`/`7c-2`.
 - Do not show enemies that should not be visible.
 - On the network, the host decides what information is shared.
 
+**Implemented in `7c-1` (repo `0.0.31`).** The data is in
+`crates/openstrike-core/src/hud_state.rs`: `Radar` holds the `bounds_min`/`bounds_max`
+of `M-4` on the XZ plane and a fixed table of 10 blips, and its
+`push_enemy(x, z, visible)` refuses an enemy the host has not confirmed, so a client
+cannot build a wallhack; `KillFeed` is a ring of 5 `KillEntry` (320 ticks = 5 s, a
+64-tick linear fade, `add(killer, victim, weapon)`, names in `FixedStr<24>`, the line
+`killer  >  victim (weapon)` built on the stack), advanced by `HudState::tick`.
+`crates/openstrike/src/renderer/radar.rs` holds the drawing: `RadarLayout` (a 150 px
+square panel at the top-left margin), `KillFeedLayout` (right-aligned rows from the
+top-right margin), the pure `project` transform (one scale for both axes, so a wide
+map keeps its shape, clamped inside the panel), `fade` and `draw_radar`. The radar
+joins the one shape batch of `Hud::draw` and the feed adds at most five faded text
+lines. Nothing here fills the state yet: `main.rs` is outside that card's §7, so the
+bounds, the blips and the kills arrive with `13b-1`, `8e`, `9b` and `13d`.
+
 ## 5. Timer and scoreboard (7c-2)
 
 - Round and bomb timer.

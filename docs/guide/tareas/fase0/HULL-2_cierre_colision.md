@@ -370,4 +370,33 @@ Do not start `7c-1` or any other task in the same session.
 
 ## 16. Result
 
-_(to be filled by the session that runs this task)_
+**Status: done (2026-12-11).** Repo `0.0.30`, guide `3.10.1`.
+
+- **Step 1 — CI of `6020013`:** known. `main` had already advanced to `0.0.29` with two clippy
+  repairs of `HULL-1` (`0.0.28`, `0.0.29`), so the red job was repaired before this session; the
+  Rust CI run `48642804469` on `67f7b12` (`0.0.29`) is green. This session repaired nothing.
+  The checklist step 1 is checked as "green, run `48642804469`".
+- **Step 2–3 — code:** `collision::block_walls_checked(bp, &mut pos, &mut vel, dt, box,
+  &mut overflowed) -> bool` is the body of the old `block_walls`; the gather closure sets
+  `*overflowed` and stops at triangle 1,025. `block_walls` stays as the wrapper (same signature,
+  same result). `BLOCK_MAX_CANDIDATES` is now `pub`. `PhysPlayer::wall_overflows: u32` counts
+  overflowing ticks with `saturating_add(1)`; `Default` sets `0`. Step 8 of `tick` calls the
+  checked query. `physics/mod.rs` re-exports `block_walls_checked`.
+- **Step 4 — real room:** `the_32u_box_of_the_test_room_cannot_be_cut_across_its_corner` walks
+  three diagonals at the corner `(-188, 16)` of the 32 u box of `sala_prueba`; the closest
+  distance stays `>= PLAYER_RADIUS - 0.1` in all three runs.
+- **Step 5 — allocation:** `tests/no_alloc.rs` runs `block_walls_checked` with a stack `bool`
+  inside `assert_no_alloc`; the tick still allocates nothing.
+- **Tests:** CI run **`48876603455`** on `b2c92aa`, all 15 jobs green: `Tests (Linux)` and
+  `Tests (Windows)` (the 14 `hull` tests, the 14 golden traces of `physics` with the unchanged
+  `EXPECTED_TRACE_HASH`, and the 6 `no_alloc` tests), `Miri (UB check)`, `No allocation (release)`,
+  `Lint (clippy)`, `Format (fmt)`, `GL smoke`, `ASan`, `Deny`, `Fuzz smoke`, `Version check`,
+  `Windows 7 Build`, `Wine Smoke Test`, `Legacy C Build`, `Generate lockfile`. The local machine
+  has a nightly toolchain but no linker (`link.exe`), so the compile and the tests were run by CI
+  (`AGENTS.md` §6). Build `v0.0.30_2026-12-11_run-48876603455`.
+- **Files:** `crates/openstrike-core/src/physics/collision.rs`, `physics/pmove.rs`,
+  `physics/mod.rs`, `tests/hull.rs`, `tests/no_alloc.rs`, `CHANGELOG.md`, `VERSION`,
+  `GUIDE_VERSION`, `Cargo.toml`, `docs/guide/{02_TAREAS,03_CODIGO_MAP,CHANGELOG,VERSION}.md`.
+- **Findings:** the card expected repo `0.0.26`; `main` was at `0.0.29`, so the PATCH bump is
+  `0.0.30`. The extra triangles are still dropped — only reported, as §8 requires.
+- **Next unit in board order:** `7c-1` (radar and kill feed). Not started here.
