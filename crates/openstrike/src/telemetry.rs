@@ -443,12 +443,12 @@ impl Telemetry {
         self.acc_frames = 0;
         self.acc_ticks = 0;
 
-        let newest = self
+        // A poisoned lock still holds the last complete sample.
+        let newest = *self
             .shared
             .sample
             .lock()
-            .map(|guard| *guard)
-            .unwrap_or_default();
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if newest.0 != self.last_seq {
             self.last_seq = newest.0;
             self.last = newest.1;

@@ -405,7 +405,7 @@ mod tests {
     fn the_static_info_names_the_machine() {
         let info = static_info();
         assert!(info.logical_cores >= 1);
-        assert!(!info.cpu_name.is_empty());
+        assert_ne!(info.cpu_name, "");
     }
 
     #[cfg(any(windows, target_os = "linux"))]

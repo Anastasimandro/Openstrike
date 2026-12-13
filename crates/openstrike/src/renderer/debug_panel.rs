@@ -294,8 +294,7 @@ pub fn draw(renderer: &mut Renderer, telemetry: &Telemetry) {
     }
     renderer.end_2d();
 
-    for index in 0..labels.count {
-        let label = &labels.items[index];
+    for label in labels.items.iter().take(labels.count) {
         if label.text.as_str().is_empty() {
             continue;
         }
