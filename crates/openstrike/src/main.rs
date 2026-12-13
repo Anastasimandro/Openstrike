@@ -73,6 +73,8 @@ use openstrike_core::map::Map;
 use openstrike_core::math::{cos_deg, sin_deg, Vec3};
 use openstrike_core::physics::{Broadphase, PhysInput, PhysPlayer};
 use openstrike_core::types::{TICK_DT, TICK_RATE};
+use openstrike_core::weapons::inventory::{Inventory, Slot};
+use openstrike_core::weapons::WeaponId;
 
 /// Map drawn until the menus select another one.
 const TEST_ROOM: &str = "assets/maps/sala_prueba.json";
@@ -227,9 +229,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // The interface layer of `7b`: it reads the confirmed state and draws it
     // after the world frame, so the HUD is the last thing on the screen.
     let mut hud = Hud::new();
-    // No system owns health, weapons, money or rounds yet (`8e`, `8a`, `10b`,
-    // `10a`), so the game reports the documented placeholder of the state.
+    // The inventory of `8d` owns the slots and the ammo; health, money and the
+    // round (`8e`, `10b`, `10a`) still come from the documented placeholder.
+    let mut inventory = starting_loadout();
     let mut hud_state = HudState::stub();
+    inventory.write_hud(&mut hud_state);
     let mut pump = window.event_pump()?;
     window.set_relative_mouse(true);
     phases.mark("input", &mut phase);
@@ -311,6 +315,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     keycode: Some(key), ..
                 } => input.set_key(key, false),
                 Event::MouseMotion { xrel, yrel, .. } => input.add_mouse(xrel, yrel),
+                Event::MouseWheel { y, .. } => input.add_wheel(y),
                 // A key pressed while the window had the focus would stay down
                 // forever otherwise.
                 Event::Window {
@@ -348,12 +353,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             // The eye the previous tick left, for the interpolation below.
             previous_eye = simulation.eye();
             simulation.tick(&mut input, look);
+            // The inventory of `8d`: a slot key or one notch of the wheel asks
+            // for a switch, then the state machine counts the transition down.
+            if let Some(slot) = input.take_slot_request() {
+                let _ = inventory.request_switch(slot);
+            }
+            let notches = input.take_wheel();
+            if notches != 0 {
+                let _ = inventory.cycle(notches < 0);
+            }
+            inventory.tick();
             // The HUD reads the confirmed state: the crouch flag is the one the
-            // physics produced (`M-6`, `M-9`). There is no weapon yet (`8b-1`),
-            // so nothing counts as shooting and the crosshair only follows the
-            // movement.
+            // physics produced (`M-6`, `M-9`) and the weapon and the ammo are
+            // the ones of the inventory. Nothing is shooting yet (`8b-1`), so
+            // the crosshair only follows the movement.
             hud_state.crouched = simulation.player.crouched;
             hud_state.tick(simulation.horizontal_speed(), false);
+            inventory.write_hud(&mut hud_state);
         }
 
         // The world advances in whole ticks of 15.625 ms but a frame lands
@@ -523,6 +539,22 @@ fn interpolate(from: Vec3, to: Vec3, alpha: f32) -> Vec3 {
     from.add(to.sub(from).scale(alpha))
 }
 
+/// The weapons the local player owns until the economy of `10b` gives them.
+///
+/// TUNING placeholder of the demo loop, not a value of `06`: the AK-47 is the
+/// weapon the HUD placeholder of `7b` already showed, the Glock-18 is the $0
+/// pistol of the `VERIFIED` table and the knife is always carried. The grenade
+/// slot stays empty (no `WeaponId` is a grenade, `9a`) and so does the C4
+/// (`10c`). `10b` replaces this loadout with the real buy list; no value of
+/// `06_REFERENCIA_GAME.md` changes.
+fn starting_loadout() -> Inventory {
+    let mut inventory = Inventory::new();
+    let _ = inventory.equip(Slot::Primary, WeaponId::Ak47);
+    let _ = inventory.equip(Slot::Secondary, WeaponId::Glock);
+    let _ = inventory.equip(Slot::Knife, WeaponId::Knife);
+    inventory
+}
+
 /// The player plus the world it moves in: what a tick and a frame need.
 struct Simulation<'world> {
     map: &'world Map,
@@ -597,6 +629,10 @@ struct InputState {
     jump_edge: bool,
     mouse_dx: f32,
     mouse_dy: f32,
+    /// Slot keys 1–5 pressed since the last tick, in key order (`8d`).
+    slot_requests: [bool; Slot::COUNT],
+    /// Mouse wheel notches of this frame; positive is up (`8d`).
+    wheel: i32,
 }
 
 impl InputState {
@@ -610,8 +646,47 @@ impl InputState {
             Keycode::LCtrl => self.crouch = pressed,
             Keycode::LShift => self.walk = pressed,
             Keycode::Space => self.set_jump(pressed),
+            Keycode::Num1 => self.request_slot(Slot::Primary, pressed),
+            Keycode::Num2 => self.request_slot(Slot::Secondary, pressed),
+            Keycode::Num3 => self.request_slot(Slot::Knife, pressed),
+            Keycode::Num4 => self.request_slot(Slot::Grenades, pressed),
+            Keycode::Num5 => self.request_slot(Slot::C4, pressed),
             _ => {}
         }
+    }
+
+    /// Key 1–5: the press asks for that slot of the inventory (`8d`).
+    fn request_slot(&mut self, slot: Slot, pressed: bool) {
+        if pressed {
+            self.slot_requests[slot.index()] = true;
+        }
+    }
+
+    /// Takes the slot the keys asked for this tick and clears the request, so
+    /// one press asks for one switch.
+    fn take_slot_request(&mut self) -> Option<Slot> {
+        let mut requested = None;
+        for (index, pressed) in self.slot_requests.iter_mut().enumerate() {
+            if *pressed {
+                *pressed = false;
+                if requested.is_none() {
+                    requested = Slot::from_index(index);
+                }
+            }
+        }
+        requested
+    }
+
+    /// Adds one mouse wheel event to the notches of the next tick.
+    fn add_wheel(&mut self, notches: i32) {
+        self.wheel = self.wheel.saturating_add(notches);
+    }
+
+    /// Takes the wheel notches of this tick: negative is down, positive is up.
+    fn take_wheel(&mut self) -> i32 {
+        let notches = self.wheel;
+        self.wheel = 0;
+        notches
     }
 
     /// SPACE: `pressed && !jump_held` is the rising edge of `main.c`.

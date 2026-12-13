@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## [0.0.37] — 2026-12-13
+- `8d`: inventory and weapon switching. New `core/src/weapons/inventory.rs`: `Slot` (primary,
+  secondary, knife, grenades, C4, in the key order 1–5), `Inventory` with the five slots, the
+  slot in hand and the switch timer, and `SWITCH_DRAW_TICKS` 38 (the `SWITCH_TICKS` plus the
+  `DRAW_TICKS` of `8c`). `Slot::accepts` reads the category of the row of `06`, so a slot owns
+  only the weapon of its group; the grenade slot accepts nothing (no `WeaponId` is a grenade,
+  `9a`). Every owned weapon keeps its own `Reload` state of `8c`, so the magazine, the reserve
+  and the phase survive a switch; a switch cancels the reload of the weapon left behind and
+  creates no ammo. `can_fire`/`consume_round` refuse the trigger during the transition;
+  `request_switch` and `validate_switch` are the host API of the network and `equip` refuses a
+  weapon of the wrong category. `write_hud` fills the weapon and the ammo of `HudState`, and
+  `main.rs` maps keys 1–5 and the mouse wheel to the switches (TUNING demo loadout: AK-47,
+  Glock-18 and knife; `10b` replaces it). Tests: 10 in `core/tests/inventory.rs` (including the
+  kept ammo, the cancelled reload and 1,000 switches at 0 allocations) and 9 unit tests. No value
+  of `06`, invariant, tick rate or frequency moved.
+
 ## [0.0.36] — 2026-12-12
 - `8c`: reload. New `core/src/weapons/reload.rs`: `WeaponState` (`Ready`, `Drawing`,
   `Reloading`, `Switching`) and `Reload`, a 12 B `Copy` state of the weapon, its ammo and

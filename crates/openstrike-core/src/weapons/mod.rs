@@ -29,9 +29,12 @@
 //! [`recoil`](crate::weapons::recoil): a fixed, learnable pattern per weapon
 //! plus a deterministic cone. The state machine of `8c` is
 //! [`reload`](crate::weapons::reload): the per-weapon reload, the draw and the
-//! switch, all counted in ticks. The inventory is a later task.
+//! switch, all counted in ticks. The inventory of `8d` is
+//! [`inventory`](crate::weapons::inventory): the five slots, the switch
+//! transition and the ammo of every owned weapon.
 
 pub mod damage;
+pub mod inventory;
 pub mod raycast;
 pub mod recoil;
 pub mod reload;
@@ -45,14 +48,15 @@ pub use damage::{
 pub use recoil::{
     angles_of, base_spread, direction_of, pattern, recoil_seed, shot_direction, spread_degrees,
     xorshift32, Recoil, RecoilPattern, BURST_RESET_TICKS, PITCH_LIMIT_DEG, RECOIL_PATTERN_MAX,
-    SPREAD_AIR, SPREAD_BURST_MAX, SPREAD_CROUCH_SCALE, SPREAD_MAX, SPREAD_PER_SHOT,
-    SPREAD_SPEED_SCALE, SPEED_SPREAD_REFERENCE,
+    SPEED_SPREAD_REFERENCE, SPREAD_AIR, SPREAD_BURST_MAX, SPREAD_CROUCH_SCALE, SPREAD_MAX,
+    SPREAD_PER_SHOT, SPREAD_SPEED_SCALE,
 };
 
 pub use raycast::{
     raycast_bullet, PlayerBox, RaycastHit, RaycastKind, MAX_RAYCAST_TARGETS, NO_ENTITY, NO_TRIANGLE,
 };
 
+pub use inventory::{Inventory, Slot, SLOT_COUNT, SWITCH_DRAW_TICKS};
 pub use reload::{
     cancel, reload_ticks, start, tick, Reload, WeaponState, DRAW_TICKS, RELOAD_TICKS, SWITCH_TICKS,
 };
