@@ -95,3 +95,21 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
 
+## 16. Result (2026-12-14)
+
+- Status: ✅ done. Repo `0.0.38`, guide `3.10.10`.
+- Files: `crates/openstrike-core/src/game/health.rs` (new), `crates/openstrike-core/src/game/mod.rs` (new), `crates/openstrike-core/src/hud_state.rs` (docs of `hp` and `stub`), `crates/openstrike-core/tests/health.rs` (new), `crates/openstrike-core/src/lib.rs` (`pub mod game;`, outside §7, one line), repository `VERSION`/`Cargo.toml`/`CHANGELOG.md`/`GUIDE_VERSION`.
+- Implementation: `Health` (4 B `Copy`: hp, armour, helmet, dead), `apply_damage(&DamageResult) -> bool`, `take_damage(u16) -> bool`, `apply_damage_with_hud`, `write_hud`, `can_move`/`can_fire`/`can_buy`, `is_dead`/`is_alive`, `respawn`/`respawn_with` on the spawns of `M-4`, `Team`, `fall_damage`, `explosion_damage`.
+- TUNING: `HEALTH_MAX` 100 (base value named by §12 of this card), `FALL_SAFE_SPEED` 580, `FALL_DAMAGE_SPAN` 400, `EXPLOSION_ARMOUR_RATIO` 0.50; no value of `06` changes. Recorded in `sistemas/05_ARMAS_GRANADAS.md` §7.
+- Tests: `core/tests/health.rs` (8) and 8 unit tests in `health.rs`. Local: `cargo clippy -p openstrike-core --all-targets -- -D warnings` clean and `cargo test -p openstrike-core` green on `x86_64-pc-windows-gnu` of `nightly-2026-10-14` (83 unit tests plus every integration file, golden traces unchanged). Miri was not run locally (the local toolchain asked to install `rust-src`); the `miri` CI job is the verdict.
+- Criteria:
+  - [x] HP drops with damage and 0 is death — `hp_drops_with_damage_and_zero_kills`.
+  - [x] Armour absorbs per the rule and is consumed — `armour_absorbs_and_is_consumed` (AK 36 → 25 HP, armour 94).
+  - [x] A dead player does not move, shoot or buy — `a_dead_player_does_not_move_shoot_or_buy`.
+  - [x] Respawn on the right spawn with HP/armour — `respawn_uses_the_spawn_of_the_team_and_restores_the_rule_values`.
+  - [x] The HUD reflects HP/armour (and the flash) — `the_hud_reflects_hp_and_armour`, unit `the_bar_writes_its_scale_into_the_hud`.
+  - [x] Common gates: no `unsafe` (the crate has `#![forbid(unsafe_code)]`), `no_alloc` unchanged and green, clippy clean, tests green locally; Linux/Windows CI, Miri and `win7-build` are reported below after the push.
+- Findings: `main.rs` is not in §7, so the demo loop still draws `HudState::stub()` and nothing kills a player in the game yet; the fall speed is not wired into the physics (`13b-2`), and the respawn timer belongs to `10a`. `Cargo.lock` needs the `0.0.38` bump in the same commit (the `8d` run failed on exactly that).
+- CI: see the board note of `02_TAREAS.md`.
+- BUILD: see the board note of `02_TAREAS.md`.
+

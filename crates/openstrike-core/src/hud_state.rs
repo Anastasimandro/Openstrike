@@ -602,6 +602,8 @@ impl Default for KillFeed {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HudState {
     /// Current health points.
+    ///
+    /// Written by `game::health::Health::write_hud` (`8e`), never by the HUD.
     pub hp: u8,
     /// Health the bar is full at; `0` leaves the health bar empty.
     pub hp_max: u8,
@@ -664,14 +666,15 @@ impl HudState {
 
     /// The documented placeholder of `7b`.
     ///
-    /// `8e` (health), `8a`/`8c` (weapons), `10b` (economy), `10a` (rounds) and
-    /// `10c` (bomb) do not exist yet, so no system can report real values. The
-    /// numbers below are **not** new gameplay rules: the ones `06` defines are
-    /// read from it — `DINERO_INICIAL` 800 and the VERIFIED `AK-47` row
-    /// (magazine 30, reserve 90) — and the two full-bar scales (100 health,
-    /// 100 armour) are presentation placeholders that `8e` replaces with the
-    /// real health rule. Nothing else is invented: the placeholder never
-    /// flashes, is [`HudPhase::None`] and has no bomb planted.
+    /// The systems that own the real values fill the state themselves:
+    /// `game::health` (`8e`) writes the HP and the armour, `weapons::inventory`
+    /// (`8d`) writes the weapon and the ammo, and `10a`/`10b`/`10c` will write
+    /// the phase, the money and the bomb. The numbers below are **not** new
+    /// gameplay rules: the ones `06` defines are read from it —
+    /// `DINERO_INICIAL` 800 and the VERIFIED `AK-47` row (magazine 30,
+    /// reserve 90) — and the two full-bar scales (100 health, 100 armour) are
+    /// the scales `Health` writes. Nothing else is invented: the placeholder
+    /// never flashes, is [`HudPhase::None`] and has no bomb planted.
     #[must_use]
     pub fn stub() -> Self {
         Self {

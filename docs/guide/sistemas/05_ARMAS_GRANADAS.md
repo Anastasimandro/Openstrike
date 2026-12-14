@@ -153,21 +153,85 @@ duplicates values. Lookup by id is bounds-checked (`weapon_data(id)` returns
   carried by `13b-3` reads the getters `state`, `weapon`, `magazine`, `reserve`
   and `ticks_left`.
 
-### 8d — Inventory and switching
+### 8d — Inventory and switching (implemented)
 
-- Slots: primary, secondary, knife, grenades, C4.
-- Switching with keys 1–5 and wheel; switch time.
-- You cannot shoot while switching.
-- The HUD reflects the active weapon and ammo.
-- Dropping/picking up weapons (8f) is deferred to v1.1.
+- `weapons::inventory` in `crates/openstrike-core`. Module of `02_TAREAS.md` `8d`.
+- **Slots.** `Slot`: `Primary`, `Secondary`, `Knife`, `Grenades`, `C4`, in the key order 1–5;
+  `key()` gives the number, `label()` the name and `from_index` the checked form of an index
+  that comes from the keyboard or the network. There are `SLOT_COUNT` 5 of them.
+- **Ownership.** `Slot::accepts(weapon)` reads the category of the row of `06` and nothing
+  else: the primary takes an SMG, a rifle, a shotgun or an LMG, the secondary a pistol, the
+  knife the knife and the C4 the C4. The grenade slot accepts no `WeaponId`, because grenades
+  are not in the table (`9a`), so an empty slot equips nothing and no weapon is invented.
+- **Ammo per weapon.** Every owned slot keeps its own `Reload` state of `8c`, so the magazine,
+  the reserve and the phase of a weapon are exactly as the player left them. The module
+  switches the active state instead of calling `Reload::switch_to`, which would re-equip the
+  weapon with the full row of `06` and lose that ammo.
+- **Transition.** A switch spends `SWITCH_DRAW_TICKS` = `SWITCH_TICKS` 26 + `DRAW_TICKS` 12 =
+  38 ticks (0.59 s). `can_fire`, `consume_round` and `start_reload` refuse the weapon during
+  it, so the inventory itself is the rule that no shot leaves the barrel mid-switch. A switch
+  cancels the reload of the weapon left behind (`Reload::cancel`) and transfers nothing.
+- **Wheel.** `cycle(forward)` moves to the next or previous owned slot, skips the empty ones
+  and wraps around.
+- **Host API.** `validate_switch(slot)` is the host check of a switch (the slot owns a weapon
+  and is not the one in hand), `equip(slot, weapon)` refuses a weapon of the wrong category
+  and `remove(slot)` drops one for `10b` and `8e`. `13d-2` builds on them.
+- **HUD.** `write_hud(&mut HudState)` is the only place that fills the weapon text and the two
+  ammo numbers of `7b`; an empty hand clears them, so no stale weapon is drawn.
+- **Game loop.** `main.rs` maps keys 1–5 (`InputState::take_slot_request`) and the mouse wheel
+  (`Event::MouseWheel` → `cycle`) to the switches and feeds the HUD from the inventory. Its
+  starting loadout (AK-47, Glock-18, knife) is a TUNING placeholder of the demo loop, not a
+  value of `06`; `10b` replaces it with the real buy list.
+- **Tests.** `core/tests/inventory.rs` (10) and 9 unit tests in `inventory.rs`, plus a
+  1 000-switch allocation check.
+- Dropping and picking up weapons (8f) are deferred to v1.1 and are not implemented here.
 
 ## 7. Health, armor and death (8e)
 
-- HP and armor per player.
-- Damage from bullet, grenade, fall and C4.
-- Death → death state, weapon drop if implemented, respawn per round.
-- In multiplayer the host decides the death and communicates it.
-- The HUD shows HP/armor; the spectator can follow the dead player.
+### 8e — Health, death and respawn (implemented)
+
+- `game::health` in `crates/openstrike-core`. Module of `02_TAREAS.md` `8e`.
+- **State.** `Health` is four bytes of `Copy` state: `hp`, `armour`, `helmet`
+  and `dead`. `Health::new()` is a full bar with no armour, `with_armour(armour,
+  helmet)` clamps the armour to `ARMOUR_MAX` and refuses a helmet without
+  armour, and `full()` is the 100/100 base value of the card.
+- **Damage.** `apply_damage(&mut DamageResult) -> bool` spends the `armour_used`
+  that `8b-2` charged, subtracts `damage` from the HP, saturates both at zero
+  and returns `true` on the tick the HP reaches 0. A hit on a corpse changes
+  nothing and returns `false`, so the death is reported once; `take_damage(u16)`
+  is the same call for a raw number. `apply_damage_with_hud` also writes the two
+  HUD bars and starts the red flash of `7b`.
+- **Death.** `is_dead()`/`is_alive()` are the API of the spectator (`15`), and
+  `can_move()`, `can_fire()` and `can_buy()` answer `false` from the death on.
+  There is no respawn timer here: `10a` decides when the round respawns.
+- **Armour and helmet.** The armour rule stays the only owner, `8b-2`: this
+  module subtracts what the damage rule charged. The helmet protects the head
+  only while armour is left, so the last point of armour takes the helmet away.
+- **Fall (TUNING).** `fall_damage(speed)` hurts nothing up to `FALL_SAFE_SPEED`
+  580 u/s, grows linearly to 100 points over `FALL_DAMAGE_SPAN` 400 u/s
+  (980 u/s = 100) and stops there; a fall ignores armour. `06` has no fall
+  formula, so these are TUNING values. The physics does not call it yet: the
+  fall speed reaches `M-6` through `13b-2`.
+- **Explosion (TUNING).** `explosion_damage(distance, radius, max_damage,
+  armour)` is the function `9b` (HE) and `10c` (C4) call: `max_damage` at the
+  centre, a linear fall-off to 0 at `radius`, and armour that keeps
+  `EXPLOSION_ARMOUR_RATIO` 0.50 of it and spends `ARMOUR_COST_SCALE` points per
+  absorbed point. `06` fixes the radius and the damage of the grenades, not
+  this curve.
+- **Respawn.** `respawn(&Map, team, index)` uses `spawns_ct`/`spawns_t` of `M-4`
+  and restores `HEALTH_MAX` 100 HP with `SPAWN_ARMOUR` 0 and
+  `SPAWN_HELMET` false, because armour is bought (`10b`).
+  `respawn_with(map, team, index, armour, helmet)` is the same call with an
+  explicit kit, which `10a` uses when a round restores the armour. An index the
+  map does not define returns `None` and leaves the state untouched, so a
+  missing spawn never teleports a player to the origin.
+- **HUD.** `write_hud(&mut HudState)` is the only writer of `hp`/`hp_max` and
+  `armour`/`armour_max`; the scales are always `HEALTH_MAX` and `ARMOUR_MAX`.
+- **Authority.** Only the host applies damage; the client reads the confirmed
+  `hp` of the snapshot of `13b-3` (`sistemas/05` §4). The module holds no clock
+  and no randomness, so both sides get the same bits, and it allocates nothing.
+- **Tests.** `core/tests/health.rs` (8) and 8 unit tests in `health.rs`, plus a
+  1 000-hit allocation check.
 
 ## 8. Grenades (9a, 9b)
 

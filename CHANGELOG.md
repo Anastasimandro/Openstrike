@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## [0.0.38] — 2026-12-14
+- `8e`: health, death and respawn. New `core/src/game/health.rs`: `Health` holds the four bytes
+  of a player (`hp`, `armour`, `helmet`, `dead`); `apply_damage(&DamageResult)` spends the
+  `armour_used` of `8b-2`, subtracts the damage, saturates both values and reports the death once,
+  and the helmet leaves with the last point of armour. `take_damage` is the raw form and
+  `apply_damage_with_hud` writes the HP and armour bars plus the flash of `7b`. `is_dead`/`is_alive`
+  are the spectator API of `15`, `can_move`/`can_fire`/`can_buy` block a corpse, and
+  `respawn`/`respawn_with` place the player on the `spawns_ct`/`spawns_t` of `M-4` with the rule
+  values (100 HP, no armour: armour is bought by `10b`) or an explicit kit. `Team` wraps the two
+  spawn lists and reports a missing spawn as `None`. `fall_damage` (580 u/s safe, linear to 100
+  over 400 u/s more, armour never pays) and `explosion_damage` (max at the centre, linear fall-off,
+  armour at 0.50) are the functions `9b`/`10c` call; both curves are TUNING because `06` has no
+  such row. Tests: 8 in `core/tests/health.rs` (including 1 000 hits at 0 allocations) and 8 unit
+  tests. No value of `06`, invariant, tick rate or frequency moved.
+
 ## [0.0.37] — 2026-12-13
 - `8d`: inventory and weapon switching. New `core/src/weapons/inventory.rs`: `Slot` (primary,
   secondary, knife, grenades, C4, in the key order 1–5), `Inventory` with the five slots, the

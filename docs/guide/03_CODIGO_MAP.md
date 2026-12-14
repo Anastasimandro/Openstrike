@@ -118,6 +118,7 @@ Openstrike/
 | `core/src/weapons/damage.rs` (damage: zone, distance fall-off, penetration and armour), `core/tests/damage.rs` | ✅ created | `8b-2` |
 | `core/src/weapons/recoil.rs` (fixed recoil pattern per weapon, spread cone, xorshift32, burst recovery), `core/tests/recoil.rs` | ✅ created | `8b-3` |
 | `core/src/weapons/reload.rs` (reload, draw and switch state machine in ticks), `core/tests/reload.rs` | ✅ created | `8c` |
+| `core/src/game/{mod,health}.rs` (HP, armour, helmet, death, respawn, fall and explosion damage), `core/tests/health.rs` | ✅ created | `8e` |
 | `assets/fonts/{Rajdhani-Regular.ttf,OFL.txt,CREDITS.md}` (OFL 1.1 font, credited and hash-pinned) | ✅ created | `7a-1` |
 | `app/src/main.rs` (64 Hz loop, input, logger, `--version`, `--selftest`) | ✅ | `M-9` |
 | `app/src/platform/file_log.rs` (log file + panic hook) | ✅ | `M-9` |
@@ -446,6 +447,43 @@ Openstrike/
 | Tests | `core/tests/reload.rs` (12: no firing in the busy phases; the transfer of 27 rounds of the AK-47 (30/90 → 30/63); the reserve that runs out over three AWP magazines and a reserve smaller than the missing rounds; a full magazine and the knife/C4; the tick-exact timer of the AK-47, AWP and Negev; a death that cancels without a transfer; a switch that cancels the reload and equips the Desert Eagle row; every weapon with a magazine; the module functions; the 12 B `Copy` state; 1,000 reloads at **0** allocations) and 5 unit tests in `reload.rs` (the table and its order, the phase names and `can_fire`, the refused start, the 159/160 tick transfer, the switch and the draw) |
 | Mutation check | Removing the transfer from `finish_reload` fails `a_reload_fills_the_magazine_and_spends_the_reserve`, `a_reload_takes_only_what_the_reserve_holds` and `every_weapon_with_a_magazine_reloads`; returning `true` from `consume_round` while busy fails `no_firing_during_the_busy_phases` |
 | Not covered | The inventory, the slots and the switch keys (`8d`); HP, death and respawn (`8e`) — `cancel` is the hook they call; network serialization and host validation (`13b-3`, `13d-2`); reload animations and sounds |
+
+### 8d — inventory and weapon switching (implemented, repo `0.0.37`, 2026-12-13)
+
+| Item | Real API / value |
+|---|---|
+| `weapons::inventory::Slot` | `Primary`, `Secondary`, `Knife`, `Grenades`, `C4` (`#[repr(u8)]`, key order 1–5); `COUNT` = `SLOT_COUNT` 5, `ALL`, `index()`, `key()` (1–5), `label()` (`"primary"` … `"c4"`), `from_index(usize) -> Option<Self>`, `accepts(WeaponId) -> bool` (the category rule: primary = SMG/rifle/shotgun/LMG, secondary = pistol, knife = knife, C4 = C4, grenades = nothing because no `WeaponId` is a grenade, `9a`) |
+| `weapons::inventory::Inventory` | `slots: [SlotState; 5]`, `active: Option<Slot>`, `switch_ticks: u32`; `Copy`/`Eq`, fixed arrays, no allocation. Every slot keeps its own `Reload` of `8c`, so the ammo and the phase of a weapon survive a switch (the placeholder of an empty slot is `Reload::new(WeaponId::Knife)`) |
+| Getters | `slot(Slot) -> Option<WeaponId>`, `owns`, `active_slot`, `active_weapon`, `owned_count`, `switch_ticks`, `is_switching`, `magazine`, `reserve`, `magazine_in(Slot)` |
+| Shot path | `can_fire() -> bool` (a weapon, no switch, phase `Ready`), `consume_round() -> bool`, `start_reload() -> bool`; all three refuse the weapon while `switch_ticks > 0` |
+| Switching | `validate_switch(Slot) -> bool` (host check: the slot owns a weapon and is not the one in hand), `request_switch(Slot) -> bool` (cancels the reload of the weapon left behind, sets `SWITCH_DRAW_TICKS`), `cycle(forward: bool) -> bool` (wheel: next/previous owned slot, empty ones skipped, wraps) |
+| Host API | `equip(Slot, WeaponId) -> bool` (refuses a weapon of the wrong category; a new slot keeps its full row), `remove(Slot) -> bool` (drops a weapon for `10b`/`8e`; the hand falls back to the next owned slot) |
+| Ticks | `tick()` once per simulation tick: one tick off the switch timer and one tick of the active `Reload`; the states of the other slots stay frozen |
+| HUD | `write_hud(&mut HudState)`: the weapon name (`FixedStr::from_text` of `weapon_data(id).name`) plus `ammo_mag`/`ammo_reserve`; an empty hand clears all three. The HUD never holds a second copy of the weapon state |
+| Constants | `SLOT_COUNT` 5, `SWITCH_DRAW_TICKS` = `SWITCH_TICKS` 26 + `DRAW_TICKS` 12 = 38 (0.59 s, TUNING of `8c`); no timing of its own |
+| Game loop | `main.rs`: `InputState::slot_requests`/`wheel` filled by keys `Num1`–`Num5` and `Event::MouseWheel`, consumed by `take_slot_request`/`take_wheel` in the tick; `starting_loadout()` (AK-47, Glock-18, knife) is a TUNING demo loadout that `10b` replaces |
+| Wiring | `pub mod inventory;` plus the re-exports of `weapons/mod.rs` (outside §7 of the card; one line per module, like `7b`/`7c-1`/`8a`/`8c`) |
+| Tests | `core/tests/inventory.rs` (10: the five keys and `SWITCH_DRAW_TICKS` 38, the category rule and the C4, the empty slot, no firing during the switch (38 ticks), the ammo kept per weapon, the cancelled reload, the HUD fields, the host validation, 1 000 switches at **0** allocations, the row of the weapon in hand) and 9 unit tests in `inventory.rs` (the keys, `accepts`, the empty inventory, the first weapon at once, the transition, the ammo, the wheel, the cancelled reload, `remove`) |
+| Not covered | Dropping and picking up (`8f`, v1.1); buying (`10b`); grenade entities (`9a`); weapon models and animations; network serialization and the switch event of `13d-*` (only the validation API is ready); HP, death and respawn (`8e`) |
+
+### 8e — health, death and respawn (implemented, repo `0.0.38`, 2026-12-14)
+
+| Item | Real API / value |
+|---|---|
+| `game::health::Health` | `hp: u8`, `armour: u8`, `helmet: bool`, `dead: bool` — 4 B, `Copy`/`Eq`; `new()` (100 HP, no armour), `with_armour(armour, helmet)` (clamped to `ARMOUR_MAX`, a helmet without armour is refused), `full()` (100/100 + helmet), `Default` = `new()` |
+| Getters | `hp()`, `armour()`, `has_helmet()`, `is_dead()`, `is_alive()` (the spectator API of `15`), `can_move()`, `can_fire()`, `can_buy()` — the last three are `false` from the death on |
+| Damage | `apply_damage(&DamageResult) -> bool` (spends `armour_used`, subtracts `damage`, saturates at 0, returns `true` on the death tick only; a corpse takes nothing), `take_damage(u16) -> bool` (a raw number), `apply_damage_with_hud(&DamageResult, &mut HudState) -> bool` (the loop call: the two bars plus `HudState::hurt`) |
+| Helmet | Lost with the last point of armour: `helmet && armour > 0` after every hit |
+| Respawn | `respawn(&Map, Team, index) -> Option<Vec3>` (the `spawns_ct`/`spawns_t` of `M-4`, `HEALTH_MAX` HP, `SPAWN_ARMOUR` 0 and `SPAWN_HELMET` false), `respawn_with(map, team, index, armour, helmet)` (an explicit kit for `10a`). An index the map does not define returns `None` and changes nothing |
+| `Team` | `Ct`, `T` (`Default` = `Ct`, 1 B); `spawn_count(&Map) -> usize` and `spawn(&Map, index) -> Option<Vec3>`, which report a missing spawn as `None` instead of the origin of `Map::spawn_ct` |
+| HUD | `write_hud(&mut HudState)`: `hp`/`hp_max` and `armour`/`armour_max`; the maxima are always `HEALTH_MAX` and `ARMOUR_MAX`, so the bars keep their scale |
+| Constants | `HEALTH_MAX` 100, `ARMOUR_MAX` 100, `SPAWN_ARMOUR` 0, `SPAWN_HELMET` false, `FALL_SAFE_SPEED` 580, `FALL_DAMAGE_SPAN` 400, `EXPLOSION_ARMOUR_RATIO` 0.50 |
+| `fall_damage(f32) -> DamageResult` | Nothing below 580 u/s, linear to 100 HP over 400 u/s more, capped there; armour never pays for a fall; a non-finite speed is a no-damage result |
+| `explosion_damage(distance, radius, max_damage, armour) -> DamageResult` | `max_damage` at the centre, linear fall-off to 0 at `radius`, then the armour rule of `8b-2`; a radius of 0 or less, a non-finite value and a distance at or beyond the radius are no-damage results; a negative distance counts as the centre |
+| TUNING | `HEALTH_MAX`, the fall curve and the explosion curve: `06` has no maximum-health, fall or explosion formula; recorded in `sistemas/05_ARMAS_GRANADAS.md` §7. No value of `06` changes |
+| Wiring | `pub mod game;` in `core/src/lib.rs` (outside §7 of the card; one line, like `7b`/`7c-1`/`8c`/`8d`) and `core/src/game/mod.rs` with the `health` module and its re-exports. `main.rs` is outside §7, so the demo loop still draws `HudState::stub()` |
+| Tests | `core/tests/health.rs` (8: the HP drop and the death at 0, the armour absorbed and spent (AK 36 → 25 HP, 94 armour), the helmet lost with the armour, the dead player that cannot move/shoot/buy, the spawn of both teams and the untouched state on a missing index, 100/100 on the HUD and the flash, the fall curve that ignores armour, 1 000 hits at **0** allocations, plus the determinism and the saturation test) and 8 unit tests in `health.rs` (the fresh player, the single death report, the helmet, the fall curve, the explosion curve, the HUD scale, the hit and the flash, the 4 B state) |
+| Not covered | Fall speed wiring in the physics (`13b-2`); the respawn timer and the round reset (`10a`); the economy of the armour (`10b`); the grenade and C4 entities (`9a`, `9b`, `10c`); the spectator camera (`15`); the death event of the network (`13d-1`); weapon drop (`8f`, v1.1) |
 
 ### M-9 — the 64 Hz loop, the input and the log file (implemented, repo `0.0.13`, 2026-12-06)
 

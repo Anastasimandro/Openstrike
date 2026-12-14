@@ -184,8 +184,8 @@ Rules:
 | `8b-2` | Damage | `8b-1`, `8a` | ✅ | `tareas/fase2/8b-2_dano.md` |
 | `8b-3` | Recoil and spread | `8b-2`, `8a`, `8b-1` | ✅ | `tareas/fase2/8b-3_recoil_spread.md` |
 | `8c` | Reload | `8a`, `8b-2` | ✅ | `tareas/fase2/8c_recarga.md` |
-| `8d` | Inventory and weapon switching | `8a`, `8c` | ⬜ | `tareas/fase2/8d_inventario.md` |
-| `8e` | Health, death and respawn | `8b-2`, `M-4` | ⬜ | `tareas/fase2/8e_salud_muerte.md` |
+| `8d` | Inventory and weapon switching | `8a`, `8c` | ✅ | `tareas/fase2/8d_inventario.md` |
+| `8e` | Health, death and respawn | `8b-2`, `M-4` | ✅ | `tareas/fase2/8e_salud_muerte.md` |
 | `9a` | Grenade physics | `M-6` | ⬜ | `tareas/fase2/9a_granadas_fisica.md` |
 | `9b` | Grenade effects | `9a`, `8b-2`, `8e` | ⬜ | `tareas/fase2/9b_granadas_efectos.md` |
 | `10a` | Round phases and timer | `8e`, `M-4` | ⬜ | `tareas/fase2/10a_rondas_fases.md` |
@@ -390,6 +390,61 @@ Rules:
 > `v0.0.36_2026-12-12_run-48969416942`. No `06` value, invariant, tick rate or
 > frequency moved. Next unit in board order is `8d` (inventory and switching, needs `8a` ✅
 > and `8c` ✅).
+>
+> **2026-12-13 — `8d` done (guide 3.10.9, repo `0.0.37`, eleventh unit of `D-49`).**
+> Inventory and weapon switching. New `core/src/weapons/inventory.rs`: `Slot` (primary, secondary,
+> knife, grenades, C4 in the order of keys 1–5, with `key()`, `label()`, `from_index` and the
+> category rule `accepts`) and `Inventory` — the five slots, the slot in hand and the switch
+> timer, all fixed arrays and ticks at 64 Hz. Each owned weapon keeps its **own** `Reload` state of
+> `8c`, so the magazine, the reserve and the phase survive a switch; a switch cancels the reload of
+> the weapon left behind (`Reload::cancel`) and creates no ammo, and the transition is
+> `SWITCH_DRAW_TICKS` 38 (the `SWITCH_TICKS` 26 plus the `DRAW_TICKS` 12 of `8c`, 0.59 s).
+> `can_fire`/`consume_round`/`start_reload` refuse the trigger during the transition, `equip`
+> refuses a weapon of the wrong category (host API of `13d-2`), `validate_switch` is the host check
+> of a switch, `cycle` is the wheel (skips empty slots, wraps) and `write_hud` fills the weapon and
+> the ammo of `HudState`. The grenade slot accepts nothing because no `WeaponId` is a grenade
+> (`9a`). `main.rs` maps keys 1–5 and `Event::MouseWheel` to the switches and feeds the HUD from
+> the inventory; the starting loadout (AK-47, Glock-18, knife) is a TUNING placeholder of the demo
+> loop that `10b` replaces, and no value of `06` moves. Dropping and picking up stay with `8f`
+> (v1.1). Tests: 10 in `core/tests/inventory.rs` (the five keys, the category rule, the empty slot,
+> no firing during the switch, the ammo kept per weapon, the cancelled reload, the wheel, the HUD
+> fields, the host validation, 1 000 switches at **0** allocations) and 9 unit tests in
+> `inventory.rs`. `pub mod inventory;` and the re-exports of `weapons/mod.rs` are outside §7 of the
+> card (one line per module, like `7b`/`7c-1`/`8a`/`8c`) and are recorded in its Result. Local
+> gates on the `x86_64-pc-windows-gnu` target of the pinned `nightly-2026-10-14`: clippy
+> `--all-targets -- -D warnings` clean, the whole `openstrike-core` suite green (75 unit tests plus
+> the integration files, golden traces unchanged) and `cargo check -p openstrike --bins` clean. CI run
+> `49177997680` on `959b294` is green in all 15 jobs (Miri included); build
+> `v0.0.37_2026-12-14_run-49177997680`. The first push (`1e23d43`) failed only `Generate lockfile`
+> because `Cargo.lock` still carried `0.0.36`; `959b294` fixes the two lines. Next unit in board order
+> is `8e` (health, death and respawn, needs `8b-2` ✅ and `M-4` ✅).
+>
+> **2026-12-14 — `8e` done (guide 3.10.10, repo `0.0.38`, twelfth unit of `D-49`).** Health, death
+> and respawn. New `core/src/game/health.rs`: `Health` is four bytes of `Copy` state (`hp`,
+> `armour`, `helmet`, `dead`); `apply_damage(&DamageResult) -> bool` spends the `armour_used` that
+> `8b-2` charged, subtracts the damage, saturates both at 0 and returns `true` on the death tick
+> only, so a corpse takes nothing and the death is reported once; the helmet leaves with the last
+> point of armour. `take_damage(u16)` is the raw form and `apply_damage_with_hud` also writes the
+> two HUD bars of `7b` and starts the red flash. `is_dead`/`is_alive` are the spectator API (`15`)
+> and `can_move`/`can_fire`/`can_buy` answer `false` from the death on. `respawn(&Map, Team,
+> index)` reads the `spawns_ct`/`spawns_t` of `M-4`, restores `HEALTH_MAX` 100 HP and the rule
+> values `SPAWN_ARMOUR` 0 and `SPAWN_HELMET` false (armour is bought by `10b`), and returns `None`
+> without touching the state when the map defines no such spawn; `respawn_with(.., armour, helmet)`
+> is the explicit kit that `10a` calls when a round restores the armour. `fall_damage` (580 u/s
+> safe, 400 u/s to 100 points, armour never pays) and `explosion_damage` (max at the centre,
+> linear fall-off, armour at `EXPLOSION_ARMOUR_RATIO` 0.50 and `ARMOUR_COST_SCALE`) are the two
+> functions `9b`/`10c` and the physics call; both are TUNING, recorded in
+> `sistemas/05_ARMAS_GRANADAS.md` §7, because `06` has no maximum-health, fall or explosion row.
+> `HEALTH_MAX` 100 is the base value the card names (§12). Tests: 8 in `core/tests/health.rs` (the
+> HP drop and the death at 0, the armour spent (AK 36 → 25 HP, 94 armour), the lost helmet, the dead
+> player, both spawn lists and the missing index, the HUD plus the flash, the fall curve and 1 000
+> hits at **0** allocations) and 8 unit tests. `pub mod game;` in `core/src/lib.rs` is one line
+> outside §7 (same practice as `7b`/`7c-1`/`8d`) and is recorded; `main.rs` is outside §7, so the
+> demo loop still draws `HudState::stub()` and no key kills a player yet. Local gates on the
+> `x86_64-pc-windows-gnu` target of the pinned `nightly-2026-10-14`: `clippy --all-targets --
+> -D warnings` clean and the whole `openstrike-core` suite green (83 unit tests plus the integration
+> files, golden traces unchanged). No `06` value, invariant, tick rate or frequency moved. Next unit
+> in board order is `9a` (grenade physics, needs `M-6` ✅); `7c-2` still waits for `10a`.
 
 > **2026-12-11 — `7c-1` done (guide 3.10.2, repo `0.0.31`, fifth unit of `D-49`).** Team radar
 > and kill feed. `core/src/hud_state.rs` gains `Radar` (the map bounds of `M-4` reduced to the

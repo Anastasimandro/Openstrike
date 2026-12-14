@@ -3,6 +3,24 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.10.10] — 2026-12-14
+- `8e` recorded as done (repo `0.0.38`): board row ✅ with its note, the `8e` table in
+  `03_CODIGO_MAP.md` (the four-byte `Health`, the damage and respawn API, `Team`, the fall and
+  explosion functions, the TUNING values and the 16 tests) and §7 of
+  `sistemas/05_ARMAS_GRANADAS.md`, which was a five-line stub before. The card records the
+  TUNING values (`HEALTH_MAX` 100, the fall and the explosion curves) and the two findings
+  (`main.rs` is outside its §7, so the demo loop keeps the stub HUD; the fall speed reaches the
+  physics in `13b-2` and the respawn timer belongs to `10a`). No value of `06`, invariant, tick
+  rate or frequency moved.
+
+## [3.10.9] — 2026-12-13
+- `8d` recorded as done (repo `0.0.37`): board row ✅ with its note, the `8d` table in
+  `03_CODIGO_MAP.md` (`Slot`, `Inventory`, the switch transition, the host API, `write_hud` and
+  the 19 tests), the rules of the slots and the switch in `sistemas/05_ARMAS_GRANADAS.md` §6 and
+  the Result section of the card. The card records that `reload.rs` stays untouched: the
+  inventory keeps one `Reload` per slot because `Reload::switch_to` re-equips the full row of
+  `06`. No value of `06`, invariant, tick rate or frequency moved.
+
 ## [3.10.8] — 2026-12-13
 - `D-51`: `Cargo.lock` is committed (closes `F-37`). Rules that said "never commit it" were
   corrected in `11_GUIA_EJECUTOR.md` (3 places), `12_TRAMPAS_CONOCIDAS.md` #4 and `HULL-2`; the
