@@ -110,6 +110,6 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
   - [x] The HUD reflects HP/armour (and the flash) — `the_hud_reflects_hp_and_armour`, unit `the_bar_writes_its_scale_into_the_hud`.
   - [x] Common gates: no `unsafe` (the crate has `#![forbid(unsafe_code)]`), `no_alloc` unchanged and green, clippy clean, tests green locally; Linux/Windows CI, Miri and `win7-build` are reported below after the push.
 - Findings: `main.rs` is not in §7, so the demo loop still draws `HudState::stub()` and nothing kills a player in the game yet; the fall speed is not wired into the physics (`13b-2`), and the respawn timer belongs to `10a`. `Cargo.lock` needs the `0.0.38` bump in the same commit (the `8d` run failed on exactly that).
-- CI: see the board note of `02_TAREAS.md`.
-- BUILD: see the board note of `02_TAREAS.md`.
+- CI: run `49186376122` on `b834a83`, green in all 15 jobs (`fmt`, `clippy`, tests Linux and Windows, `miri`, `asan`, `no-alloc`, `deny`, `fuzz-smoke`, `gl-smoke`, `version-check`, `win7-build`, `wine-smoke`, Legacy C, lockfile). Miri ran on CI only.
+- BUILD: `C:\Users\A\Proyectos\openstrike-juego\v0.0.38_2026-12-14_run-49186376122` (`exe` sha256 `986000e66aee47410d2c9fc58cec68188833a7b352508f911b8ab351ffdf75f3`).
 

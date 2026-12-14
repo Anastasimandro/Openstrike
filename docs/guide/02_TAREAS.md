@@ -443,8 +443,11 @@ Rules:
 > demo loop still draws `HudState::stub()` and no key kills a player yet. Local gates on the
 > `x86_64-pc-windows-gnu` target of the pinned `nightly-2026-10-14`: `clippy --all-targets --
 > -D warnings` clean and the whole `openstrike-core` suite green (83 unit tests plus the integration
-> files, golden traces unchanged). No `06` value, invariant, tick rate or frequency moved. Next unit
-> in board order is `9a` (grenade physics, needs `M-6` ✅); `7c-2` still waits for `10a`.
+> files, golden traces unchanged). CI run `49186376122` on `b834a83` is green in all 15 jobs (Miri
+> included); build `v0.0.38_2026-12-14_run-49186376122` (`exe` sha256 `986000e6…df75f3`). Miri was
+> not run on this machine: the local toolchain asked to install `rust-src`, so the `miri` job is the
+> evidence. No `06` value, invariant, tick rate or frequency moved. Next unit in board order is `9a`
+> (grenade physics, needs `M-6` ✅); `7c-2` still waits for `10a`.
 
 > **2026-12-11 — `7c-1` done (guide 3.10.2, repo `0.0.31`, fifth unit of `D-49`).** Team radar
 > and kill feed. `core/src/hud_state.rs` gains `Radar` (the map bounds of `M-4` reduced to the

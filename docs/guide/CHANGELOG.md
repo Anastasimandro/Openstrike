@@ -10,8 +10,9 @@ the content of `VERSION` (`10_VERSIONES.md` §7).
   `sistemas/05_ARMAS_GRANADAS.md`, which was a five-line stub before. The card records the
   TUNING values (`HEALTH_MAX` 100, the fall and the explosion curves) and the two findings
   (`main.rs` is outside its §7, so the demo loop keeps the stub HUD; the fall speed reaches the
-  physics in `13b-2` and the respawn timer belongs to `10a`). No value of `06`, invariant, tick
-  rate or frequency moved.
+  physics in `13b-2` and the respawn timer belongs to `10a`). CI run `49186376122` on `b834a83`
+  is green in all 15 jobs; build `v0.0.38_2026-12-14_run-49186376122`. No value of `06`,
+  invariant, tick rate or frequency moved.
 
 ## [3.10.9] — 2026-12-13
 - `8d` recorded as done (repo `0.0.37`): board row ✅ with its note, the `8d` table in
