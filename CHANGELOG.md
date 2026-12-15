@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## [0.0.39] — 2026-12-15
+- CI fix: the scheduled `Fuzz (scheduled)` run failed on `Install cargo-fuzz` with
+  `error: binary cargo-fuzz already exists in destination` (run `49362711038`). The cache of
+  `fuzz.yml` (and of the `fuzz-smoke` job of `ci.yml`) includes `~/.cargo/bin`, so a cache hit
+  already carries the binary and `cargo install` refuses to overwrite it. Both steps now install
+  `cargo-fuzz` only when it is missing. No game code, no dependency, no test and no gate
+  changed.
+
 ## [0.0.38] — 2026-12-14
 - `8e`: health, death and respawn. New `core/src/game/health.rs`: `Health` holds the four bytes
   of a player (`hp`, `armour`, `helmet`, `dead`); `apply_damage(&DamageResult)` spends the

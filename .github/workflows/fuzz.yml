@@ -83,7 +83,16 @@ jobs:
             target
           key: fuzz-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'fuzz/Cargo.toml') }}
       - name: Install cargo-fuzz
-        run: cargo install cargo-fuzz --locked
+        # `~/.cargo/bin` is part of the cache above, so a second scheduled run
+        # already has the binary and `cargo install` refuses to overwrite it
+        # ("binary `cargo-fuzz` already exists in destination"). Installing only
+        # when it is missing keeps the run working with or without the cache.
+        run: |
+          if command -v cargo-fuzz >/dev/null 2>&1; then
+            echo "cargo-fuzz is already installed: $(cargo fuzz --version)"
+          else
+            cargo install cargo-fuzz --locked
+          fi
       - name: Fuzz ${{ matrix.target }} for 10 minutes
         run: |
           cargo fuzz run "${{ matrix.target }}" -- \
