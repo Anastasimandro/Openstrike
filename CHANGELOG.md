@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## [0.0.40] — 2026-12-15
+- `9a`: grenade flight. New `core/src/game/grenades.rs`: `GrenadeKind` holds the six rows of
+  `06` with their `duracion_s` (0/3/18/7/7/15), `Grenade` is the `Copy` state of one grenade
+  (`position`, `velocity`, `kind`, `state`, `timer_ticks`) and `Grenades` is the fixed table of
+  `GRENADE_SLOTS` 16 with `throw`, `throw_from_camera`, `tick`, `remove` and `clear`. The step is
+  the pattern of `06`: half gravity (`SV_GRAVITY · 0.5`) on `TICK_DT`, the segment of the tick
+  swept with `collision::closest_hit` so a fast grenade cannot cross a thin wall or the floor,
+  then a reflection on the face normal scaled by `BOUNCE_COEFFICIENT` 0.45 with the position
+  unchanged. A walkable bounce below `REST_SPEED` 30 u/s puts the grenade to rest, so it cannot
+  vibrate on the floor; a full table rejects the 17th throw and counts it instead of recycling a
+  live grenade. `REST_SPEED`, `THROW_SPEED` 750 u/s and `THROW_FORWARD_OFFSET` 16 u are TUNING
+  values because `06` has no rest threshold and no throw speed, and `9a` has no fuse because
+  `06` has no fuse row. Tests: 10 in `core/tests/grenades_physics.rs` (the parabola, the 0.45
+  ratio, the rest state, no crossing of the floor or the wall at 6 000 u/s, the 16-slot cap, the
+  six kinds, the `H-19` hash of 512 ticks and 16 grenades × 1 000 ticks at 0 allocations) and 8
+  unit tests. No value of `06`, invariant, tick rate or frequency moved.
+
 ## [0.0.39] — 2026-12-15
 - CI fix: the scheduled `Fuzz (scheduled)` run failed on `Install cargo-fuzz` with
   `error: binary cargo-fuzz already exists in destination` (run `49362711038`). The cache of

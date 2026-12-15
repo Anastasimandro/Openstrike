@@ -18,9 +18,15 @@
 //!
 //! The module holds the small, pure state machines of a player that several
 //! systems share. Today it holds [`health`] (task `8e`): HP, armour, the
-//! helmet, death and respawn. Economy (`10b`), rounds (`10a`) and the bomb
-//! (`10c`) keep their own modules.
+//! helmet, death and respawn; and [`grenades`] (task `9a`): the flight of the
+//! six grenades of `06`. Economy (`10b`), rounds (`10a`) and the bomb (`10c`)
+//! keep their own modules.
 
+pub mod grenades;
 pub mod health;
 
+pub use grenades::{
+    throw_velocity, unit_aim, Grenade, GrenadeKind, GrenadeState, Grenades, BOUNCE_COEFFICIENT,
+    GRAVITY_SCALE, GRENADE_SLOTS, REST_SPEED, THROW_SPEED,
+};
 pub use health::{explosion_damage, fall_damage, Health, Team};
