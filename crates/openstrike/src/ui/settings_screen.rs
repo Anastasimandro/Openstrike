@@ -276,7 +276,11 @@ pub fn value_text<'out>(
             push_u32(out, u32::from(settings.port));
         }
         (SettingsTab::Network, 2) => {
-            let _ = out.push_str(settings.last_ip.as_str());
+            if settings.last_ip.as_str().is_empty() {
+                let _ = out.push_str("(none)");
+            } else {
+                let _ = out.push_str(settings.last_ip.as_str());
+            }
         }
         _ => {}
     }
@@ -422,9 +426,12 @@ impl SettingsScreen {
         self.open = true;
     }
 
-    /// Closes the screen and cancels a pending rebind.
+    /// Closes the screen, cancels a pending rebind and returns to the first
+    /// tab and row, so a new session opens on Video.
     pub fn close(&mut self) {
         self.open = false;
+        self.tab = SettingsTab::Video;
+        self.selection = 0;
         self.rebinding = None;
     }
 

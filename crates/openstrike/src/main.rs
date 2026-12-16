@@ -1256,9 +1256,11 @@ mod tests {
         input.set_key(Keycode::Up, true, &settings.keys);
         assert!(input.jump_edge, "the new key jumps");
         input.clear_jump_edge();
+        input.set_key(Keycode::Up, false, &settings.keys);
+        assert!(!input.jump_held, "releasing the new key ends the hold");
         input.set_key(Keycode::Space, true, &settings.keys);
         assert!(!input.jump_edge, "the old key no longer jumps");
-        assert!(!input.jump_held);
+        assert!(!input.jump_held, "the old key no longer holds the jump");
     }
 
     #[test]
