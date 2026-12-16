@@ -99,8 +99,8 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 
 ## 16. Result
 
-- Commit: to be recorded (repo `0.0.44`).
-- CI run: to be recorded.
+- Commit: `a9c690b` (repo `0.0.44`; task commit `fd46257`, fixes `11a996f`, `5f11e55`, `d9df1d7`).
+- CI run: `49771471217` (green in all 16 jobs: `fmt`, `clippy`, tests on Linux and Windows, Miri, fuzz smoke, Windows 7 build, Wine smoke, GL smoke, ASan, no-allocation, version check, deny).
 - Files: `crates/openstrike-core/src/game/economy.rs` (new), `crates/openstrike-core/src/game/mod.rs`, `crates/openstrike/src/renderer/buy_menu.rs` (new), `crates/openstrike-core/tests/economy.rs` (new), `crates/openstrike/src/renderer/mod.rs` (`pub mod buy_menu;`, one line outside §7 as in `7b`/`9b`), repository bookkeeping (`VERSION`, `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, `GUIDE_VERSION`, `docs/guide/`).
 - Tests: `core/tests/economy.rs` (9), unit tests in `economy.rs` (6) and `buy_menu.rs` (5); `cargo test -p openstrike-core` on Linux and Windows, Miri, `no_alloc` and the Windows 7 build run in CI.
 - Local check: the pinned toolchain on this machine has no MSVC linker (`link.exe` resolves to the Git utility), so the cargo build scripts could not link locally; the source was formatted with `rustfmt --edition 2021` and the verdict is the CI run.
@@ -112,6 +112,6 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
   - [x] You cannot buy outside the zone/phase — `you_cannot_buy_outside_the_zone_or_the_phase`, `buying_checks_phase_zone_slot_and_money`.
   - [x] You cannot buy without money or slot — `you_cannot_buy_without_money_or_a_slot`, `buy_weapon_uses_the_inventory_and_the_table_price`.
   - [x] The menu shows the right prices — `the_menu_shows_the_table_prices`, `prices_come_from_the_weapon_table_and_no_other_list`, `every_category_fits_the_panel_with_the_rifles_full`.
-  - [ ] Common Rust gates — pending CI run (local cargo could not link the build scripts without the MSVC linker).
-- BUILD: to be recorded.
+  - [x] Common Rust gates — CI run `49771471217` is green in all 16 jobs (`fmt`, `clippy -D warnings`, tests on Linux and Windows, Miri, `no_alloc`, Windows 7 build with the import gate and Wine smoke). No `unsafe` was added to `openstrike-core`. Local cargo could not link the build scripts without the MSVC linker, so CI is the verdict.
+- BUILD: `C:\Users\A\Proyectos\openstrike-juego\v0.0.44_2026-12-16_run-49771471217`
 

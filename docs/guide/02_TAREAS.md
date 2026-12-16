@@ -509,8 +509,10 @@ Rules:
 > phase through `Rounds::can_buy`, money and slot, the AWP purchase, the HUD balance and 1 000
 > turns at **0** allocations), 6 unit tests in `economy.rs` and 5 in `buy_menu.rs`. `pub mod
 > buy_menu;` in `app/src/renderer/mod.rs` is one line outside §7 (as in `7b`/`9b`) and is recorded
-> in the card Result. `main.rs` is outside §7, so the demo loop does not open the menu yet. Next
-> unit in board order is `10c` (C4 bomb, needs `10a` ✅ and `M-4` ✅).
+> in the card Result. `main.rs` is outside §7, so the demo loop does not open the menu yet. CI
+> run `49771471217` on `a9c690b` is green in all 16 jobs; build
+> `v0.0.44_2026-12-16_run-49771471217`. Next unit in board order is `10c` (C4 bomb, needs `10a`
+> ✅ and `M-4` ✅).
 >
 > **2026-12-16 — `10a` done (guide 3.10.13, repo `0.0.42`, fifteenth unit of `D-49`).** Round
 > phases and timer. New `core/src/game/rounds.rs`: `RoundPhase` (`Freeze`, `Buy`, `Active`,
