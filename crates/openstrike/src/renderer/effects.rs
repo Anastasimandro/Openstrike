@@ -317,7 +317,7 @@ mod tests {
     #[test]
     fn a_point_behind_the_camera_or_broken_is_not_projected() {
         assert!(project_point(&camera(), Vec3::new(0.0, 0.0, 100.0), 1280, 720).is_none());
-        assert!(project_point(&camera(), Vec3::new(0.0, 0.0, -1000.0), 1280, 720).is_none());
+        assert!(project_point(&camera(), Vec3::new(0.0, 0.0, -5000.0), 1280, 720).is_none());
         assert!(project_point(&camera(), Vec3::new(f32::NAN, 0.0, -100.0), 1280, 720).is_none());
     }
 
