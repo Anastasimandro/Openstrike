@@ -88,7 +88,7 @@ impl MenuScene {
 
     /// Camera of the current orbit position, looking at the scene centre.
     #[must_use]
-    pub fn camera(&self) -> Camera {
+    pub fn camera(self) -> Camera {
         let angle = self.angle_deg;
         let pos = Vec3::new(
             MENU_ORBIT_CENTER.x + MENU_ORBIT_RADIUS * sin_deg(angle),
