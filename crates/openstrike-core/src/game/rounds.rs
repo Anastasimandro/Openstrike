@@ -239,9 +239,13 @@ impl RoundReset for NullReset {
 }
 
 /// Kind of a round event sent to the HUD and the network.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// `Default` is `RoundStarted`, the first event of a match, because the empty
+/// slot of the fixed queue of `FixedVec` needs a value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RoundEventKind {
     /// A round began (freeze phase entered).
+    #[default]
     RoundStarted,
     /// The phase changed.
     PhaseChanged,
