@@ -142,12 +142,16 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
   - [x] No leaks or crashes when changing resolution — `Renderer::resize` keeps every GL
     object and rebuilds only the projection; `the_projection_follows_the_resolution`; the
     window resize event calls it. Not verified in a running window on this machine.
-  - [ ] Common Rust gates — local fmt/clippy/core tests green; CI run pending.
+  - [x] Common Rust gates — CI run `49835490228` green on `db84dfc` (fmt, clippy, tests
+    Linux and Windows, Wine smoke, no-alloc, ASan, Miri matrix, fuzz smoke, Windows 7 build);
+    local fmt/clippy/core tests green.
 - **Findings:** `platform/window.rs` is outside §7, so fullscreen, vsync, raw input and a
   runtime window resize request are stored and shown but not applied to the SDL window
   (resolution applies at start-up through `Window::with_size`); `renderer/hud.rs` is outside
   §7, so the crosshair size/colour/style are stored but the HUD keeps its fixed crosshair;
   the player name and last IP have no text-entry widget yet; `SDL2_mixer` has no master bus,
   so master × effects is applied as one gain to the effect channels.
-- **CI / build:** pending at the time of this entry; updated after the green run.
+- **CI / build:** commit `b450078` (implementation), `a46f0ac` and `db84dfc` (CI fixes);
+  Rust CI run `49835490228` green; `scripts/download_build.sh ci.yml` →
+  `BUILD: C:/Users/A/Proyectos/openstrike-juego/v0.0.47_2026-12-16_run-49835490228`.
 

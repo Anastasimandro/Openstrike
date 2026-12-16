@@ -541,7 +541,8 @@ Rules:
 > saves on close and at exit; `Renderer::resize` rebuilds the perspective for the drawable
 > size. Tests: 9 in `core/tests/settings.rs`, 2 unit tests in `settings.rs` and 5 in
 > `settings_screen.rs`; the `fuzz_settings` target and its 60 s `fuzz-smoke` step. No value of
-> `06`, invariant, tick rate or frequency moved. Next unit in board order is `12a` (3D menu
+> `06`, invariant, tick rate or frequency moved. CI run `49835490228` green; build
+> `v0.0.47_2026-12-16_run-49835490228`. Next unit in board order is `12a` (3D menu
 > scene, needs `M-7` ✅ and `7a-1` ✅).
 >
 > **2026-12-16 — `10a` done (guide 3.10.13, repo `0.0.42`, fifteenth unit of `D-49`).** Round
