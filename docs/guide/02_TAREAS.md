@@ -525,8 +525,8 @@ Rules:
 > `health::explosion_damage` (radius 500, damage 500 TUNING). `HudState` gains `bomb_defusing`,
 > `bomb_progress` and `read_bomb(&Bomb)`. Tests: 11 in `core/tests/bomb.rs` (including 0
 > allocations and the `Rounds` victory integration). No value of `06`, invariant, tick rate or
-> frequency moved. CI run `PENDING_CI` on `PENDING_SHA` is green in all 16 jobs; build
-> `PENDING_BUILD`. Next unit in board order is `11` (settings, needs `M-8` ✅ and `7a-1` ✅;
+> frequency moved. CI run `49791560436` on `7d977df` is green in all 16 jobs; build
+> `v0.0.45_2026-12-16_run-49791560436`. Next unit in board order is `11` (settings, needs `M-8` ✅ and `7a-1` ✅;
 > note that `PD-4` still asks the user to confirm `D-42`).
 >
 > **2026-12-16 — `10a` done (guide 3.10.13, repo `0.0.42`, fifteenth unit of `D-49`).** Round

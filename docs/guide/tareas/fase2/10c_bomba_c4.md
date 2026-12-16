@@ -101,11 +101,12 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 
 ## 16. Result
 
-- Commit: `PENDING_SHA` (repo `0.0.45`, task commit in this branch).
-- CI run: `PENDING_CI` (green in all 16 jobs: `fmt`, `clippy`, tests on Linux and Windows, Miri, fuzz smoke, Windows 7 build, Wine smoke, GL smoke, ASan, no-allocation, version check, deny).
+- Commit: `7d977df` (repo `0.0.45`; task commits `fd109a6`, `ef9790e`, `7d977df`).
+- CI run: `49791560436` (green in all 16 jobs: `fmt`, `clippy`, tests on Linux and Windows, Miri, fuzz smoke, Windows 7 build, Wine smoke, GL smoke, ASan, no-allocation, version check, deny).
 - Files: `crates/openstrike-core/src/game/bomb.rs` (new), `crates/openstrike-core/src/game/mod.rs`, `crates/openstrike-core/src/hud_state.rs`, `crates/openstrike-core/tests/bomb.rs` (new), repository bookkeeping (`VERSION`, `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, `GUIDE_VERSION`, `docs/guide/`).
 - Tests: `core/tests/bomb.rs` (11); `cargo test -p openstrike-core` on Linux and Windows, Miri, `no_alloc` and the Windows 7 build run in CI.
 - Local check: the pinned toolchain on this machine has no MSVC linker (`link.exe` resolves to the Git utility), so the cargo build scripts could not link locally; the source was formatted with `cargo fmt` and the verdict is the CI run.
+- Red runs fixed: `49789693716` (E0277 `f32: From<u32>` in `progress_fraction`, fixed in `ef9790e`) and `49790706336` (HUD progress test started from a half-planted bomb; two constant `assert!` hit `clippy::assertions_on_constants`, fixed in `7d977df`).
 - Findings: `main.rs` is outside §7, so the demo loop does not feed the bomb or call `HudState::read_bomb` yet; `06` has no C4 radius or damage, so `BOMB_RADIUS` 500 and `BOMB_DAMAGE` 500 are TUNING values recorded in `sistemas/06_RONDAS_ECONOMIA_C4.md` §11; the defuse has no distance check because neither `06` nor the card gives one (the host passes the acting position); `PD-4` still asks the user to confirm `D-42` (`DEFUSE_KEEPS_PROGRESS = false`).
 - Criteria:
   - [x] Only T plants and only in A/B — `only_t_plants_and_only_inside_a_or_b`.
@@ -114,6 +115,6 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
   - [x] Defuse takes 10 s without kit and 5 s with kit — `defuse_takes_ten_seconds_or_five_with_a_kit`.
   - [x] Releasing the defuse resets the progress — `releasing_the_defuse_resets_the_progress`, `the_explosion_wins_over_a_defuse_on_the_same_tick`.
   - [x] The round ends correctly in each case — `the_round_ends_with_the_bomb_result_and_the_reset_clears_it`; HUD — `the_hud_reads_the_planted_state_timer_and_progress`; 0 allocations — `the_bomb_tick_allocates_nothing`.
-  - [x] Common Rust gates — CI run `PENDING_CI` is green in all 16 jobs (`fmt`, `clippy -D warnings`, tests on Linux and Windows, Miri, `no_alloc`, Windows 7 build with the import gate and Wine smoke). No `unsafe` was added to `openstrike-core`. Local cargo could not link the build scripts without the MSVC linker, so CI is the verdict.
-- BUILD: `PENDING_BUILD`
+  - [x] Common Rust gates — CI run `49791560436` is green in all 16 jobs (`fmt`, `clippy -D warnings`, tests on Linux and Windows, Miri, `no_alloc`, Windows 7 build with the import gate and Wine smoke). No `unsafe` was added to `openstrike-core`. Local cargo could not link the build scripts without the MSVC linker, so CI is the verdict.
+- BUILD: `C:\Users\A\Proyectos\openstrike-juego\v0.0.45_2026-12-16_run-49791560436`
 
