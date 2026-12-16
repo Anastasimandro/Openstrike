@@ -207,9 +207,39 @@ jobs:
   # Miri (undefined behaviour detection in safe code)
   # ------------------------------------------------------------
   miri:
-    name: Miri (UB check)
+    name: Miri (UB check) (${{ matrix.target }})
     runs-on: ubuntu-latest
     needs: generate-lockfile
+    strategy:
+      fail-fast: false
+      matrix:
+        # One job per unit-test binary (`lib`) and per integration test file.
+        # Miri interprets every instruction, so running all 22 binaries in one
+        # job made the gate take about 50 minutes. The same tests run, in
+        # parallel; the slowest binary sets the wall time.
+        target:
+          - lib
+          - bomb
+          - collision
+          - damage
+          - determinism
+          - economy
+          - grenade_effects
+          - grenades_physics
+          - health
+          - hull
+          - inventory
+          - map_golden
+          - map_validation
+          - math_parity
+          - no_alloc
+          - penetration
+          - physics
+          - raycast
+          - recoil
+          - reload
+          - rounds
+          - weapons_table
     steps:
       - uses: actions/checkout@v4
       - name: Download lockfile
@@ -230,13 +260,18 @@ jobs:
             ~/.cargo/registry/cache
             target
           key: cargo-${{ runner.os }}-${{ needs.generate-lockfile.outputs.lockfile-hash }}-${{ hashFiles('rust-toolchain.toml') }}
-      - name: Run Miri on openstrike-core
+      - name: Run Miri on openstrike-core (${{ matrix.target }})
         # I-1: every module of the core crate — the unit tests of `src/`
-        # (`--lib`) and the integration tests of `tests/` (`--tests`). Miri
-        # interprets every instruction, so the long randomised sweeps are cut
-        # down under `cfg(miri)` in the tests themselves (`tests/collision.rs`);
-        # the checks stay the same. This job is part of the `summary` gate.
-        run: cargo miri test -p openstrike-core --locked --lib --tests
+        # (`--lib`) and the integration tests of `tests/` (`--test <name>`).
+        # Miri interprets every instruction, so the long randomised sweeps are
+        # cut down under `cfg(miri)` in the tests themselves (`tests/collision.rs`);
+        # the checks stay the same. Each matrix job is part of the `summary` gate.
+        run: |
+          if [ "${{ matrix.target }}" = "lib" ]; then
+            cargo miri test -p openstrike-core --locked --lib
+          else
+            cargo miri test -p openstrike-core --locked --test "${{ matrix.target }}"
+          fi
 
   # ------------------------------------------------------------
   # AddressSanitizer on the unsafe glue (I-1)

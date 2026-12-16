@@ -71,19 +71,22 @@ defines symbols the Rust runtime also provides, and ODR reports there are noise.
 
 ## 3. Miri on the safe core (`miri`)
 
-`cargo miri test -p openstrike-core --lib --tests` interprets the unit tests of
-every module and the integration tests of `crates/openstrike-core/tests/`. Miri
-is single-threaded and very slow, so the long randomised sweeps are compiled
-down under `cfg(miri)` in the tests themselves (`tests/collision.rs`: 10,000
-queries become 8, 1,000 boxes become 4, 36 waypoint edges become 4). The checks
-are the same; only the number of cases changes. The job is part of the
-`summary` gate, so it is required.
+The `miri` job is a matrix with one job per test binary: the unit tests of
+`src/` (`--lib`) and each integration test file of
+`crates/openstrike-core/tests/` (`--test <name>`). Miri is single-threaded and
+very slow, so running all binaries in one job took about 50 minutes; the matrix
+runs the same tests in parallel and the slowest binary sets the wall time. The
+long randomised sweeps are compiled down under `cfg(miri)` in the tests
+themselves (`tests/collision.rs`: 10,000 queries become 8, 1,000 boxes become
+4, 36 waypoint edges become 4). The checks are the same; only the number of
+cases changes. The matrix job is part of the `summary` gate, so it is required.
 
 Reproduce locally:
 
 ```bash
 cargo miri setup
-cargo miri test -p openstrike-core --lib --tests
+cargo miri test -p openstrike-core --lib
+cargo miri test -p openstrike-core --test collision
 ```
 
 ---

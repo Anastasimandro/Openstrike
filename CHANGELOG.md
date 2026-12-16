@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## [0.0.46] — 2026-12-16
+- CI: the `miri` job is now a matrix with one job per test binary (`--lib` and
+  each `--test <name>` of `openstrike-core`), so the same Miri checks run in
+  parallel instead of one ~50-minute job. `docs/QUALITY.md` §3 updated.
+
 ## [0.0.45] — 2026-12-16
 - `10c`: C4 bomb. New `core/src/game/bomb.rs`: `Bomb` with the states `Carried ->
   Planted -> Exploded/Defused`, the values of `06` in 64 Hz ticks (plant 3 s =
