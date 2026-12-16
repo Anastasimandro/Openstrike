@@ -367,7 +367,15 @@ impl Bomb {
         if total == 0 {
             return 0.0;
         }
-        (f32::from(done.min(total)) / f32::from(total)).clamp(0.0, 1.0)
+        // The ticks are bounded by BOMB_TIMER_TICKS (2 560), so they fit u16
+        // and convert to f32 without rounding.
+        let Ok(done) = u16::try_from(done.min(total)) else {
+            return 1.0;
+        };
+        let Ok(total) = u16::try_from(total) else {
+            return 0.0;
+        };
+        (f32::from(done) / f32::from(total)).clamp(0.0, 1.0)
     }
 
     /// Advances the C4 by one 64 Hz tick with the host facts.
