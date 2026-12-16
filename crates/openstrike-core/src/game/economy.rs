@@ -102,7 +102,6 @@ pub const BUY_LIST_MAX: usize = 11;
 /// [`MAX_LOSS_STREAK`] (the last row of `BONUS_DERROTA` of `06`).
 #[inline]
 #[must_use]
-#[must_use]
 pub fn loss_bonus(streak: u8) -> u16 {
     LOSS_BONUS[usize::from(streak.min(MAX_LOSS_STREAK))]
 }
@@ -169,7 +168,7 @@ impl Economy {
 
     /// Spends `price`; `false` and no change when the balance is too small.
     #[must_use]
-    pub fn spend(&mut self, price: u16) -> bool {
+    pub const fn spend(&mut self, price: u16) -> bool {
         if self.money < price {
             return false;
         }
@@ -211,7 +210,7 @@ impl Economy {
     }
 
     /// Back to the start of a match: [`START_MONEY`] and no loss streak.
-    pub fn reset(&mut self) {
+    pub const fn reset(&mut self) {
         self.money = START_MONEY;
         self.loss_streak = 0;
     }
@@ -220,7 +219,7 @@ impl Economy {
     ///
     /// The HUD only reads the state; the host writes the balance here after
     /// every confirmed change (`sistemas/06` §3).
-    pub fn write_hud(&self, hud: &mut HudState) {
+    pub const fn write_hud(&self, hud: &mut HudState) {
         hud.money = self.money;
     }
 

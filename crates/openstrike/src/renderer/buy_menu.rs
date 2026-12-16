@@ -482,7 +482,7 @@ mod tests {
         let mut scratch = FixedStr::<HUD_NUMBER_MAX>::new();
         let mut title = FixedStr::<BUY_TITLE_MAX>::new();
         assert_eq!(title_line(&economy, &mut scratch, &mut title), "BUY  $800");
-        let _ = economy.add(15_000);
+        let _ = economy.add(16_000);
         assert_eq!(
             title_line(&economy, &mut scratch, &mut title),
             "BUY  $16000"

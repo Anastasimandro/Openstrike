@@ -234,12 +234,14 @@ fn you_cannot_buy_without_money_or_a_slot() {
     );
     assert_eq!(economy.buy(defuse, OK), Ok(400), "800 covers the 400 kit");
     assert_eq!(economy.money(), 400);
+    assert_eq!(economy.buy(defuse, OK), Ok(400), "400 covers a second kit");
+    assert_eq!(economy.money(), 0);
     assert_eq!(
         economy.buy(defuse, OK),
         Err(BuyError::InsufficientFunds),
-        "400 is not enough for a second kit"
+        "0 is not enough for a third kit"
     );
-    assert_eq!(economy.money(), 400, "refused buys never take money");
+    assert_eq!(economy.money(), 0, "refused buys never take money");
 }
 
 #[test]
