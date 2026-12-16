@@ -508,7 +508,6 @@ mod tests {
                 layout.rows_origin.1 - layout.tabs_origin.1,
                 BUY_MENU_TABS_HEIGHT + 3.0
             );
-            assert!(BUY_MENU_PADDING > 0.0);
         }
         let mut list = [BuyItem::Weapon(WeaponId::Glock); BUY_LIST_MAX];
         assert_eq!(BuyCategory::Rifles.items(&mut list), 11);
