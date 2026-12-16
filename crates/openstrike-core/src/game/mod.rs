@@ -20,15 +20,24 @@
 //! systems share. Today it holds [`health`] (task `8e`): HP, armour, the
 //! helmet, death and respawn; [`grenades`] (task `9a`): the flight of the
 //! six grenades of `06`; and [`grenade_effects`] (task `9b`): the HE damage,
-//! the flash blindness, the smoke, the fire area and the decoy; and [`rounds`]
+//! the flash blindness, the smoke, the fire area and the decoy; [`rounds`]
 //! (task `10a`): the phase machine, the timers, the score, the side swap and
-//! the reset callback of a match. Economy (`10b`) and the bomb (`10c`) keep
-//! their own modules.
+//! the reset callback of a match; and [`economy`] (task `10b`): money, round
+//! bonuses and buying. The bomb (`10c`) keeps its own module.
 
+pub mod economy;
 pub mod grenade_effects;
 pub mod grenades;
 pub mod health;
 pub mod rounds;
+
+pub use economy::{
+    loss_bonus, BuyCategory, BuyConditions, BuyError, BuyItem, Economy, Equipment,
+    ARMOUR_HELMET_PRICE, ARMOUR_PRICE, BUY_LIST_MAX, DECOY_PRICE, DEFUSE_KIT_PRICE,
+    FLASHBANG_PRICE, HE_GRENADE_PRICE, INCENDIARY_PRICE, KNIFE_KILL_BONUS, LOSS_BONUS,
+    MAX_LOSS_STREAK, MAX_MONEY, MOLOTOV_PRICE, PLANT_BONUS, SMOKE_PRICE, START_MONEY,
+    WEAPON_KILL_BONUS, WIN_BONUS,
+};
 
 pub use grenade_effects::{
     fire_damage, flash_strength, flash_ticks, he_damage, Blindness, Decoy, Fire, GrenadeEffects,

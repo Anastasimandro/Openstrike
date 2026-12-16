@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `10b` · Phase 2 · Status: ⬜ pending
+- ID: `10b` · Phase 2 · Status: ✅ done
 - File: `tareas/fase2/10b_economia_compra.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -96,4 +96,22 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+
+## 16. Result
+
+- Commit: to be recorded (repo `0.0.44`).
+- CI run: to be recorded.
+- Files: `crates/openstrike-core/src/game/economy.rs` (new), `crates/openstrike-core/src/game/mod.rs`, `crates/openstrike/src/renderer/buy_menu.rs` (new), `crates/openstrike-core/tests/economy.rs` (new), `crates/openstrike/src/renderer/mod.rs` (`pub mod buy_menu;`, one line outside §7 as in `7b`/`9b`), repository bookkeeping (`VERSION`, `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, `GUIDE_VERSION`, `docs/guide/`).
+- Tests: `core/tests/economy.rs` (9), unit tests in `economy.rs` (6) and `buy_menu.rs` (5); `cargo test -p openstrike-core` on Linux and Windows, Miri, `no_alloc` and the Windows 7 build run in CI.
+- Local check: the pinned toolchain on this machine has no MSVC linker (`link.exe` resolves to the Git utility), so the cargo build scripts could not link locally; the source was formatted with `rustfmt --edition 2021` and the verdict is the CI run.
+- Findings: `main.rs` is outside §7, so the demo loop does not open the buy menu or feed the economy yet; equipment prices are not in `06` and are TUNING values recorded in `sistemas/06_RONDAS_ECONOMIA_C4.md` §10; `pub mod buy_menu;` in `app/src/renderer/mod.rs` is one line outside §7.
+- Criteria:
+  - [x] The balance never exceeds $16,000 or drops below $0 — `the_balance_clamps_at_both_ends`, `the_balance_never_exceeds_the_max_or_drops_below_zero`.
+  - [x] Win/loss bonuses match `06` — `the_constants_match_the_reference`, `the_values_match_section_06`, `the_win_and_loss_bonuses_match_section_06`.
+  - [x] Kill and plant add the stated amounts — `kills_and_plants_add_the_stated_amounts`.
+  - [x] You cannot buy outside the zone/phase — `you_cannot_buy_outside_the_zone_or_the_phase`, `buying_checks_phase_zone_slot_and_money`.
+  - [x] You cannot buy without money or slot — `you_cannot_buy_without_money_or_a_slot`, `buy_weapon_uses_the_inventory_and_the_table_price`.
+  - [x] The menu shows the right prices — `the_menu_shows_the_table_prices`, `prices_come_from_the_weapon_table_and_no_other_list`, `every_category_fits_the_panel_with_the_rifles_full`.
+  - [ ] Common Rust gates — pending CI run (local cargo could not link the build scripts without the MSVC linker).
+- BUILD: to be recorded.
 

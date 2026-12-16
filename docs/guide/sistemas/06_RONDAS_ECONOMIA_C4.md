@@ -98,6 +98,34 @@ When a round ends:
   each tick and drains the fixed `RoundEvent` queue to send the reliable round
   event. The host remains the authority.
 
+## 10. Implementation notes (`10b`)
+
+- `core/src/game/economy.rs` owns the money of one player (`Economy`, `Copy`: balance and loss
+  streak) and the buy rules. Its constants are the `Economy — System 10b` block of `06`:
+  `START_MONEY` 800, `MAX_MONEY` 16 000, `WIN_BONUS` 3 250, `WEAPON_KILL_BONUS` 300,
+  `KNIFE_KILL_BONUS` 1 500, `PLANT_BONUS` 300 and `LOSS_BONUS`
+  `[1 400, 1 900, 2 400, 2 900, 3 400]`; every change clamps to `0..=16 000`, the loss streak
+  saturates at index 4 and a round win resets it. No value of `06` is changed.
+- **Buying.** `BuyConditions { buy_phase, in_buy_zone, slot_free }` is filled by the host from
+  `Rounds::can_buy` (`10a`) and the buy zones of the map (`M-4`). `Economy::validate` checks the
+  phase, the zone, the slot and the balance in that order (errors `PhaseClosed`, `OutsideBuyZone`,
+  `NoSlot`, `SlotOccupied`, `InsufficientFunds`); `Economy::buy` spends the price and
+  `Economy::buy_weapon(&mut Inventory, WeaponId, BuyConditions)` spends and equips through `8d`.
+  The client never changes its own balance: `Economy::write_hud` is the host path into `HudState`.
+- **Prices.** Weapons read `weapons::table::weapon_price` (the `precio` column of `06`); there is
+  no second price table. The `BuyCategory` tabs of `sistemas/06` §4 are pistols, SMGs, rifles,
+  shotguns, LMGs and equipment, and `BuyCategory::items` lists them into a fixed array of 11
+  rows (`BUY_LIST_MAX`, the size of the rifle tab). The knife and the C4 are not for sale.
+- **TUNING (equipment):** `06` defines no price for armour, kit or grenades, so the constants of
+  `Equipment` are TUNING values of this task: armour 650, armour + helmet 1 000, defuse kit 400,
+  HE 300, flashbang 200, smoke 300, molotov 400, incendiary 600, decoy 50. Recorded here, not in
+  `06`. Applying the equipment to the player stays with `8e` (armour/helmet), `10c` (kit) and
+  `9a`/`9b` (grenades).
+- **Menu.** `app/src/renderer/buy_menu.rs` is the simple panel of `sistemas/06` §4: title with the
+  confirmed balance, six tabs, one row per item with its price (`item_line`), the selected row
+  and the active tab highlighted in the same shape batch, prices in red when not affordable or
+  when buying is closed. It is closed by default and keeps no game state.
+
 ## 8. Related documents
 
 - `06_REFERENCIA_GAME.md` — times, economy and results.

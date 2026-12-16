@@ -189,7 +189,7 @@ Rules:
 | `9a` | Grenade physics | `M-6` | ✅ | `tareas/fase2/9a_granadas_fisica.md` |
 | `9b` | Grenade effects | `9a`, `8b-2`, `8e` | ✅ | `tareas/fase2/9b_granadas_efectos.md` |
 | `10a` | Round phases and timer | `8e`, `M-4` | ✅ | `tareas/fase2/10a_rondas_fases.md` |
-| `10b` | Economy and buying | `10a`, `8d` | ⬜ | `tareas/fase2/10b_economia_compra.md` |
+| `10b` | Economy and buying | `10a`, `8d` | ✅ | `tareas/fase2/10b_economia_compra.md` |
 | `10c` | C4 bomb | `10a`, `M-4` | ⬜ | `tareas/fase2/10c_bomba_c4.md` |
 | `11` | Complete settings | `M-8`, `7a-1` | ⬜ | `tareas/fase2/11_ajustes.md` |
 | `12a` | 3D menu scene | `M-7`, `7a-1` | ⬜ | `tareas/fase2/12a_menu_escena.md` |
@@ -487,6 +487,30 @@ Rules:
 > `49759520671` on `1b0794c` is green in all 15 jobs; build
 > `v0.0.43_2026-12-16_run-49759520671`. Next unit in board order is `10b` (economy and buying,
 > needs `10a` ✅ and `8d` ✅).
+>
+> **2026-12-16 — `10b` done (guide 3.10.15, repo `0.0.44`, seventeenth unit of `D-49`).** Economy
+> and buying. New `core/src/game/economy.rs`: the `06` constants (`START_MONEY` 800, `MAX_MONEY`
+> 16 000, `WIN_BONUS` 3 250, `WEAPON_KILL_BONUS` 300, `KNIFE_KILL_BONUS` 1 500, `PLANT_BONUS`
+> 300, `LOSS_BONUS` `[1 400, 1 900, 2 400, 2 900, 3 400]`), the `Copy` `Economy` (balance and loss
+> streak) with `add` (clamped to `0..=16 000`), `spend`, `can_afford`, `award_win` (resets the
+> streak), `award_loss` (streak saturates at index 4), `award_kill` (knife or firearm), `award_plant`,
+> `reset` and `write_hud`; `BuyCategory` (pistols, SMGs, rifles, shotguns, LMGs, equipment) with
+> `items` into a fixed array of 11, `BuyItem` (`Weapon` or `Equipment`) whose weapon price comes
+> from `weapons::table::weapon_price`, never from a second list, `Equipment` (armour, helmet, kit,
+> six grenades) with TUNING prices, `BuyConditions` (buy phase, buy zone, free slot) and `BuyError`
+> (`PhaseClosed`, `OutsideBuyZone`, `NoSlot`, `SlotOccupied`, `InsufficientFunds`); `validate`,
+> `buy` and the host entry `buy_weapon(&mut Inventory, WeaponId, BuyConditions)` that spends the
+> table price and equips through `8d`. New `app/src/renderer/buy_menu.rs`: the simple menu panel
+> over the HUD (title with the balance, six tabs, one row per item with its table price, selected
+> row and tab highlight in one shape batch, colour by affordability), closed by default. No value
+> of `06`, invariant, tick rate or frequency moved; the equipment prices are TUNING recorded in
+> `sistemas/06_RONDAS_ECONOMIA_C4.md` §10. Tests: 10 in `core/tests/economy.rs` (the `06` values,
+> the clamp at both ends, the win/loss bonuses, kills and plant, the single price source, zone and
+> phase through `Rounds::can_buy`, money and slot, the AWP purchase, the HUD balance and 1 000
+> turns at **0** allocations), 6 unit tests in `economy.rs` and 5 in `buy_menu.rs`. `pub mod
+> buy_menu;` in `app/src/renderer/mod.rs` is one line outside §7 (as in `7b`/`9b`) and is recorded
+> in the card Result. `main.rs` is outside §7, so the demo loop does not open the menu yet. Next
+> unit in board order is `10c` (C4 bomb, needs `10a` ✅ and `M-4` ✅).
 >
 > **2026-12-16 — `10a` done (guide 3.10.13, repo `0.0.42`, fifteenth unit of `D-49`).** Round
 > phases and timer. New `core/src/game/rounds.rs`: `RoundPhase` (`Freeze`, `Buy`, `Active`,

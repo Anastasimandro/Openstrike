@@ -122,6 +122,8 @@ Openstrike/
 | `core/src/game/grenades.rs` (flight, bounce, rest and the fixed 16-slot table of the six grenades), `core/tests/grenades_physics.rs` | ✅ created | `9a` |
 | `core/src/game/grenade_effects.rs` (HE damage, flash blindness, smoke, fire and decoy in fixed tables), `core/tests/grenade_effects.rs` | ✅ created | `9b` |
 | `core/src/game/rounds.rs` (round phase machine, timers of `06`, results, score, side swap, `RoundReset`, event queue), `core/tests/rounds.rs` | ✅ created | `10a` |
+| `core/src/game/economy.rs` (money, bonuses of `06`, clamp, buy validation, categories and equipment prices), `core/tests/economy.rs` | ✅ created | `10b` |
+| `app/src/renderer/buy_menu.rs` (simple buy menu panel over the HUD, one shape batch) | ✅ created | `10b` |
 | `app/src/renderer/effects.rs` (one square per active effect plus the blindness overlay, one shape batch) | ✅ created | `9b` |
 | `assets/fonts/{Rajdhani-Regular.ttf,OFL.txt,CREDITS.md}` (OFL 1.1 font, credited and hash-pinned) | ✅ created | `7a-1` |
 | `app/src/main.rs` (64 Hz loop, input, logger, `--version`, `--selftest`) | ✅ | `M-9` |
@@ -503,6 +505,21 @@ Openstrike/
 | Wiring | `pub mod game;` in `core/src/lib.rs` (outside §7 of the card; one line, like `7b`/`7c-1`/`8c`/`8d`) and `core/src/game/mod.rs` with the `health` module and its re-exports. `main.rs` is outside §7, so the demo loop still draws `HudState::stub()` |
 | Tests | `core/tests/health.rs` (8: the HP drop and the death at 0, the armour absorbed and spent (AK 36 → 25 HP, 94 armour), the helmet lost with the armour, the dead player that cannot move/shoot/buy, the spawn of both teams and the untouched state on a missing index, 100/100 on the HUD and the flash, the fall curve that ignores armour, 1 000 hits at **0** allocations, plus the determinism and the saturation test) and 8 unit tests in `health.rs` (the fresh player, the single death report, the helmet, the fall curve, the explosion curve, the HUD scale, the hit and the flash, the 4 B state) |
 | Not covered | Fall speed wiring in the physics (`13b-2`); the respawn timer and the round reset (`10a`); the economy of the armour (`10b`); the grenade and C4 entities (`9a`, `9b`, `10c`); the spectator camera (`15`); the death event of the network (`13d-1`); weapon drop (`8f`, v1.1) |
+
+### 10b — economy and buying (implemented, repo `0.0.44`, 2026-12-16)
+
+| Item | Real API / value |
+|---|---|
+| Constants of `06` | `START_MONEY` 800, `MAX_MONEY` 16 000, `WIN_BONUS` 3 250, `WEAPON_KILL_BONUS` 300, `KNIFE_KILL_BONUS` 1 500, `PLANT_BONUS` 300, `LOSS_BONUS` `[1 400, 1 900, 2 400, 2 900, 3 400]`, `MAX_LOSS_STREAK` 4; `loss_bonus(streak) -> u16` saturates at index 4 |
+| `game::economy::Economy` | `Copy` state (balance, loss streak); `new()`, `money()`, `loss_streak()`, `next_loss_bonus()`, `add(i32) -> u16` (clamped to `0..=16 000`), `can_afford(price)`, `spend(price) -> bool`, `award_win()`, `award_loss()`, `award_kill(WeaponId)`, `award_plant()`, `reset()`, `write_hud(&mut HudState)` |
+| `BuyCategory` | `Pistols`, `Smgs`, `Rifles`, `Shotguns`, `Lmgs`, `Equipment`; `label()`, `weapon_category() -> Option<WeaponCategory>`, `items(&mut [BuyItem; BUY_LIST_MAX]) -> usize` (`BUY_LIST_MAX` 11) |
+| `BuyItem` / `Equipment` | `BuyItem::Weapon(WeaponId)` or `BuyItem::Equipment(Equipment)`; `price()` (weapons from `weapons::table::weapon_price`, never duplicated), `label()`, `category() -> Option<BuyCategory>` (knife and C4 `None`), `weapon_slot() -> Option<Slot>`; `Equipment` `Armour`, `ArmourHelmet`, `DefuseKit`, `HeGrenade`, `Flashbang`, `Smoke`, `Molotov`, `Incendiary`, `Decoy` |
+| TUNING | Equipment prices of `10b` (no price in `06`): armour 650, armour + helmet 1 000, kit 400, HE 300, flashbang 200, smoke 300, molotov 400, incendiary 600, decoy 50; recorded in `sistemas/06_RONDAS_ECONOMIA_C4.md` §10 |
+| `BuyConditions` / `BuyError` | `BuyConditions { buy_phase, in_buy_zone, slot_free }` filled by the host; `BuyError` `PhaseClosed`, `OutsideBuyZone`, `NoSlot`, `SlotOccupied`, `InsufficientFunds` (implements `Display` and `Error`) |
+| Purchase API | `validate(&self, BuyItem, BuyConditions) -> Result<u16, BuyError>` (phase → zone → slot → money), `buy(&mut self, BuyItem, BuyConditions) -> Result<u16, BuyError>`, `buy_weapon(&mut self, &mut Inventory, WeaponId, BuyConditions) -> Result<u16, BuyError>` (spends the table price and equips through `8d`; a taken slot is refused) |
+| Renderer | `app/src/renderer/buy_menu.rs`: `BuyMenu` (`new()`, `is_open()`, `open()`, `close()`, `toggle()`, `category()`, `set_category()`, `cycle_category()`, `selection()`, `move_selection()`, `draw(&mut Renderer, &Economy, BuyConditions) -> u32`, `draw_calls()`, `quads()`); `BuyMenuLayout::new(width, height, rows, category)`; pure `item_line` and `title_line` into `FixedStr` on the stack; one shape batch plus one text call per line, closed by default |
+| Wiring | `pub mod economy;` plus the re-exports in `core/src/game/mod.rs`; `pub mod buy_menu;` added to `app/src/renderer/mod.rs` (one line outside §7 of the card, as in `7b`/`9b`). `main.rs` is outside §7, so the demo loop does not open the menu or feed the economy yet |
+| Tests | `core/tests/economy.rs` (10: `06` values, clamp, bonuses, kills and plant, single price source, zone and phase through `Rounds::can_buy`, money and slot, the AWP purchase, the HUD balance, 1 000 turns at **0** allocations), 6 unit tests in `economy.rs` and 5 in `buy_menu.rs` |
 
 ### 10a — round phases and timer (implemented, repo `0.0.42`, 2026-12-16)
 

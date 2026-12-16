@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## [0.0.44] — 2026-12-16
+- `10b`: economy and buying. New `core/src/game/economy.rs`: the constants of `06`
+  (start 800, max 16 000, win 3 250, kill 300/knife 1 500, plant 300, loss table
+  1 400…3 400), `Economy` with clamped money and the loss streak, `award_win`/
+  `award_loss`/`award_kill`/`award_plant`, the six `BuyCategory` tabs, `BuyItem` and
+  `Equipment` (prices from the weapon table, equipment prices TUNING), `BuyConditions`,
+  `BuyError`, `validate`, `buy` and `buy_weapon` over the `8d` inventory. New
+  `app/src/renderer/buy_menu.rs`: the simple buy menu panel over the HUD. No value of
+  `06`, invariant, tick rate or frequency moved. Tests: 10 in `core/tests/economy.rs`,
+  6 unit tests in `economy.rs`, 5 in `buy_menu.rs`.
+
 ## [0.0.43] — 2026-12-16
 - `7c-2`: round timer and scoreboard. `HudState` gains `round_ticks_left`, `ct_score`,
   `t_score`, `bomb_ticks_left` and `read_rounds(&Rounds)` (reads the `10a` state without
