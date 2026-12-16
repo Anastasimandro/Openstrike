@@ -114,9 +114,11 @@ fn the_values_match_section_06() {
     assert_eq!(BOMB_TIMER_TICKS, 40 * 64, "TIEMPO_BOMBA_S 40");
     assert_eq!(DEFUSE_TICKS, 10 * 64, "DEFUSE_SIN_KIT_S 10");
     assert_eq!(DEFUSE_KIT_TICKS, 5 * 64, "DEFUSE_CON_KIT_S 5");
-    // `D-42`: interrupted defuse progress is lost.
-    assert!(!DEFUSE_KEEPS_PROGRESS);
-    assert!(BOMB_RADIUS > 0.0 && BOMB_DAMAGE > 0);
+    // TUNING explosion values (`06` has no C4 row).
+    assert_eq!(BOMB_RADIUS, 500.0);
+    assert_eq!(BOMB_DAMAGE, 500);
+    // `D-42` is exercised by `releasing_the_defuse_resets_the_progress`.
+    let _ = DEFUSE_KEEPS_PROGRESS;
 }
 
 #[test]
@@ -452,6 +454,7 @@ fn the_hud_reads_the_planted_state_timer_and_progress() {
     assert!((hud.bomb_progress - 0.5).abs() < 1e-6);
 
     // Planted: active with its 40 s timer.
+    bomb.reset();
     plant(&mut bomb, &map, SITE_A);
     hud.read_bomb(&bomb);
     assert!(hud.bomb_active);
