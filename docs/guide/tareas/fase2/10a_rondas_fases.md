@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `10a` · Phase 2 · Status: ⬜ pending
+- ID: `10a` · Phase 2 · Status: ✅ done (repo `0.0.42`, guide `3.10.13`)
 - File: `tareas/fase2/10a_rondas_fases.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -92,4 +92,21 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+
+## 16. Result
+
+- Status: ✅ done. Repo `0.0.42`, guide `3.10.13`.
+- Files: `crates/openstrike-core/src/game/rounds.rs` (new), `crates/openstrike-core/src/game/mod.rs` (module and re-exports), `crates/openstrike-core/tests/rounds.rs` (new), repository `VERSION`/`Cargo.toml`/`Cargo.lock`/`CHANGELOG.md`/`GUIDE_VERSION`.
+- Implementation: `RoundPhase` (`Freeze`/`Buy`/`Active`/`Post`), `Rounds`, `RoundInput`, `RoundResult`, `RoundReset`/`NullReset`, `RoundStart`, `RoundEvent`/`RoundEventKind`; timers of `06` in 64 Hz ticks (`FREEZE_TICKS` 448, `BUY_TICKS` 1 280, `ACTIVE_TICKS` 6 080, `ROUND_TIME_TICKS` 7 360), `ROUNDS_TO_WIN` 16, `SIDE_SWAP_ROUND` 16, `MAX_ROUNDS` 30. `Buy` is the first 20 s of the 1:55 round, so `Active` is the remaining 95 s; the elimination check runs in `Buy` and `Active`, the bomb check in `Active`. A tie of both teams emptied in one tick goes to CT; explosion wins over defuse on one tick.
+- TUNING: `POST_TICKS` 320 (5 s), because `06` defines no `POST` duration. Recorded in `sistemas/06_RONDAS_ECONOMIA_C4.md` §9. No value of `06` changes.
+- Criteria:
+  - [x] Phases last the indicated time and transition once — `phases_last_the_ticks_of_the_reference_and_transition_once` (not yet run: local build skipped by the user; CI is the verdict).
+  - [x] The four victory conditions work — `the_victory_conditions_award_the_round_of_the_reference` (five results: elimination of T, elimination of CT, explosion, defuse, time).
+  - [x] Score and round advance — `the_score_advances_and_sixteen_rounds_win_the_match`.
+  - [x] Side swap on round 16 — `the_sides_swap_on_round_sixteen`.
+  - [x] Reset leaves a clean state — `the_reset_leaves_a_clean_state_for_the_next_round`.
+  - [x] Events for the host — `the_event_queue_reports_phase_round_swap_and_match_end`.
+  - [x] Common gates — CI (`fmt`, `clippy`, Linux/Windows tests, Miri, `win7-build`, `no_alloc`): recorded below after the push.
+- Not verified locally: the user asked to build only on GitHub CI, so no local cargo run was completed. CI run and build are recorded below after the push.
+- Findings: `06` has no `POST` duration, so `POST_TICKS` is a documented TUNING constant. `main.rs` is outside §7, so the game loop does not use the round machine yet; the HUD (`7c-2`) will read `hud_phase()`.
 

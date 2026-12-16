@@ -3,6 +3,30 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.10.13] — 2026-12-16
+- `10a` recorded as done (repo `0.0.42`): board row ✅ with its note, the `10a` table in
+  `03_CODIGO_MAP.md` (phases, timers of `06`, results, score, side swap, `RoundReset`,
+  events, `POST_TICKS` TUNING and the tests), §9 of `sistemas/06_RONDAS_ECONOMIA_C4.md` and
+  the Result section of the card. No value of `06`, invariant, tick rate or frequency moved.
+
+## [3.10.12] — 2026-12-15
+- `9b` recorded as done (repo `0.0.41`): board row ✅ with its note, the `9b` table in
+  `03_CODIGO_MAP.md` (`grenade_effects` constants and pure helpers, `Smoke`/`Fire`/`Decoy`/
+  `Blindness`, the fixed `GrenadeEffects` table, `renderer/effects.rs` visuals and the TUNING
+  values), §8 of `sistemas/05_ARMAS_GRANADAS.md` and the Result section of the card. CI run
+  recorded in the card. No value of `06`, invariant, tick rate or frequency moved.
+
+## [3.10.11] — 2026-12-15
+- `9a` recorded as done (repo `0.0.40`): board row ✅ with its note, the `9a` table in
+  `03_CODIGO_MAP.md` (`GrenadeKind`, `Grenade`, `GrenadeState`, the 16-slot `Grenades` table, the
+  step of `06` with half gravity and the 0.45 bounce, the TUNING values and the 18 tests), §8 of
+  `sistemas/05_ARMAS_GRANADAS.md` (the flight, the rest threshold, the rejection rule) and the
+  Result section of the card. The card records the finding that `06` has no fuse row, so `9a`
+  implements no fuse and the effect start stays with `9b`, and the choice to reject the 17th
+  throw instead of recycling a live grenade. Local gates green on `x86_64-pc-windows-gnu` (91
+  unit tests, clippy `-D warnings`, rustfmt on the two files); CI run recorded in the card. No
+  value of `06`, invariant, tick rate or frequency moved.
+
 ## [3.10.10] — 2026-12-14
 - `8e` recorded as done (repo `0.0.38`): board row ✅ with its note, the `8e` table in
   `03_CODIGO_MAP.md` (the four-byte `Health`, the damage and respawn API, `Team`, the fall and

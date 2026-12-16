@@ -119,6 +119,10 @@ Openstrike/
 | `core/src/weapons/recoil.rs` (fixed recoil pattern per weapon, spread cone, xorshift32, burst recovery), `core/tests/recoil.rs` | ✅ created | `8b-3` |
 | `core/src/weapons/reload.rs` (reload, draw and switch state machine in ticks), `core/tests/reload.rs` | ✅ created | `8c` |
 | `core/src/game/{mod,health}.rs` (HP, armour, helmet, death, respawn, fall and explosion damage), `core/tests/health.rs` | ✅ created | `8e` |
+| `core/src/game/grenades.rs` (flight, bounce, rest and the fixed 16-slot table of the six grenades), `core/tests/grenades_physics.rs` | ✅ created | `9a` |
+| `core/src/game/grenade_effects.rs` (HE damage, flash blindness, smoke, fire and decoy in fixed tables), `core/tests/grenade_effects.rs` | ✅ created | `9b` |
+| `core/src/game/rounds.rs` (round phase machine, timers of `06`, results, score, side swap, `RoundReset`, event queue), `core/tests/rounds.rs` | ✅ created | `10a` |
+| `app/src/renderer/effects.rs` (one square per active effect plus the blindness overlay, one shape batch) | ✅ created | `9b` |
 | `assets/fonts/{Rajdhani-Regular.ttf,OFL.txt,CREDITS.md}` (OFL 1.1 font, credited and hash-pinned) | ✅ created | `7a-1` |
 | `app/src/main.rs` (64 Hz loop, input, logger, `--version`, `--selftest`) | ✅ | `M-9` |
 | `app/src/platform/file_log.rs` (log file + panic hook) | ✅ | `M-9` |
@@ -484,6 +488,54 @@ Openstrike/
 | Wiring | `pub mod game;` in `core/src/lib.rs` (outside §7 of the card; one line, like `7b`/`7c-1`/`8c`/`8d`) and `core/src/game/mod.rs` with the `health` module and its re-exports. `main.rs` is outside §7, so the demo loop still draws `HudState::stub()` |
 | Tests | `core/tests/health.rs` (8: the HP drop and the death at 0, the armour absorbed and spent (AK 36 → 25 HP, 94 armour), the helmet lost with the armour, the dead player that cannot move/shoot/buy, the spawn of both teams and the untouched state on a missing index, 100/100 on the HUD and the flash, the fall curve that ignores armour, 1 000 hits at **0** allocations, plus the determinism and the saturation test) and 8 unit tests in `health.rs` (the fresh player, the single death report, the helmet, the fall curve, the explosion curve, the HUD scale, the hit and the flash, the 4 B state) |
 | Not covered | Fall speed wiring in the physics (`13b-2`); the respawn timer and the round reset (`10a`); the economy of the armour (`10b`); the grenade and C4 entities (`9a`, `9b`, `10c`); the spectator camera (`15`); the death event of the network (`13d-1`); weapon drop (`8f`, v1.1) |
+
+### 10a — round phases and timer (implemented, repo `0.0.42`, 2026-12-16)
+
+| Item | Real API / value |
+|---|---|
+| `game::rounds::RoundPhase` | `Freeze`, `Buy`, `Active`, `Post` (1 B, `Copy`/`Eq`, `Default` = `Freeze`); `hud_phase() -> HudPhase` (`Freeze`, `Buy`, `Live`, `Post`) |
+| Timers of `06` | `FREEZE_TICKS` 448 (7 s), `BUY_TICKS` 1 280 (20 s, the first 20 s of the round), `ROUND_TIME_TICKS` 7 360 (1:55), `ACTIVE_TICKS` 6 080 (95 s), `ROUNDS_TO_WIN` 16, `SIDE_SWAP_ROUND` 16, `MAX_ROUNDS` 30 (all at 64 Hz) |
+| TUNING | `POST_TICKS` 320 (5 s): `06` defines no duration for `POST`; recorded in `sistemas/06_RONDAS_ECONOMIA_C4.md` §9 |
+| `RoundResult` | `CtEliminates`, `TEliminates`, `BombExploded`, `BombDefused`, `TimeExpired`; `winner() -> Team` (CT: elimination of T, defuse, time; T: elimination of CT, explosion) |
+| `RoundInput` | `ct_alive: u8`, `t_alive: u8`, `bomb_exploded: bool`, `bomb_defused: bool`; `alive(ct, t)` helper; both teams empty in one tick goes to CT; an explosion wins over a defuse on the same tick |
+| `RoundReset` / `NullReset` | `reset_players(&RoundStart)`, `clear_grenades()`, `clear_bomb()` (default no-ops); `RoundStart { round: u16, swapped: bool }`; `NullReset` is the documented no-op for hosts with no system yet |
+| `Rounds` | `new()`, `start(&mut impl RoundReset)` (clean state for round 1 + `RoundStarted`), `tick(RoundInput, &mut impl RoundReset)`, `pop_event() -> Option<RoundEvent>`; getters `phase()`, `hud_phase()`, `phase_ticks_left()`, `round()`, `ct_score()`, `t_score()`, `swapped()`, `result()`, `is_match_over()`, `match_winner()`, `elapsed_ticks()`, `side_for(Team)`, `can_buy()`, `round_ticks_left()` |
+| `RoundEvent` | `RoundEventKind` (`RoundStarted`, `PhaseChanged`, `RoundEnded`, `SideSwapped`, `MatchEnded`) plus `tick`, `round`, `phase`, `result`, `winner`, `ct_score`, `t_score`, `swapped`; fixed queue `EVENTS_MAX` 16, no allocation; the host sends it as the reliable round event of `13d-*` |
+| Flow | `Freeze` 448 ticks → `Buy` 1 280 → `Active` 6 080 (timeout = `TimeExpired` → CT) → `Post` 320 → next round (side swap at round 16, `reset_players`); elimination is checked in `Buy` and `Active`; the match ends at 16 rounds or after round 30 (15-15 is a draw) |
+| Wiring | `pub mod rounds;` plus the re-exports in `core/src/game/mod.rs`; no other file changes, so `main.rs` and the HUD (`7c-2`) do not draw the phase yet |
+| Tests | `core/tests/rounds.rs` (10: phase durations and single transitions, the five results, score and 16-round match end, side swap on round 16, reset of HP/spawns/grenades/bomb through the host callback, event queue, full match at **0** allocations plus the helper units) and 3 unit tests in `rounds.rs` |
+| Not covered | Economy and buying (`10b`, only `can_buy`), the C4 (`10c`, only `RoundInput` flags and `clear_bomb`), the timer HUD (`7c-2`), the reliable network event (`13d-*`), the round reset of weapons (`8d` is called by the host callback) |
+
+### 9a — grenade flight (implemented, repo `0.0.40`, 2026-12-15)
+
+| Item | Real API / value |
+|---|---|
+| `game::grenades::GrenadeKind` | `He`, `Flash`, `Smoke`, `Molotov`, `Incendiary`, `Decoy` (1 B, `Copy`/`Eq`); `ALL` (the order of `06`), `COUNT` 6, `name()`, `duration_seconds()` (0/3/18/7/7/15, the `duracion_s` column of `06`), `duration_ticks()` (× 64), `index()`, `from_index(usize) -> Option<Self>` |
+| `GrenadeState` | `Flying`, `Resting`; `is_flying()`, `is_resting()` |
+| `Grenade` | `position: Vec3`, `velocity: Vec3`, `kind`, `state`, `timer_ticks: u16` — `Copy`; `new(kind, origin, velocity)` (a non-finite origin or velocity becomes zero), getters `position()`, `velocity()`, `kind()`, `state()`, `timer_ticks()`, `effect_over()` |
+| `Grenade::tick(&Broadphase)` | One tick at 64 Hz (`TICK_DT`, never a frame delta): `vel.y -= SV_GRAVITY · 0.5 · dt`, then the segment of the tick is swept with `collision::closest_hit`. On a hit the position does **not** move (the pattern of `06`), the velocity is reflected on the face normal and scaled by 0.45; a walkable hit (`normal.y >= WALKABLE_NORMAL_Y_MIN`) that leaves less than `REST_SPEED` sets `Resting` and zero velocity |
+| `Grenades` | `slots: [Option<Grenade>; 16]`, `live: u8`, `thrown: u32`, `rejected: u32` — `Copy`; `new()`, `throw(kind, origin, velocity) -> Option<usize>` (**rejects** the 17th and a non-finite origin, never recycles), `throw_from_camera(kind, eye, aim)`, `tick(&Broadphase)`, `remove(usize)`, `clear()`, `get(usize) -> Option<Grenade>`, `count()`, `is_full()`, `is_free(usize)`, `thrown_count()`, `rejected_count()` |
+| Helpers | `unit_aim(Vec3) -> Vec3` (a zero/`NaN` aim is straight down), `throw_velocity(aim, speed) -> Vec3` (a negative or non-finite speed is 0) |
+| Constants | `GRENADE_SLOTS` 16, `GRAVITY_SCALE` 0.5 and `BOUNCE_COEFFICIENT` 0.45 (both of `06`), `REST_SPEED` 30 u/s, `THROW_SPEED` 750 u/s and `THROW_FORWARD_OFFSET` 16 u (TUNING) |
+| TUNING | `REST_SPEED`, `THROW_SPEED` and `THROW_FORWARD_OFFSET`: `06` has no rest threshold and no throw speed; recorded in `sistemas/05_ARMAS_GRANADAS.md` §8. No value of `06` changes |
+| Wiring | `pub mod grenades;` and the re-exports in `core/src/game/mod.rs`; no other file changes, so `main.rs` has no throw key yet |
+| Tests | `core/tests/grenades_physics.rs` (10: the half-gravity parabola tick by tick, the 0.45 ratio of every bounce, the rest state that stays, a 6 000 u/s fall that does not cross the floor, a 6 000 u/s throw that does not cross a wall, a throw inside a closed box, the 16-slot cap with the recycled slot, the six kinds with one trajectory, the `H-19` hash of 512 ticks, 16 grenades × 1 000 ticks at **0** allocations) and 8 unit tests in `grenades.rs` |
+| Not covered | Effects, damage, smoke, flash, fire and sound (`9b`); the C4 (`10c`); the grenade slot of the inventory (`8d`); the fuse (see the card Result: `06` has no fuse row); network prediction (`13c-*`); models and animations |
+
+### 9b — grenade effects (implemented, repo `0.0.41`, 2026-12-15)
+
+| Item | Real API / value |
+|---|---|
+| Constants of `06` | `HE_RADIUS` 350, `HE_MAX_DAMAGE` 98, `FLASH_RADIUS` 500, `FLASH_DURATION_TICKS` 192 (3 s), `SMOKE_RADIUS` 144, `SMOKE_DURATION_TICKS` 1 152 (18 s), `FIRE_RADIUS` 120, `FIRE_MAX_DAMAGE` 40, `FIRE_DURATION_TICKS` 448 (7 s), `DECOY_DURATION_TICKS` 960 (15 s); `TICKS_PER_SECOND` 64 |
+| TUNING | `FIRE_DAMAGE_INTERVAL_TICKS` 64 (one pulse per second), `DECOY_RADIUS` 1 024 u, `DECOY_SOUND_INTERVAL_TICKS` 16 (4 Hz): `06` has no fire rate and gives the decoy `radio_dano` 0; recorded in `sistemas/05_ARMAS_GRANADAS.md` §8 |
+| Pure helpers | `he_damage(origin, target, armour) -> DamageResult` (linear fall-off and armour through `8e::explosion_damage`), `fire_damage(origin, target, armour)`, `flash_strength(origin, viewer_pos, view_dir) -> f32` (facing cosine × `1 - d / FLASH_RADIUS`, 0 behind or past the radius, `NaN`/infinite safe), `flash_ticks(strength) -> u16` (bounded to `FLASH_DURATION_TICKS`) |
+| Timed types | `Smoke` (`origin`, `ticks_left`, `radius()`, `fraction()`, `tick()`, `blocks_segment(from, to)`), `Fire` (`origin`, `ticks_left`, `pulsing()`, `fraction()`, `tick()`, `damage_to(target, armour)`), `Decoy` (`origin`, `ticks_left`, `pulsing()`, `fraction()`, `tick()`, `audible_at(listener)`) — each `Copy` with `new(origin)` |
+| `Blindness` | `viewer: u8`, `ticks_left`, `peak_ticks`, `peak_alpha` — `Copy`; `new(viewer, strength) -> Option<Self>` (`None` when strength is 0), `viewer()`, `ticks_left()`, `is_active()`, `alpha()` (linear fade to 0), `tick() -> bool` |
+| `GrenadeEffects` | Fixed arrays `[Option<Smoke>; 16]`, `[Option<Fire>; 16]`, `[Option<Decoy>; 16]`, `[Option<Blindness>; 16]` plus `rejected: u32` — `Copy`; `new()`, `clear()`, `add_smoke`/`add_fire`/`add_decoy(origin) -> Option<usize>`, `activate(kind, origin) -> Option<usize>` (timed kinds only; HE/flash return `None`), `flash(origin, viewer, viewer_pos, view_dir) -> f32` (keeps the stronger blindness of the same viewer), `tick()`, getters `smoke(i)`, `fire(i)`, `decoy(i)`, `blind_at(i)`, `blindness(viewer)`, `blindness_alpha(viewer)`, counts `smoke_count`/`fire_count`/`decoy_count`/`blind_count`, `blocks_vision(from, to)` (sphere test on every smoke), `decoy_distracts(listener)`, `decoy_pulse(listener) -> Option<Vec3>`, `rejected_count()` |
+| Renderer | `app/src/renderer/effects.rs`: `Effects::draw(&mut Renderer, &Camera, &GrenadeEffects, blindness) -> u32` draws one translucent square per active smoke/fire/decoy (projected with `project_point(camera, world, width, height) -> Option<(x, y, depth)>` and `pixel_radius(...)`) plus the full-screen white blindness overlay, all in **one** `Draw2d` batch; colours `SMOKE_COLOR`, `FIRE_COLOR`, `DECOY_COLOR`, `BLIND_COLOR`; `DECOY_MARKER_RADIUS` 16 u and `MIN_EFFECT_RADIUS` 2 px |
+| Wiring | `pub mod grenade_effects;` plus the re-exports in `core/src/game/mod.rs`; `pub mod effects;` added to `app/src/renderer/mod.rs` (one line outside §7 of the card, as in `7b`/`7c-1`, recorded in the card Result). `main.rs` is outside §7, so the loop does not feed the table or draw the layer yet |
+| Tests | `core/tests/grenade_effects.rs` (7: HE fall-off and kill, flash angle/distance/recovery, smoke 18 s and vision block, fire 7 s and 7 pulses with a kill, decoy 15 s and distraction, fixed table caps and rejection counters, 1 000 ticks at **0** allocations), 3 unit tests in `grenade_effects.rs` and 3 in `renderer/effects.rs` (projection centre, behind/`NaN`, distance scaling) |
+| Not covered | Wiring in `main.rs`, a fuse (see `9a`), damage application to a player list and the host loop that carries it (`13d`), line-of-sight occlusion against the map, audio playback (`17`), particle or 3D shaders, `gl_smoke` block (the test file is outside §7) |
 
 ### M-9 — the 64 Hz loop, the input and the log file (implemented, repo `0.0.13`, 2026-12-06)
 

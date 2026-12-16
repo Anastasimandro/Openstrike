@@ -82,6 +82,22 @@ When a round ends:
 - Complete reset between rounds.
 - On the network: every client sees the same phase, score and timer.
 
+## 9. Implementation notes (`10a`)
+
+- `core/src/game/rounds.rs` owns the phase machine, the 64 Hz tick counters
+  and the score; it reads no wall clock and allocates nothing.
+- `Freeze` lasts 7 s (448 ticks). `Buy` lasts 20 s (1 280 ticks) and is the
+  first 20 s of the 1:55 round; `Active` lasts the remaining 95 s (6 080 ticks)
+  and a timeout with no planted bomb is `TimeExpired`, won by the CT.
+- `POST` lasts 5 s (320 ticks): **TUNING**, because `06` defines no `POST`
+  time. Recorded here, not in `06`.
+- The reset of players, grenades and the bomb is the `RoundReset` trait; the
+  host implements it with the systems that exist, and `NullReset` is the
+  documented no-op. The round machine resets its own timers, phase and result.
+- The host reports `ct_alive`, `t_alive`, `bomb_exploded` and `bomb_defused`
+  each tick and drains the fixed `RoundEvent` queue to send the reliable round
+  event. The host remains the authority.
+
 ## 8. Related documents
 
 - `06_REFERENCIA_GAME.md` — times, economy and results.

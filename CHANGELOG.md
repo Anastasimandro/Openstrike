@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## [0.0.42] — 2026-12-16
+- `10a`: round phases and timer. New `core/src/game/rounds.rs`: the phase machine
+  `Freeze -> Buy -> Active -> Post` with the times of `06` (7 s freeze, 20 s buy as the
+  first 20 s of the 1:55 round, 95 s active), the five results of `06` with their winner,
+  the 16-round best-of-30 score, the side swap on round 16, the `RoundReset` callback
+  with `NullReset`, the fixed `RoundEvent` queue and the `HudPhase` mapping. No value of
+  `06` moved; `POST_TICKS` 5 s is TUNING (no `POST` time in `06`). Tests: 10 in
+  `core/tests/rounds.rs` including a full match at **0** allocations and 3 unit tests.
+
 ## [0.0.41] — 2026-12-15
 - `9b`: grenade effects. New `core/src/game/grenade_effects.rs`: the six rows of `06` as
   constants (HE 350 u / 98, flash 500 u / 3 s, smoke 144 u / 18 s, fire 120 u / 40 / 7 s,

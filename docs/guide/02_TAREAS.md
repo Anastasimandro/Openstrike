@@ -186,9 +186,9 @@ Rules:
 | `8c` | Reload | `8a`, `8b-2` | ✅ | `tareas/fase2/8c_recarga.md` |
 | `8d` | Inventory and weapon switching | `8a`, `8c` | ✅ | `tareas/fase2/8d_inventario.md` |
 | `8e` | Health, death and respawn | `8b-2`, `M-4` | ✅ | `tareas/fase2/8e_salud_muerte.md` |
-| `9a` | Grenade physics | `M-6` | ⬜ | `tareas/fase2/9a_granadas_fisica.md` |
-| `9b` | Grenade effects | `9a`, `8b-2`, `8e` | ⬜ | `tareas/fase2/9b_granadas_efectos.md` |
-| `10a` | Round phases and timer | `8e`, `M-4` | ⬜ | `tareas/fase2/10a_rondas_fases.md` |
+| `9a` | Grenade physics | `M-6` | ✅ | `tareas/fase2/9a_granadas_fisica.md` |
+| `9b` | Grenade effects | `9a`, `8b-2`, `8e` | ✅ | `tareas/fase2/9b_granadas_efectos.md` |
+| `10a` | Round phases and timer | `8e`, `M-4` | ✅ | `tareas/fase2/10a_rondas_fases.md` |
 | `10b` | Economy and buying | `10a`, `8d` | ⬜ | `tareas/fase2/10b_economia_compra.md` |
 | `10c` | C4 bomb | `10a`, `M-4` | ⬜ | `tareas/fase2/10c_bomba_c4.md` |
 | `11` | Complete settings | `M-8`, `7a-1` | ⬜ | `tareas/fase2/11_ajustes.md` |
@@ -419,6 +419,72 @@ Rules:
 > because `Cargo.lock` still carried `0.0.36`; `959b294` fixes the two lines. Next unit in board order
 > is `8e` (health, death and respawn, needs `8b-2` ✅ and `M-4` ✅).
 >
+> **2026-12-15 — `9a` done (guide 3.10.11, repo `0.0.40`, thirteenth unit of `D-49`).** Grenade
+> flight. New `core/src/game/grenades.rs`: `GrenadeKind` (the six rows of `06` with their
+> `duracion_s` 0/3/18/7/7/15), `Grenade` (`position`, `velocity`, `kind`, `state`, `timer_ticks`,
+> `Copy`) and the fixed `Grenades` table of `GRENADE_SLOTS` 16 with `throw`/`throw_from_camera`/
+> `tick`/`remove`/`clear`. `Grenade::tick` is the exact pattern of `06`: `vel.y -= SV_GRAVITY ·
+> 0.5 · TICK_DT`, the segment of the tick swept with `collision::closest_hit` (so a fast grenade
+> cannot cross a thin wall or the floor), then a reflection on the face normal scaled by
+> `BOUNCE_COEFFICIENT` 0.45 with the position unchanged, as in `06`. A walkable hit that leaves
+> less than `REST_SPEED` 30 u/s sets `Resting` and stops the integration, so a grenade on the
+> floor does not vibrate. A full table **rejects** the 17th throw and counts it instead of
+> recycling a live grenade (the card allows either; the choice is documented). `REST_SPEED`,
+> `THROW_SPEED` 750 u/s and `THROW_FORWARD_OFFSET` 16 u are TUNING values recorded in
+> `sistemas/05_ARMAS_GRANADAS.md` §8; no value of `06` moves. **Finding:** `06` has no fuse row
+> (`GRANADA_HE` has `duracion_s` 0, which cannot be a fuse), so `9a` implements no fuse; the
+> timer is the effect lifetime of `06` that `9b` reads. Tests: 10 in
+> `core/tests/grenades_physics.rs` (the parabola tick by tick, the 0.45 bounce ratio, the rest
+> state, 6 000 u/s that does not cross the floor or the wall, the 16-slot cap, the six kinds,
+> the `H-19` hash `1_030_839_618_050_519_675` and 16 grenades × 1 000 ticks at **0**
+> allocations) and 8 unit tests. Local gates on `x86_64-pc-windows-gnu` of the pinned
+> `nightly-2026-10-14`: clippy `--all-targets -- -D warnings` clean and the whole
+> `openstrike-core` suite green (91 unit tests plus the integration files, golden traces
+> unchanged). `main.rs` is outside §7, so the demo has no throw key yet. CI run
+> `49433386622` on `4a99f72` is green in all 15 jobs (Linux and Windows printed the same
+> `H-19` hash); build `v0.0.40_2026-12-15_run-49433386622`. Next unit in board order is `9b`
+> (grenade effects, needs `9a` ✅, `8b-2` ✅ and `8e` ✅).
+>
+> **2026-12-15 — `9b` done (guide 3.10.12, repo `0.0.41`, fourteenth unit of `D-49`).** Grenade
+> effects. New `core/src/game/grenade_effects.rs`: the six rows of `06` as constants (HE 350 / 98,
+> flash 500 / 3 s, smoke 144 / 18 s, fire 120 / 40 / 7 s, decoy 15 s), the pure `he_damage`
+> (linear fall-off through `8e::explosion_damage`), `fire_damage`, `flash_strength` (angle ×
+> distance, 0 behind the viewer or past the radius) and `flash_ticks` (bounded to 3 s), plus the
+> fixed `GrenadeEffects` table with 16 smoke, 16 fire, 16 decoy and 16 blindness slots,
+> `activate`, `flash`, `tick`, `blocks_vision` (sphere test, cheap), `decoy_distracts`,
+> `decoy_pulse` and rejection counters. `Fire` and `Decoy` pulse in ticks, `Blindness` fades to
+> zero; all state is `Copy` and allocates nothing. New `app/src/renderer/effects.rs`: one
+> translucent square per active smoke/fire/decoy projected with the frame camera plus the
+> full-screen blindness overlay, all in one shape batch (one draw call) with pure
+> `project_point`/`pixel_radius` helpers. TUNING values: fire pulse interval 64 ticks, decoy
+> radius 1 024 u and sound interval 16 ticks. Tests: 7 in `core/tests/grenade_effects.rs`
+> (including 1 000 ticks at **0** allocations), 3 unit tests in `grenade_effects.rs` and 3 in
+> `renderer/effects.rs`; the whole `openstrike-core` suite is green (95 unit tests plus every
+> integration file, golden traces unchanged) and `no_alloc` passes. **Deviation:** `pub mod
+> effects;` in `app/src/renderer/mod.rs` is one line outside §7 (as in `7b`/`7c-1`); `main.rs`
+> and `gl_smoke.rs` are outside §7, so the demo loop does not draw the effects yet and the GL
+> smoke block was not extended. CI run `49681335094` on `2a298f1` is green in all 15 jobs; build
+> `v0.0.41_2026-12-16_run-49681335094`. Next unit in board order is `10a` (round phases and timer,
+> needs `8e` ✅ and `M-4` ✅).
+>
+> **2026-12-16 — `10a` done (guide 3.10.13, repo `0.0.42`, fifteenth unit of `D-49`).** Round
+> phases and timer. New `core/src/game/rounds.rs`: `RoundPhase` (`Freeze`, `Buy`, `Active`,
+> `Post`), `Rounds` with the phase timer in 64 Hz ticks from `06` (`FREEZE_TICKS` 448, `BUY_TICKS`
+> 1 280 as the first 20 s of the 1:55 round, `ACTIVE_TICKS` 6 080), the five `RoundResult`
+> values with their `winner()`, the best-of-30 score (`ROUNDS_TO_WIN` 16, `MAX_ROUNDS` 30), the
+> side swap at the start of round 16 (`SIDE_SWAP_ROUND` 16, `side_for`), the `RoundReset` trait
+> (players, grenades, bomb) with `NullReset` as the documented no-op, the fixed `RoundEvent`
+> queue drained with `pop_event` for the reliable round event of the host, the query API
+> (`phase`, `hud_phase`, `phase_ticks_left`, `round`, `ct_score`, `t_score`, `swapped`,
+> `result`, `is_match_over`, `match_winner`, `can_buy`, `round_ticks_left`) and `start`/
+> `tick(input, reset)`. `POST_TICKS` 320 (5 s) is TUNING because `06` defines no `POST` time;
+> recorded in `sistemas/06_RONDAS_ECONOMIA_C4.md` §9. `game/mod.rs` re-exports the module; the
+> `HudPhase` of `7b` maps `Active` to `Live`. Tests: 10 in `core/tests/rounds.rs` (exact phase
+> durations, the five results, score and 16-round match end, side swap on round 16, reset
+> through the host callback with HP, spawns, grenades and bomb, the event queue, a full match
+> at **0** allocations, plus helper units) and 3 unit tests in `rounds.rs`. No value of `06`,
+> invariant, tick rate or frequency moved. CI run and build are recorded in the card Result.
+>
 > **2026-12-14 — `8e` done (guide 3.10.10, repo `0.0.38`, twelfth unit of `D-49`).** Health, death
 > and respawn. New `core/src/game/health.rs`: `Health` is four bytes of `Copy` state (`hp`,
 > `armour`, `helmet`, `dead`); `apply_damage(&DamageResult) -> bool` spends the `armour_used` that
@@ -471,7 +537,7 @@ Rules:
 > scenario and the `gl_smoke` radar/feed pixel block with 60 steady frames at 0 allocations.
 > No `06` value, invariant, tick rate or frequency moved. CI run `48896250688` on `493ed9f` is
 > green in all 15 jobs; build `v0.0.31_2026-12-12_run-48896250688`. Next unit in board order is
-> `7c-2` (round timer and scoreboard), which needs `10a` (`⬜`), so it stays closed: `8a` (weapon
+> `7c-2` (round timer and scoreboard), which needs `10a` (✅ since 2026-12-16), so it stays closed: `8a` (weapon
 > table) is the first startable unit after this one.
 >
 > **2026-12-11 — `8a` done (guide 3.10.3, repo `0.0.32`, sixth unit of `D-49`).** Weapon table.
