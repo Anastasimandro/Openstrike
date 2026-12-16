@@ -221,7 +221,7 @@ pub trait RoundReset {
     ///
     /// The host walks its players, uses [`Rounds::side_for`] to know the side
     /// after the swap, and respawns each one on its spawn point (`8e`).
-    fn reset_players(&mut self, start: &RoundStart);
+    fn reset_players(&mut self, start: RoundStart);
 
     /// Clears every live grenade and its effect (`9a`, `9b`); default no-op.
     fn clear_grenades(&mut self) {}
@@ -235,7 +235,7 @@ pub trait RoundReset {
 pub struct NullReset;
 
 impl RoundReset for NullReset {
-    fn reset_players(&mut self, _start: &RoundStart) {}
+    fn reset_players(&mut self, _start: RoundStart) {}
 }
 
 /// Kind of a round event sent to the HUD and the network.
@@ -287,7 +287,7 @@ pub struct RoundEvent {
 /// It holds the phase, the phase timer, the round number, both scores, the
 /// swap flag and the result of the last round. Every field is `Copy` and the
 /// event queue is a fixed array, so the 64 Hz tick never allocates.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rounds {
     phase: RoundPhase,
     ticks_left: u32,
@@ -338,7 +338,7 @@ impl Rounds {
             round: self.round,
             swapped: self.swapped,
         };
-        reset.reset_players(&begin);
+        reset.reset_players(begin);
         self.push_event(RoundEventKind::RoundStarted, None);
     }
 
@@ -560,7 +560,7 @@ impl Rounds {
             round: self.round,
             swapped: self.swapped,
         };
-        reset.reset_players(&begin);
+        reset.reset_players(begin);
         self.push_event(RoundEventKind::RoundStarted, None);
         if swapped_now {
             self.push_event(RoundEventKind::SideSwapped, None);

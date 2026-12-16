@@ -74,7 +74,7 @@ impl TestHost {
 }
 
 impl RoundReset for TestHost {
-    fn reset_players(&mut self, start: &RoundStart) {
+    fn reset_players(&mut self, start: RoundStart) {
         self.resets += 1;
         if start.swapped {
             self.swaps += 1;
