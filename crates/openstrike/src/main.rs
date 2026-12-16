@@ -1323,9 +1323,11 @@ mod tests {
 
     #[test]
     fn the_sensitivity_and_the_inversion_of_11_move_the_view() {
-        let mut settings = Settings::default();
-        settings.sensitivity = 0.3;
-        settings.invert_y = true;
+        let settings = Settings {
+            sensitivity: 0.3,
+            invert_y: true,
+            ..Settings::default()
+        };
         let mut input = InputState::default();
         let mut look = Look::default();
         input.add_mouse(10, -20);

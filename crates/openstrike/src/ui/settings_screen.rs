@@ -144,12 +144,9 @@ impl SettingsTab {
     #[must_use]
     pub const fn rows(self) -> usize {
         match self {
-            Self::Video => 3,
             Self::Audio => 2,
-            Self::Mouse => 3,
             Self::Keys => Action::COUNT,
-            Self::Crosshair => 3,
-            Self::Network => 3,
+            Self::Video | Self::Mouse | Self::Crosshair | Self::Network => 3,
         }
     }
 
@@ -310,13 +307,16 @@ fn on_off(value: bool) -> &'static str {
 }
 
 /// Sensitivity with two decimals (`0.15`), built without `format!`.
+// The value is finite and clamped to 0..=1 by `normalize`, so the rounded
+// hundredths are a small non-negative integer that fits `u32` exactly.
+#[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
 fn format_sensitivity(sensitivity: f32, out: &mut FixedStr<SETTINGS_VALUE_MAX>) {
     let value = if sensitivity.is_finite() {
-        sensitivity.max(0.0)
+        sensitivity.clamp(0.0, 1.0)
     } else {
         0.0
     };
-    let hundredths = (value * 100.0 + 0.5) as u32;
+    let hundredths = value.mul_add(100.0, 0.5) as u32;
     push_u32(out, hundredths / 100);
     let _ = out.push_char('.');
     let fraction = hundredths % 100;
@@ -501,7 +501,7 @@ impl SettingsScreen {
     ///
     /// The result always stays inside the valid ranges of `settings`, so the
     /// screen can never produce a file that validation would reset.
-    pub fn adjust(&mut self, settings: &mut Settings, direction: i32) {
+    pub fn adjust(&self, settings: &mut Settings, direction: i32) {
         let forward = direction >= 0;
         match (self.tab, self.selection) {
             (SettingsTab::Video, 0) => {
@@ -590,15 +590,15 @@ impl SettingsScreen {
         let _ = title.push_str("SETTINGS");
         let mut value = FixedStr::<SETTINGS_VALUE_MAX>::new();
         let mut lines = [FixedStr::<SETTINGS_LINE_MAX>::new(); Action::COUNT];
-        for index in 0..rows {
+        for (index, line_buf) in lines.iter_mut().enumerate().take(rows) {
             let label = row_label(self.tab, index);
             let rebinding_here =
                 self.tab == SettingsTab::Keys && self.rebinding == Action::ALL.get(index).copied();
             if rebinding_here {
-                let _ = line(label, "press a key", &mut lines[index]);
+                let _ = line(label, "press a key", line_buf);
             } else {
                 let text = value_text(settings, self.tab, index, &mut value);
-                let _ = line(label, text, &mut lines[index]);
+                let _ = line(label, text, line_buf);
             }
         }
 
@@ -637,19 +637,14 @@ impl SettingsScreen {
             let x = (index as f32).mul_add(SETTINGS_TAB_WIDTH, layout.tabs_origin.0 + 4.0);
             let _ = renderer.draw_text(entry.label(), px(x), px(layout.tabs_origin.1), color);
         }
-        for index in 0..rows {
+        for (index, line_buf) in lines.iter().enumerate().take(rows) {
             let y = (index as f32).mul_add(SETTINGS_ROW_HEIGHT, layout.rows_origin.1);
             let color = if index == self.selection {
                 SETTINGS_TEXT
             } else {
                 SETTINGS_DIM
             };
-            let _ = renderer.draw_text(
-                lines[index].as_str(),
-                px(layout.rows_origin.0),
-                px(y),
-                color,
-            );
+            let _ = renderer.draw_text(line_buf.as_str(), px(layout.rows_origin.0), px(y), color);
         }
 
         renderer.draw_calls().saturating_sub(calls_before)
@@ -718,9 +713,9 @@ mod tests {
         let mut value = FixedStr::<SETTINGS_VALUE_MAX>::new();
         for tab in SettingsTab::ALL {
             for index in 0..tab.rows() {
-                assert!(!row_label(tab, index).is_empty());
+                assert_ne!(row_label(tab, index), "");
                 let text = value_text(&settings, tab, index, &mut value);
-                assert!(!text.is_empty(), "{tab:?} row {index} has no value");
+                assert_ne!(text, "", "{tab:?} row {index} has no value");
             }
             assert_eq!(row_label(tab, tab.rows()), "");
             assert_eq!(value_text(&settings, tab, 99, &mut value), "");
@@ -796,7 +791,7 @@ mod tests {
             );
             // All six tabs fit inside the panel width.
             let tabs_right =
-                layout.tabs_origin.0 + (SettingsTab::ALL.len() as f32) * SETTINGS_TAB_WIDTH;
+                (SettingsTab::ALL.len() as f32).mul_add(SETTINGS_TAB_WIDTH, layout.tabs_origin.0);
             assert!(tabs_right <= x + w);
         }
     }

@@ -493,7 +493,10 @@ impl Drop for Renderer {
 // Window sizes are far below 2^24, so the conversion is exact.
 #[allow(clippy::cast_precision_loss)]
 fn aspect_ratio(width: u32, height: u32) -> f32 {
-    width as f32 / height.max(1) as f32
+    if width == 0 || height == 0 {
+        return 1.0;
+    }
+    width as f32 / height as f32
 }
 
 /// Perspective projection of the world frame for a drawable size.
