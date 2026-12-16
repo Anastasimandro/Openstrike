@@ -108,6 +108,20 @@ wiring the state in the game loop stays pending.
 - Global state machine MENU ↔ GAME.
 - Do not load the full game map if unnecessary; use a light scene.
 
+**Implemented in `12a` (repo `0.0.48`).** `app/src/ui/state.rs` holds `AppState`
+(`Menu` default, `Game`) and `StateEvent` (`StartGame`, `ReturnToMenu`) with an `apply`
+that ignores unrelated or repeated events. `app/src/ui/menu_scene.rs` holds `MenuScene`:
+an allocation-free orbit (radius 100, height 96 around `(0, 40, 0)`, 6°/s through
+`openstrike_core::math`) whose `camera()` always looks at the centre and whose `update`
+clamps bad steps to `MENU_MAX_STEP_S` (0.25 s) and wraps at 360°. The scene is the light
+map `assets/maps/menu_scene.json` (8 faces, 66 vertices, 8 materials), loaded through the
+existing loader and renderer under `MENU_SCENE_DRAW_CALL_BUDGET` (10). `main.rs` starts in
+`Menu` with only that map loaded and no simulation; `Enter`/`Space` loads the complete game
+map and `Simulation` on the first `Menu -> Game`, `Backspace` drops it and reloads the menu
+map, and `Menu` ticks no physics or network and draws no HUD. The 64 Hz loop, settings
+screen, HUD and F3 panel stay in `Game`. Buttons and the Play/Settings/Credits/Quit panel
+arrive with `12b`.
+
 ## 7. Multiplayer menu (12c)
 
 - Create match (host) and join by IP/port.

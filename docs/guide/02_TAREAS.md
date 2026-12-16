@@ -192,7 +192,7 @@ Rules:
 | `10b` | Economy and buying | `10a`, `8d` | ✅ | `tareas/fase2/10b_economia_compra.md` |
 | `10c` | C4 bomb | `10a`, `M-4` | ✅ | `tareas/fase2/10c_bomba_c4.md` |
 | `11` | Complete settings | `M-8`, `7a-1` | ✅ | `tareas/fase2/11_ajustes.md` |
-| `12a` | 3D menu scene | `M-7`, `7a-1` | ⬜ | `tareas/fase2/12a_menu_escena.md` |
+| `12a` | 3D menu scene | `M-7`, `7a-1` | ✅ | `tareas/fase2/12a_menu_escena.md` |
 | `12b` | Menu UI | `12a`, `11`, `7a-1`, `7a-2` | ⬜ | `tareas/fase2/12b_menu_ui.md` |
 | `12c` | Multiplayer menu | `12b`, `13a-3` | ⬜ | `tareas/fase2/12c_menu_multiplayer.md` |
 
@@ -544,6 +544,25 @@ Rules:
 > `06`, invariant, tick rate or frequency moved. CI run `49835490228` green; build
 > `v0.0.47_2026-12-16_run-49835490228`. Next unit in board order is `12a` (3D menu
 > scene, needs `M-7` ✅ and `7a-1` ✅).
+>
+> **2026-12-16 — `12a` done (guide 3.10.18, repo `0.0.48`, nineteenth unit of `D-49`).**
+> 3D menu scene. New `app/src/ui/state.rs`: `AppState` (`Menu` default ↔ `Game`) with
+> `StateEvent::StartGame`/`ReturnToMenu` and an `apply` that ignores unrelated or repeated
+> events. New `app/src/ui/menu_scene.rs`: `MenuScene` with an allocation-free frame-time
+> orbital camera (radius 100, height 96 around `(0, 40, 0)`, 6°/s via `openstrike_core::math`,
+> steps clamped to 0.25 s, wrapped at 360°) under `MENU_SCENE_DRAW_CALL_BUDGET` 10 and
+> `MENU_SCENE_PATH` `assets/maps/menu_scene.json`. New light map `assets/maps/menu_scene.json`
+> (8 faces, 66 vertices, 8 materials). `main.rs` starts in `Menu` with only the menu map
+> loaded and no simulation; `Enter`/`Space` lazy-loads the complete game map and `Simulation`
+> on `Menu -> Game`, `Backspace` drops it and reloads the menu map; `Menu` runs no ticks and
+> draws only the orbital scene, while `Game` keeps the 64 Hz loop, HUD, settings and F3.
+> Tests: 2 unit tests each in `state.rs` and `menu_scene.rs`; `gl_smoke` menu block (lighter
+> than the test room, budget respected, 60 frames at 0 allocations, motion, pixels, state
+> both ways); `menu_scene.json` in `map_validation`. `gl_smoke.rs` and `map_validation.rs`
+> are recorded as outside-§7 deviations in the card Result. No value of `06`, invariant,
+> tick rate or frequency moved. CI run `49850107031` green on `2ee1486`; build
+> `v0.0.48_2026-12-16_run-49850107031`. Next unit in board order is `12b` (menu UI, needs
+> `12a` ✅, `11` ✅, `7a-1` ✅ and `7a-2` ✅).
 >
 > **2026-12-16 — `10a` done (guide 3.10.13, repo `0.0.42`, fifteenth unit of `D-49`).** Round
 > phases and timer. New `core/src/game/rounds.rs`: `RoundPhase` (`Freeze`, `Buy`, `Active`,

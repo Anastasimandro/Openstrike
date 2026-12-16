@@ -129,6 +129,9 @@ Openstrike/
 | `core/src/settings.rs` (persistent settings: parser, validation, save/load, key table), `core/tests/settings.rs` | ✅ created | `11` |
 | `app/src/ui/settings_screen.rs` (settings panel over the game, six tabs, one shape batch) | ✅ created | `11` |
 | `fuzz/fuzz_targets/fuzz_settings.rs` + `fuzz/corpus/fuzz_settings/*` | ✅ created | `11` |
+| `app/src/ui/state.rs` (global `AppState` Menu ↔ Game, `StateEvent`, transitions) | ✅ created | `12a` |
+| `app/src/ui/menu_scene.rs` (`MenuScene` orbital camera, deterministic trig, no-tick update) | ✅ created | `12a` |
+| `assets/maps/menu_scene.json` (light menu scene in the map format), `app/tests/gl_smoke.rs` menu block, `core/tests/map_validation.rs` embedded entry | ✅ created / edited | `12a` |
 | `assets/fonts/{Rajdhani-Regular.ttf,OFL.txt,CREDITS.md}` (OFL 1.1 font, credited and hash-pinned) | ✅ created | `7a-1` |
 | `app/src/main.rs` (64 Hz loop, input, logger, `--version`, `--selftest`) | ✅ | `M-9` |
 | `app/src/platform/file_log.rs` (log file + panic hook) | ✅ | `M-9` |
@@ -509,6 +512,19 @@ Openstrike/
 | Wiring | `pub mod game;` in `core/src/lib.rs` (outside §7 of the card; one line, like `7b`/`7c-1`/`8c`/`8d`) and `core/src/game/mod.rs` with the `health` module and its re-exports. `main.rs` is outside §7, so the demo loop still draws `HudState::stub()` |
 | Tests | `core/tests/health.rs` (8: the HP drop and the death at 0, the armour absorbed and spent (AK 36 → 25 HP, 94 armour), the helmet lost with the armour, the dead player that cannot move/shoot/buy, the spawn of both teams and the untouched state on a missing index, 100/100 on the HUD and the flash, the fall curve that ignores armour, 1 000 hits at **0** allocations, plus the determinism and the saturation test) and 8 unit tests in `health.rs` (the fresh player, the single death report, the helmet, the fall curve, the explosion curve, the HUD scale, the hit and the flash, the 4 B state) |
 | Not covered | Fall speed wiring in the physics (`13b-2`); the respawn timer and the round reset (`10a`); the economy of the armour (`10b`); the grenade and C4 entities (`9a`, `9b`, `10c`); the spectator camera (`15`); the death event of the network (`13d-1`); weapon drop (`8f`, v1.1) |
+
+### 12a — 3D menu scene (implemented, repo `0.0.48`, 2026-12-16)
+
+| Item | Real API / value |
+|---|---|
+| `ui::state::AppState` | `Menu` (default) / `Game`; `is_menu()`, `is_game()`, `apply(StateEvent) -> bool` (returns whether the state changed) |
+| `ui::state::StateEvent` | `StartGame`, `ReturnToMenu`; `Menu + StartGame -> Game`, `Game + ReturnToMenu -> Menu`; unrelated or repeated events are ignored (`false`) |
+| `ui::menu_scene::MenuScene` | `Copy` struct with `angle_deg: f32`; `new()`, `update(dt_seconds)` (clamps negative and non-finite steps to 0 and positive steps to `MENU_MAX_STEP_S`, wraps at 360°), `camera() -> Camera` (eye on the orbit looking at `MENU_ORBIT_CENTER`, yaw/pitch through `openstrike_core::math`) |
+| Constants | `MENU_SCENE_PATH` `assets/maps/menu_scene.json`; `MENU_SCENE_DRAW_CALL_BUDGET` 10; `MENU_ORBIT_CENTER` (0, 40, 0); `MENU_ORBIT_RADIUS` 100; `MENU_ORBIT_HEIGHT` 96; `MENU_ORBIT_SPEED_DEG_PER_S` 6 (one turn per minute); `MENU_MAX_STEP_S` 0.25 |
+| `assets/maps/menu_scene.json` | Light scene in the map format: 8 faces / 66 vertices / 8 textures (floor, four walls, box top/side, ramp), metadata valid for `map_validation`, fewer faces and vertices than the test room |
+| `main.rs` | Starts in `Menu` loading only `menu_scene.json` into the renderer and no simulation; `Enter`/`Space` in `Menu` calls `load_simulation(TEST_ROOM)` (owns `Box<Map>`, `Broadphase`, `PhysPlayer`) and loads the game map; `Backspace` in `Game` drops the simulation and reloads the menu map; transitions reset input/look/clock/inventory/HUD and relative mouse; `Menu` runs no simulation ticks and advances the orbit with `clock.frame_ms() / 1_000.0`, drawing only `renderer.draw_frame(&menu.camera(), 0.0)`; `Game` keeps the 64 Hz accumulator, ticks, interpolated camera, HUD, settings and F3 telemetry/debug panel; ESC settings screen opens only in `Game` |
+| Tests | 2 unit tests in `state.rs` (start in Menu and both transitions; unrelated events ignored); 2 in `menu_scene.rs` (orbit keeps looking at centre; clamps and wraps); `gl_smoke` menu block (loads and validates `menu_scene.json`, lighter than the test room, batches/draw calls inside the budget, 60 steady frames at 0 allocations, camera moves, non-clear pixels > 25 %, state machine both ways); `map_validation` includes `menu_scene.json` |
+| Deviations / findings | `crates/openstrike/tests/gl_smoke.rs` and `crates/openstrike-core/tests/map_validation.rs` are outside §7 of the card but required by §11 / the embedded-map registry (recorded in the card Result); no buttons or text in the menu yet (`12b`); the debug panel and F3 telemetry stay `Game`-only |
 
 ### 11 — complete settings (implemented, repo `0.0.47`, 2026-12-16)
 
