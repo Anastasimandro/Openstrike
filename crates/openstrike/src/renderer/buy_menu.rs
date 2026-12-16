@@ -134,9 +134,8 @@ impl BuyMenuLayout {
         let height_f = size.1 as f32;
         let left = BUY_MENU_LEFT.min((width_f - BUY_MENU_WIDTH).max(0.0));
         let rows = rows.min(BUY_LIST_MAX);
-        let panel_height = BUY_MENU_PADDING.mul_add(2.0, BUY_MENU_TITLE_HEIGHT)
-            + BUY_MENU_TABS_HEIGHT
-            + rows as f32 * BUY_MENU_ROW_HEIGHT;
+        let header = BUY_MENU_PADDING.mul_add(2.0, BUY_MENU_TITLE_HEIGHT) + BUY_MENU_TABS_HEIGHT;
+        let panel_height = (rows as f32).mul_add(BUY_MENU_ROW_HEIGHT, header);
         let top = ((height_f - panel_height) / 2.0).max(BUY_MENU_MARGIN);
         let tabs_x = left + BUY_MENU_PADDING;
         let tabs_y = top + BUY_MENU_PADDING + BUY_MENU_TITLE_HEIGHT;
@@ -149,7 +148,7 @@ impl BuyMenuLayout {
             size,
             panel: rect_quad(left, top, BUY_MENU_WIDTH, panel_height),
             active_tab: rect_quad(
-                tabs_x + tab_index * BUY_MENU_TAB_WIDTH,
+                tab_index.mul_add(BUY_MENU_TAB_WIDTH, tabs_x),
                 tabs_y,
                 BUY_MENU_TAB_WIDTH,
                 20.0,
@@ -157,7 +156,7 @@ impl BuyMenuLayout {
             selected_row: rect_quad(
                 left + BUY_MENU_PADDING,
                 rows_y,
-                BUY_MENU_WIDTH - 2.0 * BUY_MENU_PADDING,
+                BUY_MENU_WIDTH - (BUY_MENU_PADDING + BUY_MENU_PADDING),
                 BUY_MENU_ROW_HEIGHT,
             ),
             title_text: (left + BUY_MENU_PADDING, top + BUY_MENU_PADDING),
@@ -345,7 +344,7 @@ impl BuyMenu {
             if rows > 0 {
                 shapes.rect(
                     sel_x,
-                    sel_y + self.selection as f32 * BUY_MENU_ROW_HEIGHT,
+                    (self.selection as f32).mul_add(BUY_MENU_ROW_HEIGHT, sel_y),
                     sel_w,
                     sel_h,
                     BUY_MENU_HIGHLIGHT,
@@ -372,7 +371,7 @@ impl BuyMenu {
             } else {
                 BUY_MENU_TAB_DIM
             };
-            let x = layout.tabs_origin.0 + index as f32 * BUY_MENU_TAB_WIDTH + 4.0;
+            let x = (index as f32).mul_add(BUY_MENU_TAB_WIDTH, layout.tabs_origin.0 + 4.0);
             let _ = renderer.draw_text(category.label(), px(x), px(layout.tabs_origin.1), color);
         }
         for index in 0..rows {
@@ -381,7 +380,7 @@ impl BuyMenu {
             } else {
                 BUY_MENU_TEXT
             };
-            let y = layout.rows_origin.1 + index as f32 * BUY_MENU_ROW_HEIGHT;
+            let y = (index as f32).mul_add(BUY_MENU_ROW_HEIGHT, layout.rows_origin.1);
             let _ = renderer.draw_text(
                 lines[index].as_str(),
                 px(layout.rows_origin.0),
