@@ -285,8 +285,8 @@ pub struct RoundEvent {
 /// The round state machine of one match (`10a`).
 ///
 /// It holds the phase, the phase timer, the round number, both scores, the
-/// swap flag and the result of the last round. Every field is `Copy` and the
-/// event queue is a fixed array, so the 64 Hz tick never allocates.
+/// swap flag and the result of the last round. Its state is plain values and
+/// the event queue is a fixed array, so the 64 Hz tick never allocates.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rounds {
     phase: RoundPhase,
@@ -548,10 +548,9 @@ impl Rounds {
             return;
         }
         self.round += 1;
-        let mut swapped_now = false;
-        if self.round == SIDE_SWAP_ROUND {
+        let swapped_now = self.round == SIDE_SWAP_ROUND;
+        if swapped_now {
             self.swapped = !self.swapped;
-            swapped_now = true;
         }
         self.result = None;
         self.phase = RoundPhase::Freeze;
@@ -617,7 +616,7 @@ mod tests {
         assert_eq!(RoundPhase::Buy.hud_phase(), HudPhase::Buy);
         assert_eq!(RoundPhase::Active.hud_phase(), HudPhase::Live);
         assert_eq!(RoundPhase::Post.hud_phase(), HudPhase::Post);
-        let mut rounds = Rounds::new();
+        let rounds = Rounds::new();
         assert_eq!(rounds.hud_phase(), HudPhase::Freeze);
         assert_eq!(rounds, Rounds::default());
     }

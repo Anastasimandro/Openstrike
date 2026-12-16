@@ -270,7 +270,7 @@ fn the_score_advances_and_sixteen_rounds_win_the_match() {
     for _ in 0..(POST_TICKS * 2) {
         rounds.tick(RoundInput::alive(2, 2), &mut reset);
     }
-    assert_eq!(rounds.round(), ROUNDS_TO_WIN);
+    assert_eq!(rounds.round(), u16::from(ROUNDS_TO_WIN));
     assert_eq!(rounds.phase(), RoundPhase::Post);
 }
 
@@ -401,7 +401,7 @@ fn the_event_queue_reports_phase_round_swap_and_match_end() {
     assert!(saw_match_end, "the last round must emit MatchEnded");
     assert_eq!(
         rounds.round(),
-        ROUNDS_TO_WIN,
+        u16::from(ROUNDS_TO_WIN),
         "sixteen CT wins end it early"
     );
     assert!(rounds.ct_score() + rounds.t_score() <= MAX_ROUNDS as u8);
@@ -412,7 +412,8 @@ fn the_event_queue_reports_phase_round_swap_and_match_end() {
 fn the_round_tick_allocates_nothing() {
     let mut rounds = Rounds::new();
     let mut reset = NullReset;
-    let events = assert_no_alloc(|| {
+    let mut drained = 0_usize;
+    assert_no_alloc(|| {
         rounds.start(&mut reset);
         while !rounds.is_match_over() {
             rounds.tick(RoundInput::alive(2, 0), &mut reset);
@@ -422,16 +423,16 @@ fn the_round_tick_allocates_nothing() {
                 guard += 1;
                 assert!(guard < 2_000);
             }
-            while rounds.pop_event().is_some() {}
+            while rounds.pop_event().is_some() {
+                drained += 1;
+            }
         }
         // Drain the last events as well.
-        let mut drained = 0_usize;
         while rounds.pop_event().is_some() {
             drained += 1;
         }
-        drained
     });
-    assert!(events > 0, "events were produced and drained");
+    assert!(drained > 0, "events were produced and drained");
     assert!(rounds.is_match_over());
     assert_eq!(rounds.match_winner(), Some(Team::Ct));
 }
