@@ -120,14 +120,19 @@ fn tick_until_phase(rounds: &mut Rounds, target: RoundPhase) -> u32 {
     ticks
 }
 
-/// Ends the current round with an elimination of the Terrorists and ticks
-/// through `Post` into the next round. Elimination is ignored during `Freeze`,
-/// so the loop waits for `Buy` first.
-fn finish_round(rounds: &mut Rounds) -> u32 {
+/// Ends the current round with an elimination and ticks through `Post` into
+/// the next round. Elimination is ignored during `Freeze`, so the loop waits
+/// for `Buy` first. `t_wins` picks who eliminates the other team.
+fn finish_round_for(rounds: &mut Rounds, t_wins: bool) -> u32 {
     let mut reset = NullReset;
+    let alive = if t_wins {
+        RoundInput::alive(0, 2)
+    } else {
+        RoundInput::alive(2, 0)
+    };
     let mut ticks = 0_u32;
     while rounds.phase() != RoundPhase::Post && !rounds.is_match_over() {
-        rounds.tick(RoundInput::alive(2, 0), &mut reset);
+        rounds.tick(alive, &mut reset);
         ticks += 1;
         assert!(ticks < 2_000, "the round never ended");
     }
@@ -138,6 +143,11 @@ fn finish_round(rounds: &mut Rounds) -> u32 {
         assert!(ticks < 2_000, "the next round never came");
     }
     ticks
+}
+
+/// Ends the current round with an elimination of the Terrorists.
+fn finish_round(rounds: &mut Rounds) -> u32 {
+    finish_round_for(rounds, false)
 }
 
 /// Each phase lasts its exact number of ticks and transitions only once.
@@ -282,10 +292,11 @@ fn the_sides_swap_on_round_sixteen() {
     let mut rounds = Rounds::new();
     let mut reset = NullReset;
     rounds.start(&mut reset);
-    for _ in 1..SIDE_SWAP_ROUND {
+    for round in 1..SIDE_SWAP_ROUND {
         assert!(!rounds.swapped());
         assert_eq!(rounds.side_for(Team::Ct), Team::Ct);
-        finish_round(&mut rounds);
+        // Alternate the winner so neither team reaches 16 before round 16.
+        finish_round_for(&mut rounds, round % 2 == 0);
     }
     assert_eq!(rounds.round(), SIDE_SWAP_ROUND);
     assert!(rounds.swapped(), "round 16 is the side swap");
@@ -312,8 +323,10 @@ fn the_reset_leaves_a_clean_state_for_the_next_round() {
     assert!(!host.bomb_planted);
 
     // Dirty the world in the middle of round 1.
-    let mut reset = NullReset;
-    tick_until_phase(&mut rounds, RoundPhase::Active);
+    for _ in 0..(FREEZE_TICKS + BUY_TICKS) {
+        rounds.tick(RoundInput::alive(2, 2), &mut host);
+    }
+    assert_eq!(rounds.phase(), RoundPhase::Active);
     assert!(host.health[0].take_damage(u16::from(HEALTH_MAX)));
     host.pos[0] = Vec3::new(99.0, 99.0, 99.0);
     host.health[1] = Health::with_armour(40, true);
@@ -324,7 +337,7 @@ fn the_reset_leaves_a_clean_state_for_the_next_round() {
         bomb_exploded: true,
         ..RoundInput::alive(2, 2)
     };
-    rounds.tick(bomb, &mut reset);
+    rounds.tick(bomb, &mut host);
     assert_eq!(host.grenades_live, 0);
     assert!(!host.bomb_planted);
     assert_eq!(host.cleared_grenades, 1);
@@ -332,7 +345,7 @@ fn the_reset_leaves_a_clean_state_for_the_next_round() {
 
     // Post ends: the next round resets every player.
     for _ in 0..POST_TICKS {
-        rounds.tick(RoundInput::alive(2, 2), &mut reset);
+        rounds.tick(RoundInput::alive(2, 2), &mut host);
     }
     assert_eq!(rounds.round(), 2);
     assert_eq!(rounds.phase(), RoundPhase::Freeze);
