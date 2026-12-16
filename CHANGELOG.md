@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## [0.0.41] — 2026-12-15
+- `9b`: grenade effects. New `core/src/game/grenade_effects.rs`: the six rows of `06` as
+  constants (HE 350 u / 98, flash 500 u / 3 s, smoke 144 u / 18 s, fire 120 u / 40 / 7 s,
+  decoy 15 s), the pure `he_damage` (linear fall-off through `8e::explosion_damage`),
+  `fire_damage`, `flash_strength` (angle × distance, 0 behind the viewer or past the radius)
+  and `flash_ticks` (bounded to 3 s), plus the fixed `GrenadeEffects` table of 16 smoke,
+  16 fire, 16 decoy and 16 blindness slots with `activate`, `flash`, `tick`, `blocks_vision`
+  (sphere test, cheap), `decoy_distracts`, `decoy_pulse` and rejection counters. `Fire` and
+  `Decoy` pulse in ticks, `Blindness` fades to zero, and all state is `Copy` with no
+  allocation. TUNING values: fire pulse interval 64 ticks, decoy radius 1 024 u and sound
+  interval 16 ticks. New `app/src/renderer/effects.rs`: one translucent square per active
+  smoke/fire/decoy projected with the frame camera plus the full-screen blindness overlay,
+  all in one shape batch (one draw call) with pure `project_point`/`pixel_radius` helpers.
+  Tests: `core/tests/grenade_effects.rs` (7, including 1 000 ticks at 0 allocations), 3 unit
+  tests in `grenade_effects.rs` and 3 in `renderer/effects.rs`. No value of `06`, invariant,
+  tick rate or frequency moved.
+
 ## [0.0.40] — 2026-12-15
 - `9a`: grenade flight. New `core/src/game/grenades.rs`: `GrenadeKind` holds the six rows of
   `06` with their `duracion_s` (0/3/18/7/7/15), `Grenade` is the `Copy` state of one grenade

@@ -41,6 +41,7 @@
 pub mod batch;
 pub mod debug_panel;
 pub mod draw2d;
+pub mod effects;
 pub mod hud;
 pub mod radar;
 pub mod text;
