@@ -484,8 +484,9 @@ Rules:
 > unchanged, and the timer following the freeze → buy countdown without restarting; one layout
 > test in `hud.rs`; the `openstrike-core` suite and `no_alloc` are green. `main.rs` is outside
 > §7, so the game loop does not call `read_rounds` yet and the C4 fields stay with `10c`. CI run
-> `<pending>`; build `<pending>`. Next unit in board order is `10b` (economy and buying, needs
-> `10a` ✅ and `8d` ✅).
+> `49759520671` on `1b0794c` is green in all 15 jobs; build
+> `v0.0.43_2026-12-16_run-49759520671`. Next unit in board order is `10b` (economy and buying,
+> needs `10a` ✅ and `8d` ✅).
 >
 > **2026-12-16 — `10a` done (guide 3.10.13, repo `0.0.42`, fifteenth unit of `D-49`).** Round
 > phases and timer. New `core/src/game/rounds.rs`: `RoundPhase` (`Freeze`, `Buy`, `Active`,

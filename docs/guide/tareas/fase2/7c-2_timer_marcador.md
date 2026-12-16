@@ -89,8 +89,8 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 
 ## 16. Result
 
-- Commit: `<pending>` (repo `0.0.43`).
-- CI run: `<pending>`.
+- Commit: `1b0794c` (repo `0.0.43`).
+- CI run: `49759520671` (green in all 15 jobs; `fmt`, `clippy`, tests on Linux and Windows, Miri, fuzz smoke, Windows 7 build, Wine smoke, GL smoke, ASan).
 - Files: `crates/openstrike-core/src/hud_state.rs`, `crates/openstrike/src/renderer/hud.rs`.
 - Tests: `cargo test -p openstrike-core --lib hud_state` (19 tests, including the timer, score, `read_rounds` and countdown tests), the whole `openstrike-core` suite, `no_alloc` (7 tests), `cargo clippy -p openstrike-core --all-targets -D warnings` clean and `rustfmt --check` on both changed files. `openstrike` tests link against SDL2 on CI; locally only `clippy` for the app crate was run (no `hud.rs` warnings).
 - Findings: `main.rs` and `gl_smoke.rs` are outside §7, so the game loop does not call `read_rounds` yet and no GL smoke case was added; the C4 timer fields stay with `10c`.
@@ -100,6 +100,6 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
   - [x] The phase shows the expected text — `the_timer_follows_the_round_countdown_without_restarting`, `the_phase_labels_are_the_four_phases_of_the_reference`.
   - [x] With the bomb planted its timer appears — `bomb_active` draws the timer line in the C4 panel; `format_timer(2_560)` is `0:40`.
   - [x] The HUD does not modify the round state — `the_hud_reads_the_rounds_without_modifying_them`.
-  - [ ] Common Rust gates — local fmt and clippy on the changed files are clean; Linux/Windows CI and the Windows 7 build job await the CI run.
-- BUILD: `<pending>`
+  - [x] Common Rust gates — local fmt and clippy on the changed files are clean; CI run `49759520671` is green on Linux and Windows and the Windows 7 build job passed (`no_alloc` green).
+- BUILD: `C:\Users\A\Proyectos\openstrike-juego\v0.0.43_2026-12-16_run-49759520671`
 
