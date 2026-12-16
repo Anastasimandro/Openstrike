@@ -110,8 +110,8 @@ Openstrike/
 | `app/tests/audio_positional.rs` (positioning, entity table and surfaces on the dummy driver) | ✅ created | `6b` |
 | `app/src/renderer/text.rs` (TTF text, ortho quad, 32-line cache) | ✅ created | `7a-1` |
 | `app/src/renderer/draw2d.rs` (2D shapes: pure geometry + one fixed vertex batch) | ✅ created | `7a-2` |
-| `core/src/hud_state.rs` (HUD data model, crosshair and flash timers, stack number formatting, radar and kill feed of `7c-1`) | ✅ created | `7b` |
-| `app/src/renderer/hud.rs` (bottom bar, crosshair, damage flash, C4 indicator, radar and kill feed: one shape batch) | ✅ created | `7b` |
+| `core/src/hud_state.rs` (HUD data model, crosshair and flash timers, stack number formatting, radar and kill feed of `7c-1`, round timer and score of `7c-2`) | ✅ created | `7b` |
+| `app/src/renderer/hud.rs` (bottom bar, crosshair, damage flash, C4 indicator, radar and kill feed, round timer and score: one shape batch) | ✅ created | `7b` |
 | `app/src/renderer/radar.rs` (radar panel and projection, kill feed layout and fade) | ✅ created | `7c-1` |
 | `core/src/weapons/{mod,table}.rs` (the single weapon table: `WeaponId`, `WeaponData`, `WEAPONS`, lookups), `core/tests/weapons_table.rs` | ✅ created | `8a` |
 | `core/src/weapons/raycast.rs` (bullet trace: map through the broadphase plus the player boxes), `core/tests/raycast.rs` | ✅ created | `8b-1` |
@@ -345,12 +345,14 @@ Openstrike/
 
 | Item | Real API / value |
 |---|---|
-| `core::hud_state::HudState` | `hp`/`hp_max`, `armour`/`armour_max` (`u8`), `money` (`u16`), `ammo_mag`/`ammo_reserve` (`u8`), `weapon: FixedStr<24>`, `crouched`, `phase: HudPhase`, `bomb_active`, `crosshair: Crosshair`, `flash: DamageFlash`; `new()` (empty), `stub()` (the documented placeholder), `tick(speed, shooting)`, `hurt(damage)`, `health_fraction()`, `armour_fraction()`; `Copy`. The HUD only reads it — nothing here writes health, money, ammo or the phase |
+| `core::hud_state::HudState` | `hp`/`hp_max`, `armour`/`armour_max` (`u8`), `money` (`u16`), `ammo_mag`/`ammo_reserve` (`u8`), `weapon: FixedStr<24>`, `crouched`, `phase: HudPhase`, `round_ticks_left: u32`, `ct_score: u8`, `t_score: u8`, `bomb_active`, `bomb_ticks_left: u32`, `crosshair: Crosshair`, `flash: DamageFlash`, `radar: Radar`, `kill_feed: KillFeed`; `new()` (empty), `stub()` (the documented placeholder), `read_rounds(&Rounds)` (`7c-2`: copies phase, phase timer and scores from `10a` without editing the machine), `tick(speed, shooting)`, `hurt(damage)`, `health_fraction()`, `armour_fraction()`; `Copy`. The HUD only reads it — nothing here writes health, money, ammo or the phase |
 | `HudState::stub()` | Placeholder of `7b`: 100/100 health and 100 armour (presentation scales that `8e` replaces), 800 money = `DINERO_INICIAL`, AK-47 30/90 = the VERIFIED row of `06`, `HudPhase::None`, no bomb and no flash. Pinned by a unit test |
 | `Crosshair` | `CROSSHAIR_CLOSED` 4 px, `CROSSHAIR_MOVE` 10 px at `CROSSHAIR_SPEED_REFERENCE` 250 u/s (`SPEED_RUN` of `06`, presentation only), `CROSSHAIR_SHOT` 6 px, `CROSSHAIR_MAX` 26 px (defensive ceiling; the three targets add up to 20 px), opens 3 px/tick, closes 2 px/tick; `new()`, `gap()`, `update(speed, shooting)`; a negative or non-finite speed counts as still, and a closing tick never goes below the resting gap |
 | `DamageFlash` | `HUD_FLASH_TICKS` 16 (0.25 s at 64 Hz) and `HUD_FLASH_ALPHA` 0.42 with a linear fade; `new()`, `trigger(damage)` (zero or less changes nothing, a second hit restarts the timer), `tick()` (`saturating_sub`), `is_active()`, `ticks_left()`, `alpha()` |
 | `HudPhase` | The four phases of `06` (`Freeze`/`Buy`/`Live`/`Post`) plus `None` for "no round system yet" (`10a`); `label()` → `""`/`FREEZE`/`BUY`/`LIVE`/`POST`; `Default = None`. No phase value is invented |
 | `hud_state::format_i32` | Decimal into a `FixedStr<12>` on the stack, no `format!`/`to_string`; `i32::unsigned_abs` covers `i32::MIN`, and ten digits plus a sign always fit |
+| `hud_state::format_timer` (`7c-2`) | `ticks: u32` → `M:SS` into a `FixedStr<HUD_TIMER_MAX>` 12 on the stack; seconds rounded up (`div_ceil(TICK_RATE)`), so one tick left reads `0:01`; `0` reads `0:00`; no heap |
+| `hud_state::score_line` (`7c-2`) | `state, scratch, out` → `CT n — n T` into a `FixedStr<HUD_SCORE_MAX>` 24 on the stack; reuses `format_i32`; no heap |
 | `renderer::hud::Hud` | `new()`, `draw(&mut Renderer, &HudState) -> u32` (the draw calls of the HUD frame), `draw_calls()`, `quads()`; `Copy`/`Default`. Call it **after** `Renderer::draw_frame`, which owns the clear |
 | `HudLayout` | `new(width, height)` → `size`, `bar`, `health`, `armour`, `bomb` (pixel `Quad`s), `health_label`/`health_value`, `armour_label`/`armour_value`, `money_text`, `crouch_text`, `weapon_y`, `ammo_y`, `right_edge`, `phase_y`, `centre`. `HUD_BAR_HEIGHT` 84 px at every drawable size, `HUD_MARGIN` 16, `HUD_BAR_WIDTH` 200, health 12 px / armour 8 px, `HUD_COLUMN_FRACTION` 0.34, `HUD_BOMB_WIDTH`/`HEIGHT` 66×26, `HUD_CROSSHAIR_ARM` 7 px and `HUD_CROSSHAIR_THICKNESS` 2 px |
 | Pure helpers | `crosshair_arms(centre, gap) -> [[f32; 4]; 4]` (up, down, left and right; a negative or `NaN` gap is zero), `money_line(state, scratch, out)` (`"$800"`), `ammo_line(state, scratch, out)` (`"30 / 90"`), `bounds(quad)`, `px(f32)` (rounded pixel, never panics) |
@@ -374,6 +376,19 @@ Openstrike/
 | `Hud::draw` | The radar joins the one shape batch; the kill feed builds at most five lines on the stack, measures them before `begin_2d` and draws them right-aligned in `KILL_FEED_COLOR` with their fade, after the text layer. A full HUD frame is now about ten calls plus at most five feed lines, of the 150 |
 | Tests | 5 in `hud_state.rs` (capacity and bounds, unconfirmed enemy refused, ring of five and the dropped oldest, 5 s fade, stack line and truncation) and 7 in `radar.rs` (corner layout clear of the crosshair and the panels, small drawable, centre and corners of the transform, wide map, clamped stray blip, feed rows, fade); `no_alloc` radar/feed scenario (1 000 ticks, 0 allocations); `gl_smoke` radar/feed block (panel, blip, feed line, confirmed enemy, still-clear crosshair, 60 steady frames at 0 allocations) |
 | Not covered | No producer yet: `main.rs` is outside §7, so nothing fills the bounds or calls `add` in the game (`13b-1`, `8e`, `9b`, `13d` will). Timer and scoreboard (`7c-2`), spectator (`15`) and statistics (`18`) stay out. No client-side visibility tracing |
+
+### 7c-2 — round timer and scoreboard (implemented, repo `0.0.43`, 2026-12-16)
+
+| Item | Real API / value |
+|---|---|
+| `HudState` fields (`7c-2`) | `round_ticks_left: u32`, `ct_score: u8`, `t_score: u8` (copied from `10a`) and `bomb_ticks_left: u32` (filled by `10c` while `bomb_active`); `Default`/`stub()` keep them at `0` and `HudState::tick` never moves them |
+| `HudState::read_rounds` | `read_rounds(&mut self, rounds: &Rounds)`: copies `hud_phase()`, `round_ticks_left()`, `ct_score()` and `t_score()`; the machine is only read, never ticked or edited (`sistemas/07` §5) |
+| `hud_state::format_timer` | `M:SS` into a `FixedStr<HUD_TIMER_MAX>` 12 on the stack, seconds rounded up; 7 s freezes reads `0:07`, 20 s buy `0:20`, 1:55 round `1:55`, 40 s bomb `0:40` |
+| `hud_state::score_line` | `CT n — n T` into a `FixedStr<HUD_SCORE_MAX>` 24 on the stack |
+| `renderer::hud` (`7c-2`) | `HUD_TIMER_Y` 42, `HUD_SCORE_Y` 68 (both centred rows under the phase pill), `HUD_BOMB_HEIGHT` 56 with `HUD_BOMB_LABEL_Y` 4 and `HUD_BOMB_TIMER_Y` 30; `HudLayout` gains `timer_y`/`score_y`. Timer and score are drawn only while `phase != HudPhase::None`; the bomb timer only while `bomb_active`, so the `7b` placeholder keeps its draw calls and allocations |
+| Tests | 4 new unit tests in `hud_state.rs` (timer formatting, score line, `read_rounds` not modifying `Rounds`, timer countdown through the freeze → buy transition and the bomb timer), 1 layout test in `hud.rs` (new rows above the centre, C4 panel fits label and timer); the whole `openstrike-core` suite (19 `hud_state` tests), `no_alloc` (7 tests) and clippy on `openstrike-core` are green |
+| Wiring | `main.rs` and `gl_smoke.rs` are outside §7, so the game loop does not call `read_rounds` yet and the GL smoke block was not extended; the host confirms the state on the network (`13d`), the client copies the confirmed values |
+| Not covered | Economy and buying (`10b`), the C4 machine itself (`10c`), respawn timer, per-player statistics (`18`), menus (`12*`), spectator (`15`) |
 
 ### 8a — weapon table (implemented, repo `0.0.32`, 2026-12-11)
 

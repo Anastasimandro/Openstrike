@@ -92,6 +92,15 @@ bounds, the blips and the kills arrive with `13b-1`, `8e`, `9b` and `13d`.
 - It may use stubs of the rounds module before `10a` exists; do not duplicate
   state.
 
+**Implemented in `7c-2` (repo `0.0.43`).** `HudState` carries `round_ticks_left`, `ct_score`,
+`t_score` and `bomb_ticks_left`; `read_rounds(&Rounds)` copies the phase, the phase timer and
+both scores from `10a` and never ticks or edits the machine. `format_timer` writes `M:SS` into a
+`FixedStr<12>` on the stack (seconds rounded up, so one tick left reads `0:01`) and
+`score_line` writes `CT n — n T` into a `FixedStr<24>`. `renderer/hud.rs` draws the timer and
+the score under the phase pill only while the phase is not `HudPhase::None`, and the bomb
+timer inside the C4 panel (66×56) while `bomb_active`; `main.rs` is outside §7 of the card, so
+wiring the state in the game loop stays pending.
+
 ## 6. Main menu (12a, 12b)
 
 - `12a`: 3D background scene with an orbital camera; same renderer, another camera.

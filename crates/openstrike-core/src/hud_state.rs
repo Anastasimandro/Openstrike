@@ -33,6 +33,7 @@
 #![allow(clippy::missing_const_for_fn)]
 
 use crate::fixed::FixedStr;
+use crate::game::rounds::Rounds;
 
 /// Longest weapon name the HUD draws, in bytes (the widest name of `06` is
 /// `"Desert Eagle"`, 12 characters).
@@ -40,6 +41,12 @@ pub const HUD_WEAPON_MAX: usize = 24;
 
 /// Longest integer the HUD formats; `-2147483648` is eleven characters.
 pub const HUD_NUMBER_MAX: usize = 12;
+
+/// Longest timer line the HUD builds: minutes, a colon and two digits.
+pub const HUD_TIMER_MAX: usize = 12;
+
+/// Longest score line the HUD builds (`"CT 255 \u{2014} 255 T"`).
+pub const HUD_SCORE_MAX: usize = 24;
 
 /// Ticks the damage flash lasts: sixteen ticks are 0.25 s at the 64 Hz tick.
 pub const HUD_FLASH_TICKS: u8 = 16;
@@ -623,8 +630,16 @@ pub struct HudState {
     pub crouched: bool,
     /// Round phase (`10a`); [`HudPhase::None`] until it exists.
     pub phase: HudPhase,
+    /// Ticks left in the current round phase (`10a`), copied from the machine.
+    pub round_ticks_left: u32,
+    /// Counter-Terrorist rounds won (`10a`).
+    pub ct_score: u8,
+    /// Terrorist rounds won (`10a`).
+    pub t_score: u8,
     /// True while the C4 is planted (`10c`).
     pub bomb_active: bool,
+    /// Ticks left on the planted C4 (`10c`); only drawn while `bomb_active`.
+    pub bomb_ticks_left: u32,
     /// Dynamic crosshair gap.
     pub crosshair: Crosshair,
     /// Damage flash timer.
@@ -648,7 +663,11 @@ impl Default for HudState {
             weapon: FixedStr::new(),
             crouched: false,
             phase: HudPhase::None,
+            round_ticks_left: 0,
+            ct_score: 0,
+            t_score: 0,
             bomb_active: false,
+            bomb_ticks_left: 0,
             crosshair: Crosshair::new(),
             flash: DamageFlash::new(),
             radar: Radar::new(),
@@ -688,12 +707,28 @@ impl HudState {
             weapon: FixedStr::from_text("AK-47"),
             crouched: false,
             phase: HudPhase::None,
+            round_ticks_left: 0,
+            ct_score: 0,
+            t_score: 0,
             bomb_active: false,
+            bomb_ticks_left: 0,
             crosshair: Crosshair::new(),
             flash: DamageFlash::new(),
             radar: Radar::new(),
             kill_feed: KillFeed::new(),
         }
+    }
+
+    /// Copies the confirmed round state of `10a` into the HUD fields.
+    ///
+    /// The HUD only reads the machine: it copies the phase, the phase timer
+    /// and both scores and never ticks or edits `rounds` (`sistemas/07` §5).
+    /// The bomb fields stay with `10c`.
+    pub fn read_rounds(&mut self, rounds: &Rounds) {
+        self.phase = rounds.hud_phase();
+        self.round_ticks_left = rounds.round_ticks_left();
+        self.ct_score = rounds.ct_score();
+        self.t_score = rounds.t_score();
     }
 
     /// Advances the timers of the HUD by one 64 Hz tick.
@@ -768,6 +803,61 @@ pub fn format_i32(value: i32, out: &mut FixedStr<HUD_NUMBER_MAX>) -> &str {
         count = next;
         let _ = out.push_char(char::from(b'0' + digits[next]));
     }
+    out.as_str()
+}
+
+/// Writes `value` in decimal into `out`, on the stack.
+fn write_u32<const N: usize>(value: u32, out: &mut FixedStr<N>) {
+    let mut digits = [0_u8; 10];
+    let mut magnitude = value;
+    let mut count = 0;
+    loop {
+        digits[count] = u8::try_from(magnitude % 10).unwrap_or(0);
+        magnitude /= 10;
+        count += 1;
+        if magnitude == 0 {
+            break;
+        }
+    }
+    while let Some(next) = count.checked_sub(1) {
+        count = next;
+        let _ = out.push_char(char::from(b'0' + digits[next]));
+    }
+}
+
+/// Formats a timer of `ticks` 64 Hz ticks as `M:SS` into `out`, on the stack.
+///
+/// The seconds are rounded up, so one tick left reads `0:01` and never
+/// `0:00` while the timer still runs. The HUD does not count down by itself:
+/// `ticks` is the confirmed value of the round machine (`10a`) or of the bomb
+/// (`10c`).
+#[must_use]
+pub fn format_timer(ticks: u32, out: &mut FixedStr<HUD_TIMER_MAX>) -> &str {
+    out.clear();
+    let seconds = ticks.div_ceil(crate::types::TICK_RATE);
+    let minutes = seconds / 60;
+    let secs = seconds % 60;
+    write_u32(minutes, out);
+    let _ = out.push_char(':');
+    if secs < 10 {
+        let _ = out.push_char('0');
+    }
+    write_u32(secs, out);
+    out.as_str()
+}
+
+/// Builds the score line of `state` (`"CT n \u{2014} n T"`) into `out`.
+pub fn score_line<'out>(
+    state: &HudState,
+    scratch: &mut FixedStr<HUD_NUMBER_MAX>,
+    out: &'out mut FixedStr<HUD_SCORE_MAX>,
+) -> &'out str {
+    out.clear();
+    let _ = out.push_str("CT ");
+    let _ = out.push_str(format_i32(i32::from(state.ct_score), scratch));
+    let _ = out.push_str(" \u{2014} ");
+    let _ = out.push_str(format_i32(i32::from(state.t_score), scratch));
+    let _ = out.push_str(" T");
     out.as_str()
 }
 
@@ -1051,6 +1141,10 @@ mod tests {
         assert_eq!(state.weapon.as_str(), "AK-47");
         // Nothing that belongs to a later system is faked.
         assert_eq!(state.phase, HudPhase::None);
+        assert_eq!(state.round_ticks_left, 0);
+        assert_eq!(state.ct_score, 0);
+        assert_eq!(state.t_score, 0);
+        assert_eq!(state.bomb_ticks_left, 0);
         assert!(state.radar.is_empty());
         assert!(state.kill_feed.is_empty());
         assert!(!state.bomb_active);
@@ -1085,5 +1179,102 @@ mod tests {
         // The formatter reuses the buffer: the previous text is replaced.
         assert_eq!(format_i32(1, &mut buffer), "1");
         assert_eq!(buffer.len(), 1);
+    }
+
+    #[test]
+    fn the_timer_is_formatted_as_minutes_and_seconds() {
+        let mut buffer = FixedStr::<HUD_TIMER_MAX>::new();
+        assert_eq!(format_timer(0, &mut buffer), "0:00");
+        // One tick left is one second, never `0:00` while the timer runs.
+        assert_eq!(format_timer(1, &mut buffer), "0:01");
+        assert_eq!(format_timer(64, &mut buffer), "0:01");
+        assert_eq!(format_timer(65, &mut buffer), "0:02");
+        // The phase times of `06`: 7 s freeze, 20 s buy, 1:55 round.
+        assert_eq!(format_timer(448, &mut buffer), "0:07");
+        assert_eq!(format_timer(1_280, &mut buffer), "0:20");
+        assert_eq!(format_timer(7_360, &mut buffer), "1:55");
+        assert_eq!(format_timer(6_080, &mut buffer), "1:35");
+        // The bomb timer of `06`: 40 s.
+        assert_eq!(format_timer(2_560, &mut buffer), "0:40");
+        // The widest u32 tick count still fits the fixed buffer.
+        let widest = format_timer(u32::MAX, &mut buffer);
+        assert!(widest.len() <= HUD_TIMER_MAX);
+        assert!(buffer.len() <= HUD_TIMER_MAX);
+    }
+
+    #[test]
+    fn the_score_line_shows_ct_and_t() {
+        let mut state = HudState::stub();
+        assert_eq!(state.ct_score, 0);
+        state.ct_score = 7;
+        state.t_score = 3;
+        let mut scratch = FixedStr::<HUD_NUMBER_MAX>::new();
+        let mut out = FixedStr::<HUD_SCORE_MAX>::new();
+        assert_eq!(
+            score_line(&state, &mut scratch, &mut out),
+            "CT 7 \u{2014} 3 T"
+        );
+        state.ct_score = 16;
+        state.t_score = 14;
+        assert_eq!(
+            score_line(&state, &mut scratch, &mut out),
+            "CT 16 \u{2014} 14 T"
+        );
+        assert!(out.len() <= HUD_SCORE_MAX);
+    }
+
+    #[test]
+    fn the_hud_reads_the_rounds_without_modifying_them() {
+        let rounds = Rounds::new();
+        let mut state = HudState::stub();
+        state.read_rounds(&rounds);
+        assert_eq!(state.phase, HudPhase::Freeze);
+        assert_eq!(state.round_ticks_left, rounds.round_ticks_left());
+        assert_eq!((state.ct_score, state.t_score), (0, 0));
+        let before = rounds.clone();
+        assert_eq!(rounds, before, "the HUD must not modify the round state");
+        // Every phase is copied from the machine with its own label.
+        let mut rounds = Rounds::new();
+        let mut reset = crate::game::rounds::NullReset;
+        rounds.start(&mut reset);
+        state.read_rounds(&rounds);
+        assert_eq!(state.phase.label(), "FREEZE");
+        // The HUD tick never moves the round timer or the score.
+        let ticks = state.round_ticks_left;
+        state.tick(0.0, false);
+        assert_eq!(state.round_ticks_left, ticks);
+        assert_eq!(state.phase, HudPhase::Freeze);
+        assert_eq!(state.ct_score, 0);
+    }
+
+    #[test]
+    fn the_hud_timer_follows_the_round_countdown_without_restarting() {
+        use crate::game::rounds::{RoundInput, BUY_TICKS, FREEZE_TICKS};
+        let mut rounds = Rounds::new();
+        let mut reset = crate::game::rounds::NullReset;
+        rounds.start(&mut reset);
+        let mut state = HudState::stub();
+        let mut last = u32::MAX;
+        for _ in 0..FREEZE_TICKS {
+            state.read_rounds(&rounds);
+            assert_eq!(state.phase, HudPhase::Freeze);
+            assert!(
+                state.round_ticks_left <= last,
+                "the timer must count down, not restart"
+            );
+            last = state.round_ticks_left;
+            rounds.tick(RoundInput::alive(1, 1), &mut reset);
+        }
+        // The freeze time ran out into the buy window of the same round.
+        state.read_rounds(&rounds);
+        assert_eq!(state.phase, HudPhase::Buy);
+        assert_eq!(state.phase.label(), "BUY");
+        assert_eq!(state.round_ticks_left, BUY_TICKS);
+        let mut buffer = FixedStr::<HUD_TIMER_MAX>::new();
+        assert_eq!(format_timer(state.round_ticks_left, &mut buffer), "0:20");
+        // A planted bomb shows its own timer of `06` (40 s).
+        state.bomb_active = true;
+        state.bomb_ticks_left = 2_560;
+        assert_eq!(format_timer(state.bomb_ticks_left, &mut buffer), "0:40");
     }
 }

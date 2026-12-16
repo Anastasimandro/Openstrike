@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `7c-2` · Phase 2 · Status: ⬜ pending
+- ID: `7c-2` · Phase 2 · Status: ✅ done
 - File: `tareas/fase2/7c-2_timer_marcador.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -86,4 +86,20 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+
+## 16. Result
+
+- Commit: `<pending>` (repo `0.0.43`).
+- CI run: `<pending>`.
+- Files: `crates/openstrike-core/src/hud_state.rs`, `crates/openstrike/src/renderer/hud.rs`.
+- Tests: `cargo test -p openstrike-core --lib hud_state` (19 tests, including the timer, score, `read_rounds` and countdown tests), the whole `openstrike-core` suite, `no_alloc` (7 tests), `cargo clippy -p openstrike-core --all-targets -D warnings` clean and `rustfmt --check` on both changed files. `openstrike` tests link against SDL2 on CI; locally only `clippy` for the app crate was run (no `hud.rs` warnings).
+- Findings: `main.rs` and `gl_smoke.rs` are outside §7, so the game loop does not call `read_rounds` yet and no GL smoke case was added; the C4 timer fields stay with `10c`.
+- Criteria:
+  - [x] The timer counts down coherently and does not restart by itself — `the_hud_timer_follows_the_round_countdown_without_restarting`, `the_timer_is_formatted_as_minutes_and_seconds`.
+  - [x] The score shows CT and T correctly — `the_score_line_shows_ct_and_t`.
+  - [x] The phase shows the expected text — `the_timer_follows_the_round_countdown_without_restarting`, `the_phase_labels_are_the_four_phases_of_the_reference`.
+  - [x] With the bomb planted its timer appears — `bomb_active` draws the timer line in the C4 panel; `format_timer(2_560)` is `0:40`.
+  - [x] The HUD does not modify the round state — `the_hud_reads_the_rounds_without_modifying_them`.
+  - [ ] Common Rust gates — local fmt and clippy on the changed files are clean; Linux/Windows CI and the Windows 7 build job await the CI run.
+- BUILD: `<pending>`
 

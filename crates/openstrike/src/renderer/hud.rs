@@ -65,7 +65,8 @@
 
 use openstrike_core::fixed::FixedStr;
 use openstrike_core::hud_state::{
-    format_i32, HudState, HUD_NUMBER_MAX, KILL_FEED_CAPACITY, KILL_LINE_MAX,
+    format_i32, format_timer, score_line, HudPhase, HudState, HUD_NUMBER_MAX, HUD_SCORE_MAX,
+    HUD_TIMER_MAX, KILL_FEED_CAPACITY, KILL_LINE_MAX,
 };
 
 use crate::renderer::draw2d::{rect_quad, Draw2d, Quad};
@@ -114,8 +115,20 @@ pub const HUD_LOW_AMMO: u8 = 5;
 /// Width of the C4 indicator panel, in pixels.
 pub const HUD_BOMB_WIDTH: f32 = 66.0;
 
-/// Height of the C4 indicator panel, in pixels.
-pub const HUD_BOMB_HEIGHT: f32 = 26.0;
+/// Height of the C4 indicator panel, in pixels (label and bomb timer).
+pub const HUD_BOMB_HEIGHT: f32 = 56.0;
+
+/// Top row of the C4 label inside its panel, in pixels.
+pub const HUD_BOMB_LABEL_Y: f32 = 4.0;
+
+/// Top row of the bomb timer inside its panel, in pixels.
+pub const HUD_BOMB_TIMER_Y: f32 = 30.0;
+
+/// Top row of the round timer, under the phase pill, in pixels.
+pub const HUD_TIMER_Y: f32 = 42.0;
+
+/// Top row of the CT/T score line, under the round timer, in pixels.
+pub const HUD_SCORE_Y: f32 = 68.0;
 
 /// Text of the C4 indicator.
 pub const HUD_BOMB_LABEL: &str = "C4";
@@ -235,6 +248,10 @@ pub struct HudLayout {
     pub ammo_right: f32,
     /// Top row of the round phase pill.
     pub phase_y: f32,
+    /// Top row of the round timer, under the phase pill.
+    pub timer_y: f32,
+    /// Top row of the CT/T score line, under the timer.
+    pub score_y: f32,
     /// Centre of the screen, where the crosshair sits.
     pub centre: (f32, f32),
 }
@@ -279,6 +296,8 @@ impl HudLayout {
             weapon_anchor: (ammo_x + HUD_AMMO_PANEL_WIDTH - 2.0, row),
             ammo_right: ammo_x + HUD_AMMO_PANEL_WIDTH - HUD_PADDING,
             phase_y: 10.0,
+            timer_y: HUD_TIMER_Y,
+            score_y: HUD_SCORE_Y,
             centre: (width * 0.5, height * 0.5),
         }
     }
@@ -448,6 +467,27 @@ impl Hud {
         let money_text = money_line(state, &mut scratch, &mut money_text);
         let reserve_text = reserve_line(state, &mut scratch, &mut reserve_text);
         let phase_text = state.phase.label();
+        // Round timer and score (`7c-2`): only while a round system reports a
+        // phase, so the placeholder HUD of `7b` keeps its old cost.
+        let show_round = state.phase != HudPhase::None;
+        let mut timer_buffer = FixedStr::<HUD_TIMER_MAX>::new();
+        let mut score_buffer = FixedStr::<HUD_SCORE_MAX>::new();
+        let mut bomb_timer_buffer = FixedStr::<HUD_TIMER_MAX>::new();
+        let timer_text = if show_round {
+            format_timer(state.round_ticks_left, &mut timer_buffer)
+        } else {
+            ""
+        };
+        let score_text = if show_round {
+            score_line(state, &mut scratch, &mut score_buffer)
+        } else {
+            ""
+        };
+        let bomb_timer_text = if state.bomb_active {
+            format_timer(state.bomb_ticks_left, &mut bomb_timer_buffer)
+        } else {
+            ""
+        };
         // Kill feed: at most five lines, built and measured on the stack. Only
         // the entries still on screen are built, so the font is never measured
         // for a line that would not be drawn.
@@ -496,12 +536,15 @@ impl Hud {
             (0, 0)
         };
         let (phase_width, _) = measure(renderer, phase_text);
+        let (timer_width, _) = measure(renderer, timer_text);
+        let (score_width, _) = measure(renderer, score_text);
         let bomb_label = if state.bomb_active {
             HUD_BOMB_LABEL
         } else {
             ""
         };
         let (bomb_width, _) = measure(renderer, bomb_label);
+        let (bomb_timer_width, _) = measure(renderer, bomb_timer_text);
 
         let low_health = health_is_low(state);
         let health_color = if low_health { HUD_LOW } else { HUD_ACCENT };
@@ -656,10 +699,32 @@ impl Hud {
                 HUD_TEXT_DIM,
             );
         }
+        if timer_width > 0 {
+            let x = (width as f32 - timer_width as f32) / 2.0;
+            line(renderer, timer_text, (x, layout.timer_y), HUD_TEXT);
+        }
+        if score_width > 0 {
+            let x = (width as f32 - score_width as f32) / 2.0;
+            line(renderer, score_text, (x, layout.score_y), HUD_TEXT);
+        }
         if state.bomb_active {
             let (bomb_x, bomb_y, bomb_w, _) = bounds(layout.bomb);
             let x = bomb_x + (bomb_w - bomb_width as f32) / 2.0;
-            line(renderer, HUD_BOMB_LABEL, (x, bomb_y + 4.0), HUD_BOMB_FRAME);
+            line(
+                renderer,
+                HUD_BOMB_LABEL,
+                (x, bomb_y + HUD_BOMB_LABEL_Y),
+                HUD_BOMB_FRAME,
+            );
+            if bomb_timer_width > 0 {
+                let timer_x = bomb_x + (bomb_w - bomb_timer_width as f32) / 2.0;
+                line(
+                    renderer,
+                    bomb_timer_text,
+                    (timer_x, bomb_y + HUD_BOMB_TIMER_Y),
+                    HUD_BOMB_FRAME,
+                );
+            }
         }
 
         // Kill feed: right-aligned from the newest entry down, each line faded
@@ -955,6 +1020,19 @@ mod tests {
         );
         // The crosshair of the same tick count is back at its resting gap.
         assert_eq!(state.crosshair.gap(), Crosshair::new().gap());
+    }
+
+    #[test]
+    fn the_round_rows_sit_between_the_phase_pill_and_the_centre() {
+        let layout = layout();
+        assert!(layout.phase_y < layout.timer_y);
+        assert!(layout.timer_y < layout.score_y);
+        assert!(layout.score_y < layout.centre.1);
+        // The C4 panel fits its label and its timer above the bottom panels.
+        let (_, by, _, bh) = bounds(layout.bomb);
+        assert!(by + HUD_BOMB_LABEL_Y + 20.0 <= by + HUD_BOMB_TIMER_Y);
+        assert!(HUD_BOMB_TIMER_Y + 20.0 <= bh);
+        assert!(by + bh <= bounds(layout.health_panel).1);
     }
 
     #[test]

@@ -178,7 +178,7 @@ Rules:
 | `7a-2` | 2D shapes | `7a-1` | ✅ | `tareas/fase2/7a-2_formas_2d.md` |
 | `7b` | Basic HUD | `7a-2`, `M-6` | ✅ | `tareas/fase2/7b_hud_basico.md` |
 | `7c-1` | Radar and kill feed | `7b`, `M-4` | ✅ | `tareas/fase2/7c-1_radar_killfeed.md` |
-| `7c-2` | Round timer and scoreboard | `7b`, `10a` | ⬜ | `tareas/fase2/7c-2_timer_marcador.md` |
+| `7c-2` | Round timer and scoreboard | `7b`, `10a` | ✅ | `tareas/fase2/7c-2_timer_marcador.md` |
 | `8a` | Weapon table | `06` | ✅ | `tareas/fase2/8a_tabla_armas.md` |
 | `8b-1` | Bullet raycast | `8a`, `M-6` | ✅ | `tareas/fase2/8b-1_raycast.md` |
 | `8b-2` | Damage | `8b-1`, `8a` | ✅ | `tareas/fase2/8b-2_dano.md` |
@@ -466,6 +466,26 @@ Rules:
 > smoke block was not extended. CI run `49681335094` on `2a298f1` is green in all 15 jobs; build
 > `v0.0.41_2026-12-16_run-49681335094`. Next unit in board order is `10a` (round phases and timer,
 > needs `8e` ✅ and `M-4` ✅).
+>
+> **2026-12-16 — `7c-2` done (guide 3.10.14, repo `0.0.43`, sixteenth unit of `D-49`).** Round
+> timer and scoreboard. `HudState` gains `round_ticks_left: u32`, `ct_score: u8`, `t_score: u8`
+> and `bomb_ticks_left: u32`, plus `read_rounds(&mut self, &Rounds)` that copies the phase, the
+> phase timer and both scores from `10a` without ticking or editing the machine; `HudState::tick`
+> still moves only the crosshair, the flash and the kill feed. The pure stack formatters
+> `format_timer(ticks, out)` (`M:SS`, seconds rounded up so one tick reads `0:01`) and
+> `score_line(state, scratch, out)` (`CT n — n T`) allocate nothing (`HUD_TIMER_MAX` 12,
+> `HUD_SCORE_MAX` 24). `renderer/hud.rs` draws the round timer under the phase pill
+> (`HUD_TIMER_Y` 42), the score under it (`HUD_SCORE_Y` 68) and the bomb timer inside the C4
+> panel (now 66×56 with `HUD_BOMB_LABEL_Y` 4 and `HUD_BOMB_TIMER_Y` 30) while `bomb_active`;
+> none of the new lines is measured or drawn while `phase` is `HudPhase::None`, so the `7b`
+> placeholder and the `gl_smoke` steady frame keep their cost. No value of `06`, invariant, tick
+> rate or frequency moved. Tests: unit tests in `hud_state.rs` for the `M:SS` formatting (0, 1,
+> 64, 65, the phase times and the 40 s bomb), the score line, `read_rounds` leaving `Rounds`
+> unchanged, and the timer following the freeze → buy countdown without restarting; one layout
+> test in `hud.rs`; the `openstrike-core` suite and `no_alloc` are green. `main.rs` is outside
+> §7, so the game loop does not call `read_rounds` yet and the C4 fields stay with `10c`. CI run
+> `<pending>`; build `<pending>`. Next unit in board order is `10b` (economy and buying, needs
+> `10a` ✅ and `8d` ✅).
 >
 > **2026-12-16 — `10a` done (guide 3.10.13, repo `0.0.42`, fifteenth unit of `D-49`).** Round
 > phases and timer. New `core/src/game/rounds.rs`: `RoundPhase` (`Freeze`, `Buy`, `Active`,

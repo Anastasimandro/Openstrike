@@ -3,6 +3,12 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.10.14] — 2026-12-16
+- `7c-2` recorded as done (repo `0.0.43`): board row ✅ with its note, the `7c-2` table in
+  `03_CODIGO_MAP.md` (round timer, score and bomb timer fields, `read_rounds`, `format_timer`,
+  `score_line`, layout rows and the tests), §5 of `sistemas/07_HUD_MENUS_AJUSTES.md` and the
+  Result section of the card. No value of `06`, invariant, tick rate or frequency moved.
+
 ## [3.10.13] — 2026-12-16
 - `10a` recorded as done (repo `0.0.42`): board row ✅ with its note, the `10a` table in
   `03_CODIGO_MAP.md` (phases, timers of `06`, results, score, side swap, `RoundReset`,

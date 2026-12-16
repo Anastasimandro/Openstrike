@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## [0.0.43] — 2026-12-16
+- `7c-2`: round timer and scoreboard. `HudState` gains `round_ticks_left`, `ct_score`,
+  `t_score`, `bomb_ticks_left` and `read_rounds(&Rounds)` (reads the `10a` state without
+  modifying it); `format_timer` (`M:SS`, seconds rounded up) and `score_line`
+  (`CT n — n T`) format on the stack with no heap. `renderer/hud.rs` draws the round timer,
+  the score and the bomb timer inside the C4 panel (now 66×56), only while a phase is set.
+  No value of `06`, invariant, tick rate or frequency moved.
+
 ## [0.0.42] — 2026-12-16
 - `10a`: round phases and timer. New `core/src/game/rounds.rs`: the phase machine
   `Freeze -> Buy -> Active -> Post` with the times of `06` (7 s freeze, 20 s buy as the
