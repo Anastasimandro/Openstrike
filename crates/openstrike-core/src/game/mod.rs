@@ -23,14 +23,21 @@
 //! the flash blindness, the smoke, the fire area and the decoy; [`rounds`]
 //! (task `10a`): the phase machine, the timers, the score, the side swap and
 //! the reset callback of a match; and [`economy`] (task `10b`): money, round
-//! bonuses and buying. The bomb (`10c`) keeps its own module.
+//! bonuses and buying; and [`bomb`] (task `10c`): the C4 plant, defuse
+//! timer and explosion.
 
+pub mod bomb;
 pub mod economy;
 pub mod grenade_effects;
 pub mod grenades;
 pub mod health;
 pub mod rounds;
 
+pub use bomb::{
+    bomb_site_at, validate_plant, Bomb, BombError, BombEvents, BombInput, BombSite, BombState,
+    BOMB_DAMAGE, BOMB_RADIUS, BOMB_TIMER_S, BOMB_TIMER_TICKS, DEFUSE_KEEPS_PROGRESS,
+    DEFUSE_KIT_TICKS, DEFUSE_KIT_TIME_S, DEFUSE_TICKS, DEFUSE_TIME_S, PLANT_TICKS, PLANT_TIME_S,
+};
 pub use economy::{
     loss_bonus, BuyCategory, BuyConditions, BuyError, BuyItem, Economy, Equipment,
     ARMOUR_HELMET_PRICE, ARMOUR_PRICE, BUY_LIST_MAX, DECOY_PRICE, DEFUSE_KIT_PRICE,

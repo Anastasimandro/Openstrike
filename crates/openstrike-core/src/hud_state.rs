@@ -33,6 +33,7 @@
 #![allow(clippy::missing_const_for_fn)]
 
 use crate::fixed::FixedStr;
+use crate::game::bomb::Bomb;
 use crate::game::rounds::Rounds;
 
 /// Longest weapon name the HUD draws, in bytes (the widest name of `06` is
@@ -640,6 +641,10 @@ pub struct HudState {
     pub bomb_active: bool,
     /// Ticks left on the planted C4 (`10c`); only drawn while `bomb_active`.
     pub bomb_ticks_left: u32,
+    /// True while a Counter-Terrorist is defusing the planted C4 (`10c`).
+    pub bomb_defusing: bool,
+    /// Progress of the plant or of the defuse, `0.0..=1.0` (`10c`).
+    pub bomb_progress: f32,
     /// Dynamic crosshair gap.
     pub crosshair: Crosshair,
     /// Damage flash timer.
@@ -668,6 +673,8 @@ impl Default for HudState {
             t_score: 0,
             bomb_active: false,
             bomb_ticks_left: 0,
+            bomb_defusing: false,
+            bomb_progress: 0.0,
             crosshair: Crosshair::new(),
             flash: DamageFlash::new(),
             radar: Radar::new(),
@@ -712,6 +719,8 @@ impl HudState {
             t_score: 0,
             bomb_active: false,
             bomb_ticks_left: 0,
+            bomb_defusing: false,
+            bomb_progress: 0.0,
             crosshair: Crosshair::new(),
             flash: DamageFlash::new(),
             radar: Radar::new(),
@@ -729,6 +738,18 @@ impl HudState {
         self.round_ticks_left = rounds.round_ticks_left();
         self.ct_score = rounds.ct_score();
         self.t_score = rounds.t_score();
+    }
+
+    /// Copies the confirmed bomb state of `10c` into the HUD fields.
+    ///
+    /// The HUD only reads the bomb: it copies the planted flag, the timer
+    /// left, the defuse flag and the progress of the current plant or defuse.
+    /// It never ticks or edits `bomb`.
+    pub fn read_bomb(&mut self, bomb: &Bomb) {
+        self.bomb_active = bomb.is_planted();
+        self.bomb_ticks_left = bomb.ticks_left();
+        self.bomb_defusing = bomb.is_defusing();
+        self.bomb_progress = bomb.progress_fraction();
     }
 
     /// Advances the timers of the HUD by one 64 Hz tick.

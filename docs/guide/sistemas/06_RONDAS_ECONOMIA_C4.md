@@ -126,6 +126,31 @@ When a round ends:
   and the active tab highlighted in the same shape batch, prices in red when not affordable or
   when buying is closed. It is closed by default and keeps no game state.
 
+## 11. Implementation notes (`10c`)
+
+- `core/src/game/bomb.rs` owns the C4 state machine (`Bomb`, `Copy`: `Carried -> Planted ->
+  Exploded/Defused`) and counts 64 Hz ticks; it reads no wall clock and allocates nothing.
+- **Values of `06`:** plant 3 s (`PLANT_TICKS` 192) inside bomb site A/B; timer 40 s
+  (`BOMB_TIMER_TICKS` 2 560); defuse 10 s without kit (`DEFUSE_TICKS` 640) and 5 s with kit
+  (`DEFUSE_KIT_TICKS` 320).
+- **Interruption:** `DEFUSE_KEEPS_PROGRESS = false` (`D-42`, provisional under `PD-4`): a
+  released, moving, dead or non-CT defuse loses its progress. The plant resets on release,
+  movement, death or leaving the site.
+- **Host validation:** `validate_plant(team, alive, map, pos)` checks team, alive and site
+  (`BombError`: `NotTerrorist`, `Dead`, `OutsideBombSite`); `Bomb::tick(map, BombInput)` only
+  advances with the host facts and returns `BombEvents { planted, defused, exploded }`.
+  `BombEvents::apply(RoundInput)` sets `bomb_exploded`/`bomb_defused` for `Rounds::tick`
+  (`10a`); the explosion wins over a defuse finishing on the same tick. The client decides
+  nothing.
+- **Reset:** `impl RoundReset for Bomb` resets to `Carried`, so the T team holds the C4 at
+  the start of each round.
+- **TUNING (explosion):** `06` has no C4 radius or damage. `BOMB_RADIUS` 500 u and
+  `BOMB_DAMAGE` 500 are TUNING values recorded here, not in `06`; `Bomb::explosion_damage_to`
+  uses `health::explosion_damage` (linear fall-off, `EXPLOSION_ARMOUR_RATIO` 0.50).
+- **HUD:** `HudState::read_bomb(&Bomb)` copies `bomb_active`, `bomb_ticks_left`,
+  `bomb_defusing` and `bomb_progress` (`0.0..=1.0`); the HUD only reads the confirmed state.
+  `main.rs` is outside §7 of `10c`, so the demo loop does not call it yet.
+
 ## 8. Related documents
 
 - `06_REFERENCIA_GAME.md` — times, economy and results.

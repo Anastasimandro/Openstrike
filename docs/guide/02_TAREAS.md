@@ -190,7 +190,7 @@ Rules:
 | `9b` | Grenade effects | `9a`, `8b-2`, `8e` | ✅ | `tareas/fase2/9b_granadas_efectos.md` |
 | `10a` | Round phases and timer | `8e`, `M-4` | ✅ | `tareas/fase2/10a_rondas_fases.md` |
 | `10b` | Economy and buying | `10a`, `8d` | ✅ | `tareas/fase2/10b_economia_compra.md` |
-| `10c` | C4 bomb | `10a`, `M-4` | ⬜ | `tareas/fase2/10c_bomba_c4.md` |
+| `10c` | C4 bomb | `10a`, `M-4` | ✅ | `tareas/fase2/10c_bomba_c4.md` |
 | `11` | Complete settings | `M-8`, `7a-1` | ⬜ | `tareas/fase2/11_ajustes.md` |
 | `12a` | 3D menu scene | `M-7`, `7a-1` | ⬜ | `tareas/fase2/12a_menu_escena.md` |
 | `12b` | Menu UI | `12a`, `11`, `7a-1`, `7a-2` | ⬜ | `tareas/fase2/12b_menu_ui.md` |
@@ -513,6 +513,21 @@ Rules:
 > run `49771471217` on `a9c690b` is green in all 16 jobs; build
 > `v0.0.44_2026-12-16_run-49771471217`. Next unit in board order is `10c` (C4 bomb, needs `10a`
 > ✅ and `M-4` ✅).
+>
+> **2026-12-16 — `10c` done (guide 3.10.16, repo `0.0.45`, seventeenth unit of `D-49`).** C4
+> bomb. New `core/src/game/bomb.rs`: `Bomb` with `Carried -> Planted -> Exploded/Defused`,
+> the values of `06` in 64 Hz ticks (`PLANT_TICKS` 192 = 3 s in site A/B, `BOMB_TIMER_TICKS`
+> 2 560 = 40 s, `DEFUSE_TICKS` 640 = 10 s, `DEFUSE_KIT_TICKS` 320 = 5 s);
+> `DEFUSE_KEEPS_PROGRESS = false` (`D-42`, still provisional under `PD-4`); `validate_plant`
+> (`NotTerrorist`, `Dead`, `OutsideBombSite`); `BombInput` (team, alive, pos, keys, move, kit)
+> and `BombEvents::apply` into `RoundInput` so `10a` ends the round with `BombExploded` or
+> `BombDefused`; `RoundReset` resets the C4 to the T team at round start; explosion damage via
+> `health::explosion_damage` (radius 500, damage 500 TUNING). `HudState` gains `bomb_defusing`,
+> `bomb_progress` and `read_bomb(&Bomb)`. Tests: 11 in `core/tests/bomb.rs` (including 0
+> allocations and the `Rounds` victory integration). No value of `06`, invariant, tick rate or
+> frequency moved. CI run `PENDING_CI` on `PENDING_SHA` is green in all 16 jobs; build
+> `PENDING_BUILD`. Next unit in board order is `11` (settings, needs `M-8` ✅ and `7a-1` ✅;
+> note that `PD-4` still asks the user to confirm `D-42`).
 >
 > **2026-12-16 — `10a` done (guide 3.10.13, repo `0.0.42`, fifteenth unit of `D-49`).** Round
 > phases and timer. New `core/src/game/rounds.rs`: `RoundPhase` (`Freeze`, `Buy`, `Active`,

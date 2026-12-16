@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## [0.0.45] — 2026-12-16
+- `10c`: C4 bomb. New `core/src/game/bomb.rs`: `Bomb` with the states `Carried ->
+  Planted -> Exploded/Defused`, the values of `06` in 64 Hz ticks (plant 3 s =
+  192 ticks in bomb site A/B, timer 40 s = 2 560 ticks, defuse 10 s = 640 ticks
+  or 5 s = 320 with kit), `DEFUSE_KEEPS_PROGRESS = false` (`D-42`), `validate_plant`
+  (`NotTerrorist`, `Dead`, `OutsideBombSite`), `BombInput`, `BombEvents::apply`
+  into `RoundInput` so `10a` ends with `BombExploded`/`BombDefused`,
+  `RoundReset` reset to the T team at round start, and the explosion over
+  `health::explosion_damage` (radius 500, damage 500 TUNING). `HudState` gains
+  `bomb_defusing`, `bomb_progress` and `read_bomb(&Bomb)`. No value of `06`,
+  invariant, tick rate or frequency moved. Tests: 11 in `core/tests/bomb.rs`
+  (including 0 allocations and the `Rounds` victory integration).
+
 ## [0.0.44] — 2026-12-16
 - `10b`: economy and buying. New `core/src/game/economy.rs`: the constants of `06`
   (start 800, max 16 000, win 3 250, kill 300/knife 1 500, plant 300, loss table

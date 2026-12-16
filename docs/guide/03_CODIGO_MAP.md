@@ -123,6 +123,7 @@ Openstrike/
 | `core/src/game/grenade_effects.rs` (HE damage, flash blindness, smoke, fire and decoy in fixed tables), `core/tests/grenade_effects.rs` | ✅ created | `9b` |
 | `core/src/game/rounds.rs` (round phase machine, timers of `06`, results, score, side swap, `RoundReset`, event queue), `core/tests/rounds.rs` | ✅ created | `10a` |
 | `core/src/game/economy.rs` (money, bonuses of `06`, clamp, buy validation, categories and equipment prices), `core/tests/economy.rs` | ✅ created | `10b` |
+| `core/src/game/bomb.rs` (C4 plant, timer, defuse, explosion, victory hooks and `RoundReset`), `core/tests/bomb.rs` | ✅ created | `10c` |
 | `app/src/renderer/buy_menu.rs` (simple buy menu panel over the HUD, one shape batch) | ✅ created | `10b` |
 | `app/src/renderer/effects.rs` (one square per active effect plus the blindness overlay, one shape batch) | ✅ created | `9b` |
 | `assets/fonts/{Rajdhani-Regular.ttf,OFL.txt,CREDITS.md}` (OFL 1.1 font, credited and hash-pinned) | ✅ created | `7a-1` |
@@ -505,6 +506,21 @@ Openstrike/
 | Wiring | `pub mod game;` in `core/src/lib.rs` (outside §7 of the card; one line, like `7b`/`7c-1`/`8c`/`8d`) and `core/src/game/mod.rs` with the `health` module and its re-exports. `main.rs` is outside §7, so the demo loop still draws `HudState::stub()` |
 | Tests | `core/tests/health.rs` (8: the HP drop and the death at 0, the armour absorbed and spent (AK 36 → 25 HP, 94 armour), the helmet lost with the armour, the dead player that cannot move/shoot/buy, the spawn of both teams and the untouched state on a missing index, 100/100 on the HUD and the flash, the fall curve that ignores armour, 1 000 hits at **0** allocations, plus the determinism and the saturation test) and 8 unit tests in `health.rs` (the fresh player, the single death report, the helmet, the fall curve, the explosion curve, the HUD scale, the hit and the flash, the 4 B state) |
 | Not covered | Fall speed wiring in the physics (`13b-2`); the respawn timer and the round reset (`10a`); the economy of the armour (`10b`); the grenade and C4 entities (`9a`, `9b`, `10c`); the spectator camera (`15`); the death event of the network (`13d-1`); weapon drop (`8f`, v1.1) |
+
+### 10c — C4 bomb (implemented, repo `0.0.45`, 2026-12-16)
+
+| Item | Real API / value |
+|---|---|
+| Constants of `06` | `BOMB_TIMER_S` 40, `PLANT_TIME_S` 3, `DEFUSE_TIME_S` 10, `DEFUSE_KIT_TIME_S` 5; in 64 Hz ticks `PLANT_TICKS` 192, `BOMB_TIMER_TICKS` 2 560, `DEFUSE_TICKS` 640, `DEFUSE_KIT_TICKS` 320; `DEFUSE_KEEPS_PROGRESS = false` (`D-42`, provisional under `PD-4`) |
+| TUNING | `BOMB_RADIUS` 500 u and `BOMB_DAMAGE` 500 (`06` has no C4 row); recorded in `sistemas/06_RONDAS_ECONOMIA_C4.md` §11 |
+| `game::bomb::Bomb` | `Copy` state machine `Carried` (T holds C4) → `Planted` → `Exploded`/`Defused`; `new()`, `reset()`, `state()`, `is_carried()`, `is_planted()`, `is_exploded()`, `is_defused()`, `ticks_left()`, `is_defusing()`, `position()`, `site()`, `plant_progress_ticks()`, `defuse_progress_ticks()`, `defuse_total_ticks()`, `progress_fraction()` (`0.0..=1.0`) |
+| `BombInput` / `BombEvents` | `BombInput { team, alive, pos, holding_plant, holding_defuse, moving, has_kit }` from the host; `Bomb::tick(&Map, BombInput) -> BombEvents { planted, defused, exploded }`; `BombEvents::apply(RoundInput) -> RoundInput` feeds `10a` so the round ends with `BombExploded`/`BombDefused` |
+| Validation and reset | `bomb_site_at(&Map, Vec3) -> Option<BombSite>` (`A`, `B`); `validate_plant(Team, alive, &Map, Vec3) -> Result<BombSite, BombError>` (`NotTerrorist`, `Dead`, `OutsideBombSite`); plant needs a still living T in A/B; defuse needs a still living CT (any distance supplied by the host), interrupted progress lost per `DEFUSE_KEEPS_PROGRESS`; `RoundReset for Bomb` resets to `Carried` at round start/end |
+| Explosion | `Bomb::explosion_damage_to(Vec3, armour: u8) -> DamageResult` via `health::explosion_damage` (linear fall-off to `BOMB_RADIUS`, armour at `EXPLOSION_ARMOUR_RATIO`); zero before `Exploded`; the explosion wins over a defuse finishing on the same tick |
+| HUD | `HudState` adds `bomb_defusing: bool` and `bomb_progress: f32`, plus `read_bomb(&mut self, &Bomb)` copying `bomb_active`, `bomb_ticks_left`, `bomb_defusing` and `bomb_progress`; `Default`/`stub()` keep them false/0.0 and `tick()` does not move them |
+| Wiring | `pub mod bomb;` plus the re-exports in `core/src/game/mod.rs`, `HudState::read_bomb` in `core/src/hud_state.rs`. `main.rs` is outside §7, so the demo loop does not feed the bomb yet |
+| Tests | `core/tests/bomb.rs` (11: `06` values, only T and sites A/B, 3 s plant with release/move/site interruption, explosion at 40 s, radius damage and armour, 10 s/5 s defuse with kit, released defuse resets, explosion beats defuse on the same tick, `Rounds` victory and reset, HUD fields, 0 allocations) |
+| Not covered | C4 model/animation, defuse distance check, plant bonus wiring to `Economy`, network events (`13d-*`), `main.rs` wiring |
 
 ### 10b — economy and buying (implemented, repo `0.0.44`, 2026-12-16)
 

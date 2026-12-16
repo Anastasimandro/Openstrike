@@ -3,6 +3,13 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.10.16] — 2026-12-16
+- `10c` recorded as done (repo `0.0.45`): board row ✅ with its note, the `10c` table in
+  `03_CODIGO_MAP.md` (bomb state machine, values of `06`, TUNING radius/damage,
+  `BombInput`/`BombEvents`, `RoundReset` and HUD fields), §11 of
+  `sistemas/06_RONDAS_ECONOMIA_C4.md` and the Result section of the card. No value of
+  `06`, invariant, tick rate or frequency moved.
+
 ## [3.10.15] — 2026-12-16
 - `10b` recorded as done (repo `0.0.44`): board row ✅ with its note, the `10b` table in
   `03_CODIGO_MAP.md` (economy constants and API, buy categories and items, TUNING
