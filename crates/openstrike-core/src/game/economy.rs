@@ -722,7 +722,10 @@ mod tests {
     fn equipment_prices_are_positive_and_cover_every_item() {
         for equipment in Equipment::ALL {
             assert!(equipment.price() > 0, "{equipment:?} must cost something");
-            assert!(!equipment.label().is_empty());
+            assert!(
+                equipment.label().len() >= 3,
+                "{equipment:?} needs a menu label"
+            );
         }
         let mut out = [BuyItem::Equipment(Equipment::Decoy); BUY_LIST_MAX];
         let count = BuyCategory::Equipment.items(&mut out);

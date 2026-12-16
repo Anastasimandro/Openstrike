@@ -250,7 +250,7 @@ fn buying_a_rifle_deducts_the_table_price_and_equips_the_primary() {
     let _ = economy.add(10_000);
     let mut inventory = Inventory::new();
     let before = economy.money();
-    let price = u16::from(weapon_price(WeaponId::Awp));
+    let price = weapon_price(WeaponId::Awp);
     assert_eq!(
         economy.buy_weapon(&mut inventory, WeaponId::Awp, OK),
         Ok(price)
