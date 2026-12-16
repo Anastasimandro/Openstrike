@@ -77,12 +77,16 @@ use openstrike_core::types::{TICK_DT, TICK_RATE};
 use openstrike_core::weapons::inventory::{Inventory, Slot};
 use openstrike_core::weapons::WeaponId;
 
-// The settings screen of `11` lives in `src/ui/`. The binary crate owns the
-// module with a path attribute, so the library root stays untouched.
+// The UI modules live in `src/ui/`. The binary crate owns them with path
+// attributes, so the library root stays untouched.
+#[path = "ui/menu_scene.rs"]
+mod menu_scene;
 #[path = "ui/settings_screen.rs"]
 mod settings_screen;
+#[path = "ui/state.rs"]
+mod state;
 
-/// Map drawn until the menus select another one.
+/// Map of the offline match, loaded only when `Menu` transitions to `Game`.
 const TEST_ROOM: &str = "assets/maps/sala_prueba.json";
 
 /// Frames that are not measured: shader, texture and driver warm-up.
@@ -221,11 +225,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (width, height) = window.size();
     let mut renderer = Renderer::new(width, height)?;
     phases.mark("renderer (shaders, fonts, 2D)", &mut phase);
-    let map = Map::load(TEST_ROOM)?;
-    let broadphase = Broadphase::build(&map);
-    phases.mark("map + collision", &mut phase);
-    renderer.load_map(&map)?;
-    phases.mark("map textures + VBO", &mut phase);
+    // `12a`: start in the menu with the light scene only. The complete game
+    // map and its collision are loaded on the first transition to `Game`.
+    let menu_map = Map::load(menu_scene::MENU_SCENE_PATH)?;
+    let mut menu = menu_scene::MenuScene::new();
+    renderer.load_map(&menu_map)?;
+    phases.mark("menu scene textures + VBO", &mut phase);
 
     // Audio is optional (`D-39`): a disabled instance is a no-op, never a
     // failure, and a broken WAV only costs the sound (`F-36`).
@@ -237,12 +242,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     apply_audio_volume(&audio, &settings);
     phases.mark("audio test sound", &mut phase);
 
-    let mut simulation = Simulation::new(&map, &broadphase, map.spawn_ct(0));
+    let mut app_state = state::AppState::Menu;
+    let mut game: Option<Simulation> = None;
     let mut input = InputState::default();
     let mut look = Look::default();
     let mut clock = Clock::new();
     // Eye of the tick before the last one; the camera is drawn between the two.
-    let mut previous_eye = simulation.eye();
+    let mut previous_eye = Vec3::ZERO;
     // The interface layer of `7b`: it reads the confirmed state and draws it
     // after the world frame, so the HUD is the last thing on the screen.
     let mut hud = Hud::new();
@@ -254,15 +260,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut hud_state = HudState::stub();
     inventory.write_hud(&mut hud_state);
     let mut pump = window.event_pump()?;
-    window.set_relative_mouse(true);
+    window.set_relative_mouse(false);
     phases.mark("input", &mut phase);
     log::info!(
-        "map '{}': {} vertices, {} faces, {} spawn points, {} batches, audio {}",
-        map.name.as_str(),
-        map.vertex_count,
-        map.face_count,
-        u32::from(map.spawn_ct_count) + u32::from(map.spawn_t_count),
+        "menu scene '{}': {} vertices, {} faces, {} batches (budget {}), audio {}",
+        menu_map.name.as_str(),
+        menu_map.vertex_count,
+        menu_map.face_count,
         renderer.batch_count(),
+        menu_scene::MENU_SCENE_DRAW_CALL_BUDGET,
         if audio.is_enabled() { "on" } else { "disabled" }
     );
 
@@ -329,18 +335,61 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         settings_screen.close();
                         save_settings(&settings);
                         apply_audio_volume(&audio, &settings);
-                        window.set_relative_mouse(true);
-                    } else {
+                        window.set_relative_mouse(app_state.is_game());
+                    } else if app_state.is_game() {
                         input.release_all();
                         settings_screen.open();
                         window.set_relative_mouse(false);
                     }
                 }
                 Event::KeyDown {
+                    keycode: Some(Keycode::Return | Keycode::Space),
+                    repeat: false,
+                    ..
+                } if app_state.is_menu() && !settings_screen.is_open() => {
+                    // `12a`: Enter or Space starts the offline match. The game
+                    // map is loaded here, never while the menu is running.
+                    let _ = app_state.apply(state::StateEvent::StartGame);
+                    let simulation = load_simulation(TEST_ROOM)?;
+                    renderer.load_map(&simulation.map)?;
+                    log::info!(
+                        "state menu -> game: map '{}', {} vertices, {} faces, {} batches",
+                        simulation.map.name.as_str(),
+                        simulation.map.vertex_count,
+                        simulation.map.face_count,
+                        renderer.batch_count()
+                    );
+                    previous_eye = simulation.eye();
+                    game = Some(simulation);
+                    input.release_all();
+                    look = Look::default();
+                    clock = Clock::new();
+                    inventory = starting_loadout();
+                    hud_state = HudState::stub();
+                    inventory.write_hud(&mut hud_state);
+                    window.set_relative_mouse(true);
+                }
+                Event::KeyDown {
+                    keycode: Some(Keycode::Backspace),
+                    repeat: false,
+                    ..
+                } if app_state.is_game() && !settings_screen.is_open() => {
+                    // `12a`: Backspace returns to the menu, dropping the game
+                    // world and putting the light scene back in the renderer.
+                    let _ = app_state.apply(state::StateEvent::ReturnToMenu);
+                    game = None;
+                    renderer.load_map(&menu_map)?;
+                    input.release_all();
+                    look = Look::default();
+                    clock = Clock::new();
+                    window.set_relative_mouse(false);
+                    log::info!("state game -> menu");
+                }
+                Event::KeyDown {
                     keycode: Some(Keycode::F3),
                     repeat: false,
                     ..
-                } if !settings_screen.is_open() => telemetry.cycle_mode(),
+                } if app_state.is_game() && !settings_screen.is_open() => telemetry.cycle_mode(),
                 Event::KeyDown {
                     keycode: Some(key),
                     repeat,
@@ -354,24 +403,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             key,
                             repeat,
                         );
-                    } else {
+                    } else if app_state.is_game() {
                         input.set_key(key, true, &settings.keys);
                     }
                 }
                 Event::KeyUp {
                     keycode: Some(key), ..
                 } => {
-                    if !settings_screen.is_open() {
+                    if !settings_screen.is_open() && app_state.is_game() {
                         input.set_key(key, false, &settings.keys);
                     }
                 }
                 Event::MouseMotion { xrel, yrel, .. } => {
-                    if !settings_screen.is_open() {
+                    if !settings_screen.is_open() && app_state.is_game() {
                         input.add_mouse(xrel, yrel);
                     }
                 }
                 Event::MouseWheel { y, .. } => {
-                    if !settings_screen.is_open() {
+                    if !settings_screen.is_open() && app_state.is_game() {
                         input.add_wheel(y);
                     }
                 }
@@ -397,9 +446,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         // a view that only turned on ticks would stutter. The ticks that follow
         // read the same yaw the first of them used to receive, so the physics
         // sees no difference.
-        look.apply_mouse(&mut input, &settings);
+        if app_state.is_game() {
+            look.apply_mouse(&mut input, &settings);
+        }
 
-        let ticks = clock.advance();
+        let raw_ticks = clock.advance();
+        // `12a`: the menu runs no tick at all; the 64 Hz accumulator only
+        // drives the simulation while `Game` owns the frame.
+        let ticks = if app_state.is_game() { raw_ticks } else { 0 };
+        if app_state.is_menu() {
+            menu.update(clock.frame_ms() / 1_000.0);
+        }
         // The first frames pay for shader, texture and driver warm-up; they say
         // nothing about the steady rate.
         frame_number = frame_number.saturating_add(1);
@@ -415,40 +472,55 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             });
         }
         telemetry.refresh();
-        for _ in 0..ticks {
-            // The eye the previous tick left, for the interpolation below.
-            previous_eye = simulation.eye();
-            simulation.tick(&mut input, look);
-            // The inventory of `8d`: a slot key or one notch of the wheel asks
-            // for a switch, then the state machine counts the transition down.
-            if let Some(slot) = input.take_slot_request() {
-                let _ = inventory.request_switch(slot);
+        if let Some(simulation) = game.as_mut() {
+            for _ in 0..ticks {
+                // The eye the previous tick left, for the interpolation below.
+                previous_eye = simulation.eye();
+                simulation.tick(&mut input, look);
+                // The inventory of `8d`: a slot key or one notch of the wheel asks
+                // for a switch, then the state machine counts the transition down.
+                if let Some(slot) = input.take_slot_request() {
+                    let _ = inventory.request_switch(slot);
+                }
+                let notches = input.take_wheel();
+                if notches != 0 {
+                    let _ = inventory.cycle(notches < 0);
+                }
+                inventory.tick();
+                // The HUD reads the confirmed state: the crouch flag is the one the
+                // physics produced (`M-6`, `M-9`) and the weapon and the ammo are
+                // the ones of the inventory. Nothing is shooting yet (`8b-1`), so
+                // the crosshair only follows the movement.
+                hud_state.crouched = simulation.player.crouched;
+                hud_state.tick(simulation.horizontal_speed(), false);
+                inventory.write_hud(&mut hud_state);
             }
-            let notches = input.take_wheel();
-            if notches != 0 {
-                let _ = inventory.cycle(notches < 0);
-            }
-            inventory.tick();
-            // The HUD reads the confirmed state: the crouch flag is the one the
-            // physics produced (`M-6`, `M-9`) and the weapon and the ammo are
-            // the ones of the inventory. Nothing is shooting yet (`8b-1`), so
-            // the crosshair only follows the movement.
-            hud_state.crouched = simulation.player.crouched;
-            hud_state.tick(simulation.horizontal_speed(), false);
-            inventory.write_hud(&mut hud_state);
         }
 
-        // The world advances in whole ticks of 15.625 ms but a frame lands
-        // anywhere between two of them, so the camera is drawn that fraction of
-        // the way from the previous tick to the current one. Without it the
-        // picture moves in 64 Hz steps and judders on any other refresh rate.
-        let eye = interpolate(previous_eye, simulation.eye(), clock.alpha());
-        let camera = Camera::new(eye, look.yaw, look.pitch);
         let submit_start = Instant::now();
-        renderer.draw_frame(&camera, clock.alpha());
-        hud.draw(&mut renderer, &hud_state);
-        settings_screen.draw(&mut renderer, &settings);
-        debug_panel::draw(&mut renderer, &telemetry);
+        match app_state {
+            state::AppState::Menu => {
+                // `12a`: the menu only draws the light scene with its orbital
+                // camera — no game map, no HUD and no simulation.
+                let camera = menu.camera();
+                renderer.draw_frame(&camera, 0.0);
+            }
+            state::AppState::Game => {
+                if let Some(simulation) = game.as_ref() {
+                    // The world advances in whole ticks of 15.625 ms but a frame
+                    // lands anywhere between two of them, so the camera is drawn
+                    // that fraction of the way from the previous tick to the
+                    // current one. Without it the picture moves in 64 Hz steps
+                    // and judders on any other refresh rate.
+                    let eye = interpolate(previous_eye, simulation.eye(), clock.alpha());
+                    let camera = Camera::new(eye, look.yaw, look.pitch);
+                    renderer.draw_frame(&camera, clock.alpha());
+                    hud.draw(&mut renderer, &hud_state);
+                    settings_screen.draw(&mut renderer, &settings);
+                    debug_panel::draw(&mut renderer, &telemetry);
+                }
+            }
+        }
         last_submit_ms = submit_start.elapsed().as_secs_f32() * 1_000.0;
         // Only while the panel or the log is on: wait for the GPU to finish the
         // frame so its real cost can be read. It costs nothing visible on a
@@ -758,16 +830,27 @@ fn bound_key(key: Keycode) -> Option<BoundKey> {
     key_name(key).and_then(BoundKey::parse)
 }
 
+/// Loads a map and its collision into a playable simulation.
+///
+/// `12a`: the offline match calls this only on the transition from the menu to
+/// `Game`, so the menu never pays for the complete game map.
+fn load_simulation(path: &str) -> Result<Simulation, Box<dyn std::error::Error>> {
+    let map = Map::load(path)?;
+    let broadphase = Broadphase::build(&map);
+    let spawn = map.spawn_ct(0);
+    Ok(Simulation::new(map, broadphase, spawn))
+}
+
 /// The player plus the world it moves in: what a tick and a frame need.
-struct Simulation<'world> {
-    map: &'world Map,
-    broadphase: &'world Broadphase,
+struct Simulation {
+    map: Box<Map>,
+    broadphase: Broadphase,
     player: PhysPlayer,
 }
 
-impl<'world> Simulation<'world> {
+impl Simulation {
     /// Spawns the player at `spawn`, pushed out of any geometry (`F-32`).
-    fn new(map: &'world Map, broadphase: &'world Broadphase, spawn: Vec3) -> Self {
+    fn new(map: Box<Map>, broadphase: Broadphase, spawn: Vec3) -> Self {
         let mut player = PhysPlayer::at(spawn);
         // `main.c` starts the player on the ground; the penetration probe then
         // replaces that guess with the real floor.
@@ -777,7 +860,9 @@ impl<'world> Simulation<'world> {
             broadphase,
             player,
         };
-        simulation.player.resolve_penetration(broadphase);
+        simulation
+            .player
+            .resolve_penetration(&simulation.broadphase);
         simulation
     }
 
@@ -791,7 +876,7 @@ impl<'world> Simulation<'world> {
             walk: input.walk,
         };
         self.player
-            .tick(&physics, self.map, self.broadphase, TICK_DT);
+            .tick(&physics, &self.map, &self.broadphase, TICK_DT);
         // The edge belongs to one tick: the second tick of the same frame sees
         // `jump_edge == false`, so holding SPACE never auto-jumps.
         input.clear_jump_edge();
@@ -1065,9 +1150,7 @@ fn bench() -> Result<(), Box<dyn std::error::Error>> {
     /// Ticks before the clock starts (page faults, first touch).
     const WARMUP_TICKS: u32 = 500;
 
-    let map = Map::load(TEST_ROOM)?;
-    let broadphase = Broadphase::build(&map);
-    let mut simulation = Simulation::new(&map, &broadphase, map.spawn_ct(0));
+    let mut simulation = load_simulation(TEST_ROOM)?;
     let settings = Settings::default();
     let mut input = InputState::default();
     input.set_key(Keycode::W, true, &settings.keys);
@@ -1075,7 +1158,7 @@ fn bench() -> Result<(), Box<dyn std::error::Error>> {
 
     println!(
         "bench: map '{}' (core {})",
-        map.name.as_str(),
+        simulation.map.name.as_str(),
         openstrike_core::version()
     );
 
@@ -1137,9 +1220,7 @@ fn selftest() -> Result<(), Box<dyn std::error::Error>> {
     /// Tick at which SPACE is released; holding it must not jump again.
     const RELEASE_TICK: u32 = 320;
 
-    let map = Map::load(TEST_ROOM)?;
-    let broadphase = Broadphase::build(&map);
-    let mut simulation = Simulation::new(&map, &broadphase, map.spawn_ct(0));
+    let mut simulation = load_simulation(TEST_ROOM)?;
     let settings = Settings::default();
     let mut input = InputState::default();
     input.set_key(Keycode::W, true, &settings.keys);

@@ -32,6 +32,12 @@
 
 #[path = "support/counting_alloc.rs"]
 mod counting_alloc;
+// `12a`: the menu scene and the state machine live in the binary crate's
+// `src/ui/`; the integration test compiles them through path attributes.
+#[path = "../src/ui/menu_scene.rs"]
+mod menu_scene;
+#[path = "../src/ui/state.rs"]
+mod state;
 
 use std::path::PathBuf;
 
@@ -598,4 +604,84 @@ fn the_test_room_draws_without_leaks_or_allocations() {
     );
     renderer.draw_frame(&camera, 0.0);
     assert!(renderer.draw_calls() > 0);
+
+    // ---- 12a: 3D menu scene ------------------------------------------------
+    // The menu scene is a light map in the usual format, drawn by the same
+    // renderer with the orbital camera of `MenuScene`; steady-state frames
+    // allocate nothing and the orbit moves the view.
+    let menu_map = Map::load(menu_scene::MENU_SCENE_PATH).expect("the menu scene must load");
+    menu_map.validate().expect("the menu scene must validate");
+    assert!(
+        menu_map.face_count < map.face_count && menu_map.vertex_count < map.vertex_count,
+        "the menu scene must stay lighter than the test room"
+    );
+    renderer
+        .load_map(&menu_map)
+        .expect("the menu scene must render");
+    let menu_batches = renderer.batch_count();
+    eprintln!(
+        "gl-smoke: menu scene {} vertices, {menu_batches} batches, {} materials",
+        renderer.vertex_count(),
+        renderer.material_count()
+    );
+    assert!(menu_batches > 0, "the menu scene must have a batch");
+    assert!(
+        menu_batches <= menu_scene::MENU_SCENE_DRAW_CALL_BUDGET as usize,
+        "{menu_batches} batches exceed the {} draw-call budget of the menu scene",
+        menu_scene::MENU_SCENE_DRAW_CALL_BUDGET
+    );
+
+    let mut menu = menu_scene::MenuScene::new();
+    let start_camera = menu.camera();
+    for _ in 0..10 {
+        menu.update(1.0 / 60.0);
+        renderer.draw_frame(&menu.camera(), 0.0);
+    }
+    let allocations = counting_alloc::measure_allocations(|| {
+        for _ in 0..60 {
+            menu.update(1.0 / 60.0);
+            renderer.draw_frame(&menu.camera(), 0.0);
+        }
+    });
+    assert_eq!(
+        allocations, 0,
+        "the menu scene made {allocations} heap allocation(s) over 60 frames"
+    );
+    let end_camera = menu.camera();
+    let moved = (start_camera.pos.x - end_camera.pos.x).abs()
+        + (start_camera.pos.z - end_camera.pos.z).abs();
+    assert!(moved > 1.0, "the menu camera must orbit between frames");
+    let menu_calls = renderer.draw_calls();
+    assert!(menu_calls > 0, "the menu scene must issue draw calls");
+    assert!(
+        menu_calls <= menu_scene::MENU_SCENE_DRAW_CALL_BUDGET,
+        "{menu_calls} draw calls exceed the {} budget of the menu scene",
+        menu_scene::MENU_SCENE_DRAW_CALL_BUDGET
+    );
+    renderer.draw_frame(&end_camera, 0.0);
+    let menu_pixels = gl::read_rgba_pixels(width, height).expect("menu scene readback");
+    let mut menu_drawn = 0_usize;
+    for pixel in 0..expected {
+        let offset = pixel * 4;
+        let differs = (0..3).any(|channel| {
+            let value = i32::from(menu_pixels[offset + channel]);
+            (value - CLEAR_RGB[channel]).abs() > BACKGROUND_TOLERANCE
+        });
+        if differs {
+            menu_drawn += 1;
+        }
+    }
+    eprintln!("gl-smoke: menu scene {menu_drawn} of {expected} pixels are not the clear colour");
+    assert!(
+        menu_drawn > expected / 4,
+        "the menu scene did not render: only {menu_drawn} of {expected} pixels are not clear"
+    );
+
+    // The global state machine starts in the menu and moves both ways.
+    let mut app_state = state::AppState::default();
+    assert!(app_state.is_menu());
+    assert!(app_state.apply(state::StateEvent::StartGame));
+    assert!(app_state.is_game());
+    assert!(app_state.apply(state::StateEvent::ReturnToMenu));
+    assert!(app_state.is_menu());
 }

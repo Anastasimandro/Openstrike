@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## [0.0.48] — 2026-12-16
+- `12a`: 3D menu scene. New `app/src/ui/state.rs` (`AppState` Menu ↔ Game with
+  `StateEvent::StartGame`/`ReturnToMenu`, ignoring unrelated or repeated events)
+  and `app/src/ui/menu_scene.rs` (`MenuScene` allocation-free orbital camera with
+  deterministic `openstrike-core` trigonometry, `MENU_SCENE_PATH` and draw-call
+  budget). New light map `assets/maps/menu_scene.json` in the usual map format.
+  `main.rs` starts in `Menu` with only the light scene loaded, lazy-loads the game
+  map and simulation on `Enter`/`Space`, returns on `Backspace`, and keeps the
+  64 Hz loop and settings untouched in `Game`. Tests: state and orbit unit tests,
+  menu scene render, motion and zero-allocation frames in `gl-smoke`, and
+  `menu_scene.json` in `map_validation`. No value of `06`, invariant, tick rate
+  or frequency moved.
+
 ## [0.0.47] — 2026-12-16
 - `11`: complete settings. New `core/src/settings.rs`: the `Settings` struct (video
   resolution/fullscreen/vsync, master and effects volume, mouse sensitivity/invert/raw,

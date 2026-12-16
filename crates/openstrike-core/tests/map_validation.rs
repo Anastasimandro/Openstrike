@@ -26,10 +26,16 @@ use openstrike_core::map::waypoints::AStarWork;
 use openstrike_core::map::Map;
 
 /// Every map asset, embedded at compile time: add a row when a map is added.
-const EMBEDDED_MAPS: &[(&str, &str)] = &[(
-    "sala_prueba.json",
-    include_str!("../../../assets/maps/sala_prueba.json"),
-)];
+const EMBEDDED_MAPS: &[(&str, &str)] = &[
+    (
+        "sala_prueba.json",
+        include_str!("../../../assets/maps/sala_prueba.json"),
+    ),
+    (
+        "menu_scene.json",
+        include_str!("../../../assets/maps/menu_scene.json"),
+    ),
+];
 
 #[test]
 fn every_embedded_map_loads_validates_and_is_navigable() {
