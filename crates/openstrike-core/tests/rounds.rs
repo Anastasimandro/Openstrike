@@ -121,11 +121,16 @@ fn tick_until_phase(rounds: &mut Rounds, target: RoundPhase) -> u32 {
 }
 
 /// Ends the current round with an elimination of the Terrorists and ticks
-/// through `Post` into the next round.
+/// through `Post` into the next round. Elimination is ignored during `Freeze`,
+/// so the loop waits for `Buy` first.
 fn finish_round(rounds: &mut Rounds) -> u32 {
     let mut reset = NullReset;
-    rounds.tick(RoundInput::alive(2, 0), &mut reset);
     let mut ticks = 0_u32;
+    while rounds.phase() != RoundPhase::Post && !rounds.is_match_over() {
+        rounds.tick(RoundInput::alive(2, 0), &mut reset);
+        ticks += 1;
+        assert!(ticks < 2_000, "the round never ended");
+    }
     let ended_round = rounds.round();
     while rounds.round() == ended_round && !rounds.is_match_over() {
         rounds.tick(RoundInput::alive(2, 2), &mut reset);
@@ -256,11 +261,8 @@ fn the_score_advances_and_sixteen_rounds_win_the_match() {
         assert_eq!(rounds.round(), u16::from(expected));
         assert!(!rounds.is_match_over());
         // The CT win every round by elimination.
-        rounds.tick(RoundInput::alive(2, 0), &mut reset);
+        finish_round(&mut rounds);
         assert_eq!(rounds.ct_score(), expected);
-        if expected < ROUNDS_TO_WIN {
-            finish_round(&mut rounds);
-        }
     }
     assert!(rounds.is_match_over());
     assert_eq!(rounds.match_winner(), Some(Team::Ct));
@@ -312,7 +314,7 @@ fn the_reset_leaves_a_clean_state_for_the_next_round() {
     // Dirty the world in the middle of round 1.
     let mut reset = NullReset;
     tick_until_phase(&mut rounds, RoundPhase::Active);
-    assert!(host.health[0].take_damage(80));
+    assert!(host.health[0].take_damage(u16::from(HEALTH_MAX)));
     host.pos[0] = Vec3::new(99.0, 99.0, 99.0);
     host.health[1] = Health::with_armour(40, true);
     host.grenades_live = 4;
@@ -419,7 +421,7 @@ fn the_round_tick_allocates_nothing() {
             rounds.tick(RoundInput::alive(2, 0), &mut reset);
             let mut guard = 0_u32;
             while rounds.phase() != RoundPhase::Freeze && !rounds.is_match_over() {
-                rounds.tick(RoundInput::alive(2, 2), &mut reset);
+                rounds.tick(RoundInput::alive(2, 0), &mut reset);
                 guard += 1;
                 assert!(guard < 2_000);
             }
