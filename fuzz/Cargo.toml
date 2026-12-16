@@ -39,5 +39,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "fuzz_settings"
+path = "fuzz_targets/fuzz_settings.rs"
+test = false
+doc = false
+bench = false
+
 [profile.release]
 debug = 1

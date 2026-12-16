@@ -191,7 +191,7 @@ Rules:
 | `10a` | Round phases and timer | `8e`, `M-4` | ✅ | `tareas/fase2/10a_rondas_fases.md` |
 | `10b` | Economy and buying | `10a`, `8d` | ✅ | `tareas/fase2/10b_economia_compra.md` |
 | `10c` | C4 bomb | `10a`, `M-4` | ✅ | `tareas/fase2/10c_bomba_c4.md` |
-| `11` | Complete settings | `M-8`, `7a-1` | ⬜ | `tareas/fase2/11_ajustes.md` |
+| `11` | Complete settings | `M-8`, `7a-1` | ✅ | `tareas/fase2/11_ajustes.md` |
 | `12a` | 3D menu scene | `M-7`, `7a-1` | ⬜ | `tareas/fase2/12a_menu_escena.md` |
 | `12b` | Menu UI | `12a`, `11`, `7a-1`, `7a-2` | ⬜ | `tareas/fase2/12b_menu_ui.md` |
 | `12c` | Multiplayer menu | `12b`, `13a-3` | ⬜ | `tareas/fase2/12c_menu_multiplayer.md` |
@@ -528,6 +528,21 @@ Rules:
 > frequency moved. CI run `49791560436` on `7d977df` is green in all 16 jobs; build
 > `v0.0.45_2026-12-16_run-49791560436`. Next unit in board order is `11` (settings, needs `M-8` ✅ and `7a-1` ✅;
 > note that `PD-4` still asks the user to confirm `D-42`).
+>
+> **2026-12-16 — `11` done (guide 3.10.17, repo `0.0.47`, eighteenth unit of `D-49`).**
+> Complete settings. New `core/src/settings.rs`: `Settings` (video resolution/fullscreen/vsync,
+> master and effects volume, mouse sensitivity/invert/raw, the 12 rebindable `Action`s with the
+> stable `KEY_NAMES` table, crosshair size/colour/style, player name/port/last IP), the own
+> `key=value` parser and serializer, `normalize` that resets out-of-range values to defaults,
+> `rebind` with duplicate-key swap, and `load`/`save` of `config/settings.cfg` (temporary file
+> + rename). New `app/src/ui/settings_screen.rs`: the settings panel over the game with six
+> tabs, one shape batch and stack-formatted lines. `main.rs` loads the settings at start-up,
+> opens the screen with ESC, applies the resolution, sensitivity, inversion and volumes, and
+> saves on close and at exit; `Renderer::resize` rebuilds the perspective for the drawable
+> size. Tests: 9 in `core/tests/settings.rs`, 2 unit tests in `settings.rs` and 5 in
+> `settings_screen.rs`; the `fuzz_settings` target and its 60 s `fuzz-smoke` step. No value of
+> `06`, invariant, tick rate or frequency moved. Next unit in board order is `12a` (3D menu
+> scene, needs `M-7` ✅ and `7a-1` ✅).
 >
 > **2026-12-16 — `10a` done (guide 3.10.13, repo `0.0.42`, fifteenth unit of `D-49`).** Round
 > phases and timer. New `core/src/game/rounds.rs`: `RoundPhase` (`Freeze`, `Buy`, `Active`,

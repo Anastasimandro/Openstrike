@@ -72,9 +72,15 @@ use openstrike_core::hud_state::HudState;
 use openstrike_core::map::Map;
 use openstrike_core::math::{cos_deg, sin_deg, Vec3};
 use openstrike_core::physics::{Broadphase, PhysInput, PhysPlayer};
+use openstrike_core::settings::{Action, Key as BoundKey, Settings, SETTINGS_PATH};
 use openstrike_core::types::{TICK_DT, TICK_RATE};
 use openstrike_core::weapons::inventory::{Inventory, Slot};
 use openstrike_core::weapons::WeaponId;
+
+// The settings screen of `11` lives in `src/ui/`. The binary crate owns the
+// module with a path attribute, so the library root stays untouched.
+#[path = "ui/settings_screen.rs"]
+mod settings_screen;
 
 /// Map drawn until the menus select another one.
 const TEST_ROOM: &str = "assets/maps/sala_prueba.json";
@@ -97,9 +103,6 @@ const TICK_MS: f64 = 15.625;
 /// The clamp is the anti spiral of death of `main.c`: a breakpoint, a desktop
 /// switch or a stalled driver must not queue thousands of ticks.
 const MAX_FRAME_MS: f64 = 250.0;
-
-/// Mouse sensitivity in degrees per pixel (`SENSIBILIDAD`).
-const SENSITIVITY: f32 = 0.15;
 
 /// Pitch limit in degrees (`PITCH_MAX`): the view stops looking further.
 const PITCH_MAX: f32 = 89.0;
@@ -195,10 +198,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut phase = Instant::now();
     let mut phases = StartupPhases::default();
 
+    // Settings of `11`: a missing or corrupt file falls back to the defaults
+    // and never prevents the game from starting.
+    let mut settings = Settings::load(std::path::Path::new(SETTINGS_PATH));
+    log::info!(
+        "settings: {}x{}, fullscreen {}, vsync {}, master {}%, effects {}%",
+        settings.width,
+        settings.height,
+        settings.fullscreen,
+        settings.vsync,
+        settings.master_volume,
+        settings.effects_volume
+    );
+
     let sdl = sdl2::init()?;
     phases.mark("sdl init", &mut phase);
 
-    let mut window = Window::new("OpenStrike")?;
+    let mut window = Window::with_size("OpenStrike", settings.width, settings.height)?;
     phases.mark("window + GL context", &mut phase);
     window.load_gl();
     phases.mark("GL entry points", &mut phase);
@@ -218,6 +234,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(sound) = audio.load_wav("assets/sounds/test.wav") {
         let _ = audio.play(sound);
     }
+    apply_audio_volume(&audio, &settings);
     phases.mark("audio test sound", &mut phase);
 
     let mut simulation = Simulation::new(&map, &broadphase, map.spawn_ct(0));
@@ -229,6 +246,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // The interface layer of `7b`: it reads the confirmed state and draws it
     // after the world frame, so the HUD is the last thing on the screen.
     let mut hud = Hud::new();
+    // The settings screen of `11`: closed in game, toggled with ESC.
+    let mut settings_screen = settings_screen::SettingsScreen::new();
     // The inventory of `8d` owns the slots and the ammo; health, money and the
     // round (`8e`, `10b`, `10a`) still come from the documented placeholder.
     let mut inventory = starting_loadout();
@@ -298,30 +317,77 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     while running {
         for event in pump.poll_iter() {
             match event {
-                Event::Quit { .. }
-                | Event::KeyDown {
+                Event::Quit { .. } => running = false,
+                Event::KeyDown {
                     keycode: Some(Keycode::Escape),
+                    repeat: false,
                     ..
-                } => running = false,
+                } => {
+                    if settings_screen.rebinding().is_some() {
+                        settings_screen.cancel_rebind();
+                    } else if settings_screen.is_open() {
+                        settings_screen.close();
+                        save_settings(&settings);
+                        apply_audio_volume(&audio, &settings);
+                        window.set_relative_mouse(true);
+                    } else {
+                        input.release_all();
+                        settings_screen.open();
+                        window.set_relative_mouse(false);
+                    }
+                }
                 Event::KeyDown {
                     keycode: Some(Keycode::F3),
                     repeat: false,
                     ..
-                } => telemetry.cycle_mode(),
+                } if !settings_screen.is_open() => telemetry.cycle_mode(),
                 Event::KeyDown {
-                    keycode: Some(key), ..
-                } => input.set_key(key, true),
+                    keycode: Some(key),
+                    repeat,
+                    ..
+                } => {
+                    if settings_screen.is_open() {
+                        handle_settings_key(
+                            &mut settings_screen,
+                            &mut settings,
+                            &audio,
+                            key,
+                            repeat,
+                        );
+                    } else {
+                        input.set_key(key, true, &settings.keys);
+                    }
+                }
                 Event::KeyUp {
                     keycode: Some(key), ..
-                } => input.set_key(key, false),
-                Event::MouseMotion { xrel, yrel, .. } => input.add_mouse(xrel, yrel),
-                Event::MouseWheel { y, .. } => input.add_wheel(y),
+                } => {
+                    if !settings_screen.is_open() {
+                        input.set_key(key, false, &settings.keys);
+                    }
+                }
+                Event::MouseMotion { xrel, yrel, .. } => {
+                    if !settings_screen.is_open() {
+                        input.add_mouse(xrel, yrel);
+                    }
+                }
+                Event::MouseWheel { y, .. } => {
+                    if !settings_screen.is_open() {
+                        input.add_wheel(y);
+                    }
+                }
                 // A key pressed while the window had the focus would stay down
                 // forever otherwise.
                 Event::Window {
                     win_event: WindowEvent::FocusLost,
                     ..
                 } => input.release_all(),
+                // A resolution change updates the projection of the world frame
+                // and creates no GL resource (`11`).
+                Event::Window {
+                    win_event:
+                        WindowEvent::SizeChanged(width, height) | WindowEvent::Resized(width, height),
+                    ..
+                } => renderer.resize(screen_dimension(width), screen_dimension(height)),
                 _ => {}
             }
         }
@@ -331,7 +397,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         // a view that only turned on ticks would stutter. The ticks that follow
         // read the same yaw the first of them used to receive, so the physics
         // sees no difference.
-        look.apply_mouse(&mut input);
+        look.apply_mouse(&mut input, &settings);
 
         let ticks = clock.advance();
         // The first frames pay for shader, texture and driver warm-up; they say
@@ -381,6 +447,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let submit_start = Instant::now();
         renderer.draw_frame(&camera, clock.alpha());
         hud.draw(&mut renderer, &hud_state);
+        settings_screen.draw(&mut renderer, &settings);
         debug_panel::draw(&mut renderer, &telemetry);
         last_submit_ms = submit_start.elapsed().as_secs_f32() * 1_000.0;
         // Only while the panel or the log is on: wait for the GPU to finish the
@@ -460,6 +527,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // The shutdown order is the declaration order reversed, which is the one
     // `main.c` spelled out: audio, then the renderer with its textures, then
     // the context and the window.
+    save_settings(&settings);
     log::info!("OpenStrike closed cleanly");
     Ok(())
 }
@@ -555,6 +623,141 @@ fn starting_loadout() -> Inventory {
     inventory
 }
 
+/// Saves the settings to `config/settings.cfg`; a failure only logs a warning
+/// (`D-39` spirit: a missing folder or a read-only disk never aborts).
+fn save_settings(settings: &Settings) {
+    if let Err(error) = Settings::save(std::path::Path::new(SETTINGS_PATH), settings) {
+        log::warn!("settings cannot be saved: {error}");
+    }
+}
+
+/// Applies the master and effects volumes to the mixer channels.
+///
+/// No master bus exists in `SDL2_mixer` and there is no music channel yet, so
+/// the two values combine into the gain of every effects channel (0..=128).
+fn apply_audio_volume(audio: &Audio, settings: &Settings) {
+    if !audio.is_enabled() {
+        return;
+    }
+    let combined = i32::from(settings.master_volume) * i32::from(settings.effects_volume) / 100;
+    let gain = (combined * 128 / 100).clamp(0, 128);
+    let _ = sdl2::mixer::Channel::all().set_volume(gain);
+}
+
+/// Window dimension from an SDL event: never zero or negative.
+fn screen_dimension(value: i32) -> u32 {
+    u32::try_from(value).unwrap_or(0).max(1)
+}
+
+/// Handles one key press while the settings screen is open.
+fn handle_settings_key(
+    screen: &mut settings_screen::SettingsScreen,
+    settings: &mut Settings,
+    audio: &Audio,
+    key: Keycode,
+    repeat: bool,
+) {
+    if screen.rebinding().is_some() {
+        if let Some(bound) = bound_key(key) {
+            screen.capture_key(bound, settings);
+            apply_audio_volume(audio, settings);
+        }
+        return;
+    }
+    // Auto-repeat would race through the menu; one press is one step.
+    if repeat {
+        return;
+    }
+    match key {
+        Keycode::Tab | Keycode::E => screen.cycle_tab(true),
+        Keycode::Q => screen.cycle_tab(false),
+        Keycode::Up => screen.move_selection(-1),
+        Keycode::Down => screen.move_selection(1),
+        Keycode::Left => {
+            screen.adjust(settings, -1);
+            apply_audio_volume(audio, settings);
+        }
+        Keycode::Right => {
+            screen.adjust(settings, 1);
+            apply_audio_volume(audio, settings);
+        }
+        Keycode::Return => {
+            if screen.tab() == settings_screen::SettingsTab::Keys {
+                screen.begin_rebind();
+            } else {
+                screen.adjust(settings, 1);
+                apply_audio_volume(audio, settings);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Canonical key name of an SDL key, from the table of `settings::KEY_NAMES`.
+///
+/// The same string is produced on Windows and Linux, so a binding saved on one
+/// system works on the other (`11` §12).
+fn key_name(key: Keycode) -> Option<&'static str> {
+    Some(match key {
+        Keycode::A => "A",
+        Keycode::B => "B",
+        Keycode::C => "C",
+        Keycode::D => "D",
+        Keycode::E => "E",
+        Keycode::F => "F",
+        Keycode::G => "G",
+        Keycode::H => "H",
+        Keycode::I => "I",
+        Keycode::J => "J",
+        Keycode::K => "K",
+        Keycode::L => "L",
+        Keycode::M => "M",
+        Keycode::N => "N",
+        Keycode::O => "O",
+        Keycode::P => "P",
+        Keycode::Q => "Q",
+        Keycode::R => "R",
+        Keycode::S => "S",
+        Keycode::T => "T",
+        Keycode::U => "U",
+        Keycode::V => "V",
+        Keycode::W => "W",
+        Keycode::X => "X",
+        Keycode::Y => "Y",
+        Keycode::Z => "Z",
+        Keycode::Num0 => "0",
+        Keycode::Num1 => "1",
+        Keycode::Num2 => "2",
+        Keycode::Num3 => "3",
+        Keycode::Num4 => "4",
+        Keycode::Num5 => "5",
+        Keycode::Num6 => "6",
+        Keycode::Num7 => "7",
+        Keycode::Num8 => "8",
+        Keycode::Num9 => "9",
+        Keycode::Space => "Space",
+        Keycode::LCtrl => "LCtrl",
+        Keycode::LShift => "LShift",
+        Keycode::LAlt => "LAlt",
+        Keycode::Tab => "Tab",
+        Keycode::Return => "Enter",
+        Keycode::Escape => "Escape",
+        Keycode::Up => "Up",
+        Keycode::Down => "Down",
+        Keycode::Left => "Left",
+        Keycode::Right => "Right",
+        Keycode::F1 => "F1",
+        Keycode::F2 => "F2",
+        Keycode::F3 => "F3",
+        _ => return None,
+    })
+}
+
+/// Bound key of an SDL key, or `None` when the key is not in the table.
+fn bound_key(key: Keycode) -> Option<BoundKey> {
+    key_name(key).and_then(BoundKey::parse)
+}
+
 /// The player plus the world it moves in: what a tick and a frame need.
 struct Simulation<'world> {
     map: &'world Map,
@@ -636,22 +839,30 @@ struct InputState {
 }
 
 impl InputState {
-    /// Applies one key event; SPACE raises the edge only on the press.
-    fn set_key(&mut self, key: Keycode, pressed: bool) {
-        match key {
-            Keycode::W => self.forward = pressed,
-            Keycode::S => self.back = pressed,
-            Keycode::A => self.left = pressed,
-            Keycode::D => self.right = pressed,
-            Keycode::LCtrl => self.crouch = pressed,
-            Keycode::LShift => self.walk = pressed,
-            Keycode::Space => self.set_jump(pressed),
-            Keycode::Num1 => self.request_slot(Slot::Primary, pressed),
-            Keycode::Num2 => self.request_slot(Slot::Secondary, pressed),
-            Keycode::Num3 => self.request_slot(Slot::Knife, pressed),
-            Keycode::Num4 => self.request_slot(Slot::Grenades, pressed),
-            Keycode::Num5 => self.request_slot(Slot::C4, pressed),
-            _ => {}
+    /// Applies one key event through the key bindings of `settings`; SPACE
+    /// raises the edge only on the press.
+    fn set_key(&mut self, key: Keycode, pressed: bool, bindings: &[BoundKey; Action::COUNT]) {
+        let Some(name) = key_name(key) else {
+            return;
+        };
+        for action in Action::ALL {
+            if bindings[action.index()].as_str() != name {
+                continue;
+            }
+            match action {
+                Action::Forward => self.forward = pressed,
+                Action::Back => self.back = pressed,
+                Action::Left => self.left = pressed,
+                Action::Right => self.right = pressed,
+                Action::Crouch => self.crouch = pressed,
+                Action::Walk => self.walk = pressed,
+                Action::Jump => self.set_jump(pressed),
+                Action::SlotPrimary => self.request_slot(Slot::Primary, pressed),
+                Action::SlotSecondary => self.request_slot(Slot::Secondary, pressed),
+                Action::SlotKnife => self.request_slot(Slot::Knife, pressed),
+                Action::SlotGrenades => self.request_slot(Slot::Grenades, pressed),
+                Action::SlotC4 => self.request_slot(Slot::C4, pressed),
+            }
         }
     }
 
@@ -724,13 +935,16 @@ struct Look {
 }
 
 impl Look {
-    /// Folds the mouse delta of this tick into yaw and pitch (`update`).
+    /// Folds the mouse delta of this tick into yaw and pitch (`update`), with
+    /// the sensitivity and the vertical inversion of `11`.
     // The C `update` multiplies and then adds; `mul_add` is an FMA and rounds
     // differently, so the port keeps the two operations separate.
     #[allow(clippy::suboptimal_flops)]
-    fn apply_mouse(&mut self, input: &mut InputState) {
-        self.yaw += input.mouse_dx * SENSITIVITY;
-        self.pitch -= input.mouse_dy * SENSITIVITY;
+    fn apply_mouse(&mut self, input: &mut InputState, settings: &Settings) {
+        let invert = if settings.invert_y { -1.0 } else { 1.0 };
+        let sensitivity = settings.sensitivity;
+        self.yaw += input.mouse_dx * sensitivity;
+        self.pitch -= input.mouse_dy * sensitivity * invert;
         self.pitch = self.pitch.clamp(-PITCH_MAX, PITCH_MAX);
         input.mouse_dx = 0.0;
         input.mouse_dy = 0.0;
@@ -854,8 +1068,9 @@ fn bench() -> Result<(), Box<dyn std::error::Error>> {
     let map = Map::load(TEST_ROOM)?;
     let broadphase = Broadphase::build(&map);
     let mut simulation = Simulation::new(&map, &broadphase, map.spawn_ct(0));
+    let settings = Settings::default();
     let mut input = InputState::default();
-    input.set_key(Keycode::W, true);
+    input.set_key(Keycode::W, true, &settings.keys);
     let mut look = Look::default();
 
     println!(
@@ -866,14 +1081,14 @@ fn bench() -> Result<(), Box<dyn std::error::Error>> {
 
     for _ in 0..WARMUP_TICKS {
         input.add_mouse(1, 0);
-        look.apply_mouse(&mut input);
+        look.apply_mouse(&mut input, &settings);
         simulation.tick(&mut input, look);
     }
 
     let started = Instant::now();
     for _ in 0..BENCH_TICKS {
         input.add_mouse(1, 0);
-        look.apply_mouse(&mut input);
+        look.apply_mouse(&mut input, &settings);
         simulation.tick(&mut input, look);
     }
     let ticks_elapsed_ms = started.elapsed().as_secs_f64() * 1e3;
@@ -889,7 +1104,7 @@ fn bench() -> Result<(), Box<dyn std::error::Error>> {
         let ticks = accumulator.advance(TICK_MS);
         for _ in 0..ticks {
             input.add_mouse(1, 0);
-            look.apply_mouse(&mut input);
+            look.apply_mouse(&mut input, &settings);
             simulation.tick(&mut input, look);
         }
         // The camera of the frame, as the loop builds it before drawing.
@@ -925,8 +1140,9 @@ fn selftest() -> Result<(), Box<dyn std::error::Error>> {
     let map = Map::load(TEST_ROOM)?;
     let broadphase = Broadphase::build(&map);
     let mut simulation = Simulation::new(&map, &broadphase, map.spawn_ct(0));
+    let settings = Settings::default();
     let mut input = InputState::default();
-    input.set_key(Keycode::W, true);
+    input.set_key(Keycode::W, true, &settings.keys);
     let look = Look::default();
 
     let start = simulation.player.pos;
@@ -936,10 +1152,10 @@ fn selftest() -> Result<(), Box<dyn std::error::Error>> {
 
     for tick in 0..SELFTEST_TICKS {
         if tick == JUMP_TICK {
-            input.set_key(Keycode::Space, true);
+            input.set_key(Keycode::Space, true, &settings.keys);
         }
         if tick == RELEASE_TICK {
-            input.set_key(Keycode::Space, false);
+            input.set_key(Keycode::Space, false, &settings.keys);
         }
         simulation.tick(&mut input, look);
         if was_on_ground && !simulation.player.on_ground && simulation.player.vel.y > 0.0 {
@@ -1013,19 +1229,36 @@ mod tests {
 
     #[test]
     fn space_raises_the_edge_only_on_the_press() {
+        let bindings = Settings::default().keys;
         let mut input = InputState::default();
-        input.set_key(Keycode::Space, true);
+        input.set_key(Keycode::Space, true, &bindings);
         assert!(input.jump_edge, "the press is the edge");
-        input.set_key(Keycode::Space, true); // auto-repeat of a held key
+        input.set_key(Keycode::Space, true, &bindings); // auto-repeat of a held key
         assert!(input.jump_edge);
         input.clear_jump_edge();
-        input.set_key(Keycode::Space, true); // still held: no new edge
+        input.set_key(Keycode::Space, true, &bindings); // still held: no new edge
         assert!(!input.jump_edge, "a held SPACE is not a new press");
         assert!(input.jump_held, "the key stays held for the jump cut");
-        input.set_key(Keycode::Space, false);
+        input.set_key(Keycode::Space, false, &bindings);
         assert!(!input.jump_held);
-        input.set_key(Keycode::Space, true);
+        input.set_key(Keycode::Space, true, &bindings);
         assert!(input.jump_edge, "a second press is a second edge");
+    }
+
+    #[test]
+    fn a_rebound_key_drives_the_action_and_the_old_key_does_nothing() {
+        let mut settings = Settings::default();
+        settings.rebind(
+            Action::Jump,
+            BoundKey::parse("Up").expect("Up is a key name"),
+        );
+        let mut input = InputState::default();
+        input.set_key(Keycode::Up, true, &settings.keys);
+        assert!(input.jump_edge, "the new key jumps");
+        input.clear_jump_edge();
+        input.set_key(Keycode::Space, true, &settings.keys);
+        assert!(!input.jump_edge, "the old key no longer jumps");
+        assert!(!input.jump_held);
     }
 
     #[test]
@@ -1051,18 +1284,20 @@ mod tests {
     fn a_frame_without_a_tick_still_turns_the_view() {
         // The loop applies the mouse once per frame, before the ticks: a frame
         // that runs no tick must not keep the delta waiting.
+        let settings = Settings::default();
         let mut input = InputState::default();
         let mut look = Look::default();
         input.add_mouse(10, 0);
-        look.apply_mouse(&mut input);
+        look.apply_mouse(&mut input, &settings);
         assert!(look.yaw > 0.0);
         assert_eq!(input.mouse_dx, 0.0);
     }
 
     #[test]
     fn the_second_tick_of_a_frame_does_not_jump() {
+        let bindings = Settings::default().keys;
         let mut input = InputState::default();
-        input.set_key(Keycode::Space, true);
+        input.set_key(Keycode::Space, true, &bindings);
         // Tick 1 of the frame: the physics sees the edge, then consumes it.
         assert!(input.jump_edge);
         input.clear_jump_edge();
@@ -1073,12 +1308,13 @@ mod tests {
 
     #[test]
     fn the_mouse_delta_turns_the_view_and_is_consumed() {
+        let settings = Settings::default();
         let mut input = InputState::default();
         let mut look = Look::default();
         input.add_mouse(10, -20);
-        look.apply_mouse(&mut input);
-        let yaw_step = 10.0 * SENSITIVITY;
-        let pitch_step = 20.0 * SENSITIVITY;
+        look.apply_mouse(&mut input, &settings);
+        let yaw_step = 10.0 * settings.sensitivity;
+        let pitch_step = 20.0 * settings.sensitivity;
         assert!((look.yaw - yaw_step).abs() < 1e-6);
         assert!((look.pitch - pitch_step).abs() < 1e-6);
         assert_eq!(input.mouse_dx, 0.0);
@@ -1086,21 +1322,40 @@ mod tests {
     }
 
     #[test]
+    fn the_sensitivity_and_the_inversion_of_11_move_the_view() {
+        let mut settings = Settings::default();
+        settings.sensitivity = 0.3;
+        settings.invert_y = true;
+        let mut input = InputState::default();
+        let mut look = Look::default();
+        input.add_mouse(10, -20);
+        look.apply_mouse(&mut input, &settings);
+        assert!((look.yaw - 3.0).abs() < 1e-6);
+        assert!(
+            (look.pitch + 6.0).abs() < 1e-6,
+            "inverted Y moves the pitch the other way: {}",
+            look.pitch
+        );
+    }
+
+    #[test]
     fn the_pitch_stops_at_89_degrees() {
+        let settings = Settings::default();
         let mut input = InputState::default();
         let mut look = Look::default();
         input.add_mouse(0, -100_000);
-        look.apply_mouse(&mut input);
+        look.apply_mouse(&mut input, &settings);
         assert_eq!(look.pitch, PITCH_MAX);
         input.add_mouse(0, 100_000);
-        look.apply_mouse(&mut input);
+        look.apply_mouse(&mut input, &settings);
         assert_eq!(look.pitch, -PITCH_MAX);
     }
 
     #[test]
     fn the_wish_direction_follows_the_yaw_convention() {
+        let bindings = Settings::default().keys;
         let mut input = InputState::default();
-        input.set_key(Keycode::W, true);
+        input.set_key(Keycode::W, true, &bindings);
         let wish = Look::default().wish(&input);
         assert!((wish.z + 1.0).abs() < 1e-6, "yaw 0 walks at -Z: {wish:?}");
         let turned = Look {
@@ -1119,9 +1374,10 @@ mod tests {
 
     #[test]
     fn losing_the_focus_releases_every_key() {
+        let bindings = Settings::default().keys;
         let mut input = InputState::default();
-        input.set_key(Keycode::W, true);
-        input.set_key(Keycode::Space, true);
+        input.set_key(Keycode::W, true, &bindings);
+        input.set_key(Keycode::Space, true, &bindings);
         input.add_mouse(5, 5);
         input.release_all();
         assert!(!input.forward);

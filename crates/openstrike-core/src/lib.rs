@@ -45,6 +45,7 @@ pub mod hud_state;
 pub mod map;
 pub mod math;
 pub mod physics;
+pub mod settings;
 pub mod types;
 pub mod weapons;
 

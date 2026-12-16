@@ -245,7 +245,7 @@ impl Renderer {
             vertex_count: 0,
             size: (width.max(1), height.max(1)),
             locations,
-            projection: Mat4::perspective(FOV_DEG, aspect_ratio(width, height), NEAR_Z, FAR_Z),
+            projection: projection(width, height),
             textures,
             text,
             text_large,
@@ -454,6 +454,18 @@ impl Renderer {
     pub fn size(&self) -> (u32, u32) {
         self.size
     }
+
+    /// Updates the drawable size and the perspective of the world frame (`11`).
+    ///
+    /// The 3D projection is a function of the drawable size: a resolution
+    /// change rebuilds the perspective with the new aspect ratio and the next
+    /// frame takes the new viewport from [`Self::size`]. The shader, the VBO,
+    /// the textures, the text cache and the shape batch are kept, so a
+    /// resolution change creates and leaks no GL resource.
+    pub fn resize(&mut self, width: u32, height: u32) {
+        self.size = (width.max(1), height.max(1));
+        self.projection = projection(self.size.0, self.size.1);
+    }
 }
 
 impl fmt::Debug for Renderer {
@@ -484,6 +496,11 @@ fn aspect_ratio(width: u32, height: u32) -> f32 {
     width as f32 / height.max(1) as f32
 }
 
+/// Perspective projection of the world frame for a drawable size.
+fn projection(width: u32, height: u32) -> Mat4 {
+    Mat4::perspective(FOV_DEG, aspect_ratio(width, height), NEAR_Z, FAR_Z)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -501,5 +518,21 @@ mod tests {
     fn aspect_ratio_never_divides_by_zero() {
         assert!((aspect_ratio(1280, 720) - 16.0 / 9.0).abs() < 1e-6);
         assert!(aspect_ratio(0, 0).is_finite());
+    }
+
+    #[test]
+    fn the_projection_follows_the_resolution() {
+        // `11`: the fixed 1280x720 projection is a function of the chosen
+        // resolution. Both presets are compared with the explicit perspective
+        // of their own aspect ratio.
+        let hd = projection(1280, 720);
+        let xga = projection(1024, 768);
+        assert_ne!(
+            hd, xga,
+            "a different resolution gives a different projection"
+        );
+        assert_eq!(hd, Mat4::perspective(FOV_DEG, 16.0 / 9.0, NEAR_Z, FAR_Z));
+        assert_eq!(xga, Mat4::perspective(FOV_DEG, 4.0 / 3.0, NEAR_Z, FAR_Z));
+        assert!(projection(0, 0).m.iter().all(|value| value.is_finite()));
     }
 }

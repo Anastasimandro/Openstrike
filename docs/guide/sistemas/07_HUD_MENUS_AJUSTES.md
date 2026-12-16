@@ -132,6 +132,28 @@ wiring the state in the game loop stays pending.
 - The fixed 1280×720 projection must become a function of the chosen
   resolution (see `03_CODIGO_MAP.md` A.3).
 
+**Implemented in `11` (repo `0.0.47`).** `core/src/settings.rs` holds `Settings` and the
+`config/settings.cfg` format (`version=1`, `key=value`, own parser, no extra crate): video
+(`video_width`/`video_height` 640..=3840 × 480..=2160, `fullscreen`, `vsync`), audio
+(`master_volume`/`effects_volume` 0..=100), mouse (`mouse_sensitivity` 0.01..=1.0,
+`mouse_invert`, `mouse_raw`), the 12 `Action` bindings (`key_*`, canonical names of the
+`KEY_NAMES` table shared by Windows and Linux), crosshair (`crosshair_size` 1..=24,
+`crosshair_color`, `crosshair_style` cross/dot/circle) and network (`player_name`,
+`network_port` 1024..=65535, `last_ip`). `normalize` resets every out-of-range value to its
+default; an unknown version or non-UTF-8 file returns the defaults; `rebind` exchanges two
+actions that share a key; `save` writes a temporary file and renames it over the target.
+`app/src/ui/settings_screen.rs` draws the panel over the game (six tabs, one shape batch,
+stack-formatted lines, no allocation per frame) and edits the `Settings` value. `main.rs`
+loads the file at start-up, creates the window at the chosen resolution, applies the
+sensitivity, the Y inversion and the combined master × effects gain to the mixer channels,
+opens the screen with ESC (Tab/Q/E tabs, arrows adjust, Enter rebinds on the Keys tab) and
+saves on close and at exit. `Renderer::resize` rebuilds the perspective from the drawable
+size on a window resize. Findings: fullscreen, vsync, raw input and the crosshair drawing
+need `platform/window.rs` / `renderer/hud.rs`, which are outside §7 of the card, so those
+values are stored and shown but only the startup resolution, the volumes, the sensitivity
+and the bindings take effect in the game loop; the player name and last IP are shown and
+persisted but have no text-entry widget yet.
+
 ## 9. Tests
 
 - Text readable and without flicker.

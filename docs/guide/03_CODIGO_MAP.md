@@ -126,6 +126,9 @@ Openstrike/
 | `core/src/game/bomb.rs` (C4 plant, timer, defuse, explosion, victory hooks and `RoundReset`), `core/tests/bomb.rs` | ✅ created | `10c` |
 | `app/src/renderer/buy_menu.rs` (simple buy menu panel over the HUD, one shape batch) | ✅ created | `10b` |
 | `app/src/renderer/effects.rs` (one square per active effect plus the blindness overlay, one shape batch) | ✅ created | `9b` |
+| `core/src/settings.rs` (persistent settings: parser, validation, save/load, key table), `core/tests/settings.rs` | ✅ created | `11` |
+| `app/src/ui/settings_screen.rs` (settings panel over the game, six tabs, one shape batch) | ✅ created | `11` |
+| `fuzz/fuzz_targets/fuzz_settings.rs` + `fuzz/corpus/fuzz_settings/*` | ✅ created | `11` |
 | `assets/fonts/{Rajdhani-Regular.ttf,OFL.txt,CREDITS.md}` (OFL 1.1 font, credited and hash-pinned) | ✅ created | `7a-1` |
 | `app/src/main.rs` (64 Hz loop, input, logger, `--version`, `--selftest`) | ✅ | `M-9` |
 | `app/src/platform/file_log.rs` (log file + panic hook) | ✅ | `M-9` |
@@ -507,6 +510,22 @@ Openstrike/
 | Tests | `core/tests/health.rs` (8: the HP drop and the death at 0, the armour absorbed and spent (AK 36 → 25 HP, 94 armour), the helmet lost with the armour, the dead player that cannot move/shoot/buy, the spawn of both teams and the untouched state on a missing index, 100/100 on the HUD and the flash, the fall curve that ignores armour, 1 000 hits at **0** allocations, plus the determinism and the saturation test) and 8 unit tests in `health.rs` (the fresh player, the single death report, the helmet, the fall curve, the explosion curve, the HUD scale, the hit and the flash, the 4 B state) |
 | Not covered | Fall speed wiring in the physics (`13b-2`); the respawn timer and the round reset (`10a`); the economy of the armour (`10b`); the grenade and C4 entities (`9a`, `9b`, `10c`); the spectator camera (`15`); the death event of the network (`13d-1`); weapon drop (`8f`, v1.1) |
 
+### 11 — complete settings (implemented, repo `0.0.47`, 2026-12-16)
+
+| Item | Real API / value |
+|---|---|
+| Constants | `SETTINGS_PATH` `config/settings.cfg`, `SETTINGS_VERSION` 1; `DEFAULT_WIDTH`/`DEFAULT_HEIGHT` 1280/720, `MIN_WIDTH`/`MAX_WIDTH` 640/3840, `MIN_HEIGHT`/`MAX_HEIGHT` 480/2160, `RESOLUTIONS` `[(800,600),(1024,768),(1280,720),(1366,768),(1600,900),(1920,1080)]`; `DEFAULT_MASTER_VOLUME`/`DEFAULT_EFFECTS_VOLUME` 100, `MAX_VOLUME` 100; `DEFAULT_SENSITIVITY` 0.15, `MIN_SENSITIVITY` 0.01, `MAX_SENSITIVITY` 1.0; `DEFAULT_CROSSHAIR_SIZE` 4, `MIN_CROSSHAIR_SIZE` 1, `MAX_CROSSHAIR_SIZE` 24, `DEFAULT_CROSSHAIR_COLOR` `[64,255,89]`; `DEFAULT_PORT` 27015, `MIN_PORT` 1024; `DEFAULT_PLAYER_NAME` `Player`, `PLAYER_NAME_MAX` 24, `LAST_IP_MAX` 64 |
+| `settings::Key` | `Copy` wrapper of `FixedStr<12>`; `none`, `parse(&str) -> Option<Key>` (case-insensitive, stores the canonical spelling), `as_str`, `is_bound`; `KEY_NAMES: [&str; 50]` (A–Z, 0–9, Space, LCtrl, LShift, LAlt, Tab, Enter, Escape, Up, Down, Left, Right, F1–F3), the same strings on Windows and Linux |
+| `settings::Action` | `Forward`, `Back`, `Left`, `Right`, `Jump`, `Crouch`, `Walk`, `SlotPrimary`, `SlotSecondary`, `SlotKnife`, `SlotGrenades`, `SlotC4`; `COUNT` 12, `ALL`, `index`, `label`, `config_key` (`key_forward` …), `default_key` (`W S A D Space LCtrl LShift 1 2 3 4 5`), `parse_config_key` |
+| `settings::CrosshairStyle` | `Cross`, `Dot`, `Circle`; `ALL`, `label` (`cross`/`dot`/`circle`), `parse` |
+| `settings::Settings` | `Copy` struct: `width`, `height`, `fullscreen`, `vsync`, `master_volume`, `effects_volume`, `sensitivity`, `invert_y`, `raw_input`, `keys: [Key; 12]`, `crosshair_size`, `crosshair_color: [u8; 3]`, `crosshair_style`, `player_name: FixedStr<24>`, `port`, `last_ip: FixedStr<64>`; `Default`, `key(Action)`, `normalize`, `validated`, `rebind(Action, Key)` (swaps a key already used by another action), `serialize(&mut String)`, `parse(&str)`, `parse_bytes(&[u8])`, `load(&Path)` (defaults on any error), `save(&Path, &Self)` (creates `config/`, writes `.tmp` and renames; returns `io::Result`) |
+| File format | `key=value` lines, `#` comments and blank lines ignored, unknown keys ignored, `version=1` (any other version returns the defaults), non-UTF-8 returns the defaults; values outside their range are reset to defaults by `normalize`; no session token is stored |
+| `ui::settings_screen::SettingsScreen` | `new`, `is_open`, `open`, `close`, `tab`, `set_tab`, `cycle_tab`, `move_selection`, `rebinding`, `begin_rebind`, `cancel_rebind`, `capture_key`, `adjust(&mut Settings, direction)` (resolution presets, toggles, ±5 volume, ±0.05 sensitivity, ±1 size, colour palette, style cycle, ±1 port), `draw(&mut Renderer, &Settings) -> u32`; `SettingsTab` (`Video`, `Audio`, `Mouse`, `Keys`, `Crosshair`, `Network`), `SettingsLayout::new(width, height, rows, tab)`, `row_label`, `value_text`, `line`; constants `SETTINGS_PANEL_WIDTH` 420, `SETTINGS_ROW_HEIGHT` 22, `SETTINGS_TAB_WIDTH` 62, `SETTINGS_LINE_MAX` 64, `CROSSHAIR_COLORS` |
+| `renderer::Renderer::resize` | `resize(width, height)` updates `size` and rebuilds `projection(width, height)` (`Mat4::perspective(90, w/h, 4, 4096)`); no GL object is created or deleted |
+| `main.rs` | Loads `Settings::load(SETTINGS_PATH)` at start-up, creates the window with `Window::with_size(settings.width, settings.height)`, applies the combined master × effects gain to `Channel::all()` (`apply_audio_volume`), uses `settings.sensitivity` and `invert_y` in `Look::apply_mouse`, maps SDL keys to `KEY_NAMES` (`key_name`/`bound_key`) and drives `InputState::set_key` through the bindings, toggles the screen with ESC (saves on close), handles Tab/Q/E/arrows/Enter while open, calls `renderer.resize` on `WindowEvent::SizeChanged`/`Resized`, saves at exit |
+| Tests | `core/tests/settings.rs` (9: defaults, save/load round trip, missing file, corrupt file, arbitrary text, out-of-range correction, rebinding and swap, stable key names, no session token); 2 unit tests in `settings.rs`; 5 unit tests in `settings_screen.rs` (labels and values, layout at 1280×720 and 1024×768, open/close/tab cycle, adjust ranges, rebinding capture); `main.rs` tests for rebound keys and sensitivity/inversion; `fuzz_settings` target and 60 s `fuzz-smoke` step |
+| Findings | `platform/window.rs` and `renderer/hud.rs` are outside §7: fullscreen, vsync, raw input, runtime window resize and the crosshair drawing are stored and shown but not applied; the player name and last IP have no text-entry widget; `SDL2_mixer` has no master bus, so master × effects is one gain on the effect channels |
+
 ### 10c — C4 bomb (implemented, repo `0.0.45`, 2026-12-16)
 
 | Item | Real API / value |
@@ -701,8 +720,9 @@ Compiled sources: `file(GLOB_RECURSE src/*.c)` + `csrc/stb_image.c`.
   layout) + batches per material; `renderer_draw_frame(alpha)` →
   clear → fps_view → uniforms → one `glDrawArrays` per material batch.
   `alpha` is ignored today (finding F-22).
-- **Fixed projection:** `perspective(90, 1280/720, 4, 4096)` — must be updated
-  if the resolution changes (settings task `11`).
+- **Projection follows the drawable size** (since `11`): `perspective(90, w/h, 4, 4096)`
+  is built from the window size at start-up and rebuilt by `Renderer::resize` on a resize
+  (default resolution 1280×720 from `config/settings.cfg`).
 - Material batches: up to 64 materials, batches built by walking
   `MapFace.textura`. Draw calls = number of materials used (target ≤ 10 for the
   test room; hard budget 150).
@@ -937,7 +957,7 @@ opens a 6-tick (~94 ms) frictionless window. XZ cap 320 every air tick.
 12. **A\* work area is not shared** — one call per tick per caller.
 13. **Collision tolerates an empty map**, but do not call it before loading.
 14. **No VAOs** (GL 2.1).
-15. **Fixed projection 1280×720** until the settings task.
+15. **Projection follows the drawable size** since `11` (`Renderer::new`/`Renderer::resize`); the window starts at the resolution of `config/settings.cfg` (default 1280×720).
 16. **CI is the only build verification** (see `01_FLUJO_AGENTE.md`).
 17. **`SV_STEPSIZE` lives in `collision.h`** in C to avoid a circular include;
     in Rust it is one `pub const` in `physics/mod.rs`.

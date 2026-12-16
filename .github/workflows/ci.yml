@@ -583,6 +583,8 @@ jobs:
           fi
       - name: Fuzz the map loader for 60 s
         run: cargo fuzz run fuzz_map_load -- -max_total_time=60 -rss_limit_mb=2048
+      - name: Fuzz the settings parser for 60 s
+        run: cargo fuzz run fuzz_settings -- -max_total_time=60 -rss_limit_mb=2048
 
   # ------------------------------------------------------------
   # Headless GL smoke test (M-7): renders the test room with Mesa

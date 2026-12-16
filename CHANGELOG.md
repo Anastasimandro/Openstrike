@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## [0.0.47] — 2026-12-16
+- `11`: complete settings. New `core/src/settings.rs`: the `Settings` struct (video
+  resolution/fullscreen/vsync, master and effects volume, mouse sensitivity/invert/raw,
+  the 12 rebindable actions with the stable `KEY_NAMES` table, crosshair size/colour/style,
+  player name/port/last IP), the own `key=value` parser and serializer, validation that
+  resets out-of-range values to defaults, `rebind` with duplicate-key swap, and the atomic
+  `load`/`save` of `config/settings.cfg` (temporary file + rename). New
+  `app/src/ui/settings_screen.rs`: the settings panel over the game with six tabs, one
+  shape batch and stack-formatted lines. `main.rs` loads the settings at start-up, opens
+  the screen with ESC, applies the resolution, sensitivity, inversion and volumes, and
+  saves on close and at exit; `Renderer::resize` rebuilds the perspective for the drawable
+  size. New `core/tests/settings.rs` (9 tests) and the `fuzz_settings` target. No value of
+  `06`, invariant, tick rate or frequency moved.
+
 ## [0.0.46] — 2026-12-16
 - CI: the `miri` job is now a matrix with one job per test binary (`--lib` and
   each `--test <name>` of `openstrike-core`), so the same Miri checks run in
