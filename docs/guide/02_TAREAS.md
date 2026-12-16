@@ -483,7 +483,10 @@ Rules:
 > durations, the five results, score and 16-round match end, side swap on round 16, reset
 > through the host callback with HP, spawns, grenades and bomb, the event queue, a full match
 > at **0** allocations, plus helper units) and 3 unit tests in `rounds.rs`. No value of `06`,
-> invariant, tick rate or frequency moved. CI run and build are recorded in the card Result.
+> invariant, tick rate or frequency moved. CI run `49750747185` on `3a40b2d` is green in all 15
+> jobs; build `v0.0.42_2026-12-16_run-49750747185`. Seven red runs of the same patch were fixed
+> before it (missing `Default` derive, `Rounds` not `Copy`, test assumptions), listed in the card
+> Result. Next unit in board order is `7c-2` (round timer and scoreboard, needs `7b` ✅ and `10a` ✅).
 >
 > **2026-12-14 — `8e` done (guide 3.10.10, repo `0.0.38`, twelfth unit of `D-49`).** Health, death
 > and respawn. New `core/src/game/health.rs`: `Health` is four bytes of `Copy` state (`hp`,
