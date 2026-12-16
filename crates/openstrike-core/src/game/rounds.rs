@@ -254,7 +254,9 @@ pub enum RoundEventKind {
 }
 
 /// One event of the round machine: the payload of the reliable round event.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// `Default` is the empty event that fills the fixed queue of `FixedVec`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RoundEvent {
     /// Kind of the event.
     pub kind: RoundEventKind,
