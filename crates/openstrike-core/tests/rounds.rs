@@ -340,7 +340,10 @@ fn the_reset_leaves_a_clean_state_for_the_next_round() {
     rounds.tick(bomb, &mut host);
     assert_eq!(host.grenades_live, 0);
     assert!(!host.bomb_planted);
-    assert_eq!(host.cleared_grenades, 1);
+    assert_eq!(
+        host.cleared_grenades, 2,
+        "one at start, one at round end"
+    );
     assert_eq!(host.cleared_bombs, 2, "one at start, one at round end");
 
     // Post ends: the next round resets every player.
