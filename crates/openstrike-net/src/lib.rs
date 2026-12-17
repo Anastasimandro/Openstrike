@@ -26,6 +26,7 @@
 #![forbid(unsafe_code)]
 
 pub mod handshake;
+pub mod session_glue;
 #[cfg(feature = "net-stats")]
 pub mod stats;
 pub mod transport;
@@ -36,6 +37,7 @@ pub use handshake::{
     LOG_CAPACITY, LOG_LINE_MAX, REMOTE_PLAYER_SLOTS, TRANSIENT_PEER_SLOTS,
 };
 pub use openstrike_core::net::protocol::PacketType;
+pub use session_glue::{GlueError, SessionGlue};
 #[cfg(feature = "net-stats")]
 pub use stats::{DiscardReason, NetStats, STATS_WINDOW_MS};
 pub use transport::{

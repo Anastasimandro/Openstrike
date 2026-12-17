@@ -22,4 +22,10 @@
 //! and [`WireError`](crate::net::wire::WireError).
 
 pub mod protocol;
+pub mod session;
 pub mod wire;
+
+pub use session::{
+    Session, SessionError, SessionEvent, SessionEventKind, SessionPlayer, HOST_SLOT, MAX_PLAYERS,
+    REMOTE_PLAYER_SLOTS, SESSION_EVENT_CAPACITY,
+};

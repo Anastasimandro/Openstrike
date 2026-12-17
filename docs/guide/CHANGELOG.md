@@ -2,6 +2,14 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.25] — 2026-12-17
+- `13b-1` recorded as done (repo `0.0.55`): board row ✅ with its note (pure host session in
+  `core/src/net/session.rs`: slots 0–9, balanced teams, team spawns, join/leave announcements,
+  fixed 16-event queue, 0-alloc queries; `net/src/session_glue.rs` mirrors the handshake
+  slots into the session; 9 integration tests, 9 session unit tests and 4 loopback glue
+  tests), the `13b-1` table in `03_CODIGO_MAP.md` and the Result of the card. No value of
+  `06`, invariant, tick rate or frequency moved.
+
 ## [3.10.24] — 2026-12-17
 - `13a-4` recorded as done (repo `0.0.54`): board row ✅ with its note (headless loopback test,
   decoder smoke, C ENet 1.3.18 interoperability `H-16`, `net-loopback` and `net-interop` CI

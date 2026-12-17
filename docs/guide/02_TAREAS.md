@@ -757,7 +757,7 @@ Rules:
 | `13a-2` | Host, peers and handshake | `13a-1` | ✅ | `tareas/fase3/13a-2_host_peers.md` |
 | `13a-3` | Send/receive packet API | `13a-2` | ✅ | `tareas/fase3/13a-3_api_paquetes.md` |
 | `13a-4` | Headless network test | `13a-3` | ✅ | `tareas/fase3/13a-4_test_headless.md` |
-| `13b-1` | Session, slots and join/leave | `13a-2`, `M-4` | ⬜ | `tareas/fase3/13b-1_sesion_slots.md` |
+| `13b-1` | Session, slots and join/leave | `13a-2`, `M-4` | ✅ | `tareas/fase3/13b-1_sesion_slots.md` |
 | `13b-2` | Input queue and application | `13a-3`, `13b-1` | ⬜ | `tareas/fase3/13b-2_cola_input.md` |
 | `13b-3` | Snapshots and `lastInputTick` | `13b-2`, `D-15` | ⬜ | `tareas/fase3/13b-3_snapshots.md` |
 | `13c-1` | Client input | `13a-3` | ⬜ | `tareas/fase3/13c-1_input_cliente.md` |
@@ -772,6 +772,32 @@ Rules:
 | `14b-2` | MD2 models | `14b-1` | ⬜ | `tareas/fase3/14b-2_modelos_md2.md` |
 | `15` | Spectator | `13e`, `10a`, `8e` | ⬜ | `tareas/fase3/15_espectador.md` |
 
+> **2026-12-17 — `13b-1` done (guide 3.10.25, repo `0.0.55`, twenty-third unit of `D-49`).**
+> Session, slots and join/leave. New `core/src/net/session.rs`: `SessionPlayer` (id, name,
+> team, peer, connected, alive, slot, spawn, `Health` of `8e`), `Session` with slot 0 for the
+> host and slots 1–9 for remote players (10 real players maximum, the `ENet` transient slot
+> is not modelled), balanced team assignment (host CT, ties CT) that never changes an existing
+> player's team, spawn index cycling through the `Team` spawn list of `M-4`, `join` with
+> requested-then-first-free slot, `leave`/`leave_peer` releasing the slot and cleaning the
+> entity, a fixed 16-entry announcement queue (`SessionEvent::Joined`/`Left`, drop counter)
+> and read-only queries for slots, ids, peers, team counts, free slots and the full flag.
+> Uniform map spawn data comes from `sala_prueba.json`; a missing team spawn is
+> `SessionError::NoSpawn` instead of the origin. New `net/src/session_glue.rs`: `SessionGlue`
+> wraps `HostSession` + `Session`, mirrors accepted/departed handshake players into the
+> session after every non-blocking `service` (a pending handshake occupies no player slot),
+> exposes `pop_event` for the reliable announcement of `13d-1`. Tests: 9 in
+> `core/tests/session.rs` (host slot 0, unique slots and the 10-player limit, requested/first
+> free slot, team spawns and wrap, leave cleanup and announcements, invalid joins, bounded
+> queue, missing spawn, 1,000 cycles at **0** allocations), 9 unit tests in `session.rs` and
+> 4 loopback tests in `session_glue.rs` (accepted join with team/spawn, transient slot,
+> disconnect and slot reuse, 9 clients + host with the 11th rejected `HostFull`).
+> `pub mod session;` + re-exports in `core/src/net/mod.rs` and `pub mod session_glue;` +
+> re-exports in `net/src/lib.rs` are one-line bookkeeping outside §7 and are recorded in the
+> card Result. No value of `06`, invariant, tick rate or frequency moved. Local gates on the
+> GNU-hosted pinned `nightly-2026-10-14`: clippy `--all-targets -- -D warnings` clean, core
+> lib 134 tests, session 9, `no_alloc` 7, net lib 13. Next startable unit in board order is
+> `13b-2` (input queue and application, needs `13a-3` ✅ and `13b-1` ✅).
+>
 > **2026-12-17 — `13a-1` done (guide 3.10.20, repo `0.0.50`, first unit of phase 3).**
 > ENet integration. New crate `crates/openstrike-net` (workspace member, `#![forbid(unsafe_code)]`)
 > depending on `openstrike-core` and `rusty_enet = "=0.4.0"` (MIT, ENet 1.3.18, `Version::current()`

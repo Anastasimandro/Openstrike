@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## [0.0.55] — 2026-12-17
+- `13b-1`: session, slots and join/leave. New `core/src/net/session.rs`: `Session` keeps the 10
+  player slots (slot 0 host, slots 1–9 remote, `ENet` transient slot never counted) with
+  `SessionPlayer` (id, name, team, peer, connected, alive, slot, spawn and the `Health` of `8e`),
+  balanced team assignment that never changes an existing team, team spawn cycling of the map of
+  `M-4`, requested-then-first-free slot on join, slot release and entity cleanup on leave, a
+  fixed 16-entry `SessionEvent` queue (`Joined`/`Left`, drop counter) and read-only queries for
+  slots, ids, peers, teams and free slots. A map without a spawn for the team refuses the join
+  (`NoSpawn`) instead of placing the player at the origin. New `net/src/session_glue.rs`:
+  `SessionGlue` mirrors the accepted and departed players of `HostSession` into `Session` on
+  every non-blocking `service`; a pending handshake uses only the transient slot. Tests: 9 in
+  `core/tests/session.rs` (including 1,000 cycles at 0 allocations), 9 unit tests in `session.rs`
+  and 4 loopback tests in `session_glue.rs`. Module declarations and re-exports in
+  `core/src/net/mod.rs` and `net/src/lib.rs` are bookkeeping outside §7. No value of `06`,
+  invariant, tick rate or frequency moved.
+
 ## [0.0.54] — 2026-12-17
 - `13a-4`: headless network test and C ENet 1.3.18 interop (H-16). New
   `crates/openstrike-net/tests/loopback.rs` (loopback connect, both channels, 8,000 B reliable

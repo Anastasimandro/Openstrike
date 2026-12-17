@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `13b-1` · Phase 3 · Status: ⬜ pending
+- ID: `13b-1` · Phase 3 · Status: ✅ done (2026-12-17, repo `0.0.55`)
 - File: `tareas/fase3/13b-1_sesion_slots.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -92,4 +92,39 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+
+## 16. Result
+
+**Files**
+- `crates/openstrike-core/src/net/session.rs` (new): pure host session state.
+- `crates/openstrike-core/src/net/mod.rs` (bookkeeping outside §7): `pub mod session;` and re-exports.
+- `crates/openstrike-net/src/session_glue.rs` (new): handshake ↔ session glue and loopback tests.
+- `crates/openstrike-net/src/lib.rs` (bookkeeping outside §7): `pub mod session_glue;` and re-exports.
+- `crates/openstrike-core/tests/session.rs` (new): integration tests.
+- Repo bookkeeping: `VERSION` `0.0.55`, `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, `GUIDE_VERSION` `3.10.25`.
+- Guide bookkeeping: `VERSION` `3.10.25`, `CHANGELOG.md`, `02_TAREAS.md`, `03_CODIGO_MAP.md`, this card.
+
+**Implementation**
+- `Session` holds 10 player slots: slot 0 is the host (`peer: None`), slots 1–9 are remote players; the 10th remote join is `SessionError::HostFull`. The transient `ENet` slot is not modelled and never occupies a player slot.
+- `SessionPlayer` carries id, validated name (`FixedStr<31>`), team, peer, connected, alive, slot, initial spawn and the `Health` of `8e` (full HP, no armour).
+- Join honours a free requested slot 1–9 (else the first free one), balances teams (host CT, ties CT, existing teams never change) and cycles the spawn list of its team in the map of `M-4`; a map without a spawn for the team refuses the join (`NoSpawn`).
+- Leave releases the slot, removes the entity from every query and queues `SessionEvent::Left`; join queues `SessionEvent::Joined`. The queue is fixed (16 entries); overflow is counted in `events_dropped()`.
+- `SessionGlue` mirrors the accepted/departed remote players of `HostSession` into `Session` after every non-blocking `service`; pending handshakes take only the transient slot. `pop_event()` exposes the announcements for the reliable broadcast of `13d-1`.
+
+**Tests (local, pinned `nightly-2026-10-14` GNU host)**
+- `cargo test -p openstrike-core --test session --test no_alloc --lib --locked`: lib 134 passed, `session` 9 passed, `no_alloc` 7 passed.
+- `cargo test -p openstrike-net --lib --locked`: 13 passed (4 new `session_glue` loopback tests).
+- `cargo clippy -p openstrike-core -p openstrike-net --all-targets --locked -- -D warnings`: clean (manifest warnings only).
+- Miri and Linux/Windows CI: see the CI run below.
+
+**Findings**
+- One-line module declarations and re-exports in `core/src/net/mod.rs` and `net/src/lib.rs` are outside §7 (same practice as earlier tasks).
+- `HostSession` of `13a-2` exposes no raw send, so the join/leave announcement is queued in `Session` as `SessionEvent`; the reliable event packet format belongs to `13d-1`.
+- No value of `06`, no invariant, tick rate or frequency moved.
+
+**CI / build**
+- Pending at the time of writing; updated after the green run.
+
+**Next**
+- `13b-2` (input queue and application, needs `13a-3` ✅ and `13b-1` ✅). Do not start it in this session.
 
