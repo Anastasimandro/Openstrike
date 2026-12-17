@@ -718,8 +718,11 @@ Rules:
 > token message, non-blocking `service` with a silent host), `menu.rs` and `main.rs` tests
 > updated, workspace green locally (GNU target). Dependency additions in
 > `app/Cargo.toml` (`openstrike-net`, `getrandom`) and the `Cargo.lock` update are recorded
-> in the card Result. CI run PENDING; build PENDING. Next startable unit in board order is
-> `13a-4` (headless network test, needs `13a-3` ✅).
+> in the card Result. The first CI run `50106404004` on `7cad40d` was red in `GL smoke`
+> and `ASan` only because `gl_smoke.rs` still indexed Credits at 2 (now 3 with five
+> buttons); fixed in `f7e3b11`. CI run `50107753719` on `f7e3b11` is green in all jobs;
+> build `v0.0.53_2026-12-17_run-50107753719`. Next startable unit in board order is `13a-4`
+> (headless network test, needs `13a-3` ✅).
 
 ---
 

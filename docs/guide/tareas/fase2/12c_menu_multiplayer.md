@@ -98,13 +98,16 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 
 ```text
 RESULT  12c — done
-COMMITS  PENDING (0.0.53)
-CI       PENDING
+COMMITS  7cad40d (12c: multiplayer menu, 0.0.53), f7e3b11 (12c: gl_smoke menu index)
+CI       50107753719 — green in all jobs (fmt, clippy, Tests Linux/Windows, Miri, ASan,
+         no-alloc, deny, fuzz-smoke, gl-smoke, version-check, win7-build import gate,
+         wine-smoke, legacy-c). First run 50106404004 (red: GL smoke + ASan) fixed in f7e3b11
 FILES    crates/openstrike/src/ui/multiplayer_screen.rs (new)
          crates/openstrike/src/ui/menu.rs (MenuAction::Multiplayer, 5 buttons)
          crates/openstrike/src/main.rs (module, keys, Escape, service per frame, draw, logs)
          crates/openstrike/Cargo.toml (openstrike-net + getrandom — outside §7)
          Cargo.lock (getrandom edge — outside §7)
+         crates/openstrike/tests/gl_smoke.rs (Credits index 2 → 3 — outside §7)
          ../../openstrikeguia v2/PLAN_MAESTRO_ECC/02_TAREAS.md, 03_CODIGO_MAP.md,
          sistemas/07_HUD_MENUS_AJUSTES.md, CHANGELOG.md, VERSION, this card
 TESTS    local: cargo +nightly-2026-10-14-x86_64-pc-windows-gnu test --workspace --offline
@@ -128,7 +131,8 @@ CRITERIA [x] A match can be created and the IP/port/token are visible — Create
          [ ] A local test with 2 instances works — loopback test with two screens passes (host
              and client on 127.0.0.1); a manual 2-window run was NOT done (no display session)
          [x] Common Rust gates — local tests green, changed files formatted and clippy clean;
-             Linux/Windows CI, win7-build import gate, no_alloc and no unsafe in core: CI PENDING
+             Linux/Windows CI, win7-build import gate, no_alloc and no unsafe in core: CI run
+             50107753719 green (all jobs)
 FINDINGS 1. Bookkeeping outside §7: `crates/openstrike/Cargo.toml` adds `openstrike-net` (workspace
             crate) and `getrandom` (0.2, listed in 05_REFERENCIA_LIBS.md for the app and D-19),
             and `Cargo.lock` gains getrandom 0.2.17 + wasi 0.11.1.
@@ -137,10 +141,10 @@ FINDINGS 1. Bookkeeping outside §7: `crates/openstrike/Cargo.toml` adds `openst
          3. The map field is validated as non-empty only; loading a hosted map stays with the
             session tasks (`13b-1`).
          4. `settings.last_ip` / `player_name` are used as defaults but not written back on join.
-NOT VERIFIED manual 2-instance window run (no display); CI jobs (Linux, Windows, win7-build,
-         Miri, no-alloc, gl-smoke); record the CI run and build below once green.
-VERSIONS guide 3.10.23 · repo 0.0.53+PENDING · builds-layout 1
-BUILD    PENDING
+NOT VERIFIED manual 2-instance window run (no display); the loopback test with two screens is
+         the automated evidence.
+VERSIONS guide 3.10.23 · repo 0.0.53+f7e3b11 · builds-layout 1
+BUILD    C:/Users/A/Proyectos/openstrike-juego/v0.0.53_2026-12-17_run-50107753719
 NEXT     13a-4 (headless network test); do NOT start it.
 ```
 
