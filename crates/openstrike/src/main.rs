@@ -57,6 +57,7 @@ use std::time::{Duration, Instant};
 
 use sdl2::event::{Event, WindowEvent};
 use sdl2::keyboard::Keycode;
+use sdl2::mouse::MouseButton;
 use sdl2::video::SwapInterval;
 
 use openstrike::frame_stats::{FramePacer, FrameStats, StackText};
@@ -79,6 +80,8 @@ use openstrike_core::weapons::WeaponId;
 
 // The UI modules live in `src/ui/`. The binary crate owns them with path
 // attributes, so the library root stays untouched.
+#[path = "ui/menu.rs"]
+mod menu;
 #[path = "ui/menu_scene.rs"]
 mod menu_scene;
 #[path = "ui/settings_screen.rs"]
@@ -243,6 +246,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     phases.mark("audio test sound", &mut phase);
 
     let mut app_state = state::AppState::Menu;
+    let mut main_menu = menu::MainMenu::new();
     let mut game: Option<Simulation> = None;
     let mut input = InputState::default();
     let mut look = Look::default();
@@ -321,6 +325,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut last_render_ms = -1.0_f32;
     let mut running = true;
     while running {
+        let mut menu_command: Option<menu::MenuAction> = None;
         for event in pump.poll_iter() {
             match event {
                 Event::Quit { .. } => running = false,
@@ -340,34 +345,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         input.release_all();
                         settings_screen.open();
                         window.set_relative_mouse(false);
+                    } else if app_state.is_menu() && main_menu.credits_open() {
+                        let _ = main_menu.close_credits();
                     }
-                }
-                Event::KeyDown {
-                    keycode: Some(Keycode::Return | Keycode::Space),
-                    repeat: false,
-                    ..
-                } if app_state.is_menu() && !settings_screen.is_open() => {
-                    // `12a`: Enter or Space starts the offline match. The game
-                    // map is loaded here, never while the menu is running.
-                    let _ = app_state.apply(state::StateEvent::StartGame);
-                    let simulation = load_simulation(TEST_ROOM)?;
-                    renderer.load_map(&simulation.map)?;
-                    log::info!(
-                        "state menu -> game: map '{}', {} vertices, {} faces, {} batches",
-                        simulation.map.name.as_str(),
-                        simulation.map.vertex_count,
-                        simulation.map.face_count,
-                        renderer.batch_count()
-                    );
-                    previous_eye = simulation.eye();
-                    game = Some(simulation);
-                    input.release_all();
-                    look = Look::default();
-                    clock = Clock::new();
-                    inventory = starting_loadout();
-                    hud_state = HudState::stub();
-                    inventory.write_hud(&mut hud_state);
-                    window.set_relative_mouse(true);
                 }
                 Event::KeyDown {
                     keycode: Some(Keycode::Backspace),
@@ -382,6 +362,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     input.release_all();
                     look = Look::default();
                     clock = Clock::new();
+                    main_menu.reset();
                     window.set_relative_mouse(false);
                     log::info!("state game -> menu");
                 }
@@ -405,6 +386,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         );
                     } else if app_state.is_game() {
                         input.set_key(key, true, &settings.keys);
+                    } else if app_state.is_menu() {
+                        menu_command = handle_menu_key(&mut main_menu, key, repeat);
                     }
                 }
                 Event::KeyUp {
@@ -414,10 +397,26 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         input.set_key(key, false, &settings.keys);
                     }
                 }
-                Event::MouseMotion { xrel, yrel, .. } => {
-                    if !settings_screen.is_open() && app_state.is_game() {
+                Event::MouseMotion {
+                    x, y, xrel, yrel, ..
+                } => {
+                    if settings_screen.is_open() {
+                        // The open settings screen owns the pointer.
+                    } else if app_state.is_game() {
                         input.add_mouse(xrel, yrel);
+                    } else if app_state.is_menu() {
+                        let (width, height) = renderer.size();
+                        let _ = main_menu.hover(width, height, x, y);
                     }
+                }
+                Event::MouseButtonDown {
+                    mouse_btn: MouseButton::Left,
+                    x,
+                    y,
+                    ..
+                } if app_state.is_menu() && !settings_screen.is_open() => {
+                    let (width, height) = renderer.size();
+                    menu_command = main_menu.click(width, height, x, y);
                 }
                 Event::MouseWheel { y, .. } => {
                     if !settings_screen.is_open() && app_state.is_game() {
@@ -431,7 +430,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     ..
                 } => input.release_all(),
                 // A resolution change updates the projection of the world frame
-                // and creates no GL resource (`11`).
+                // and creates no GL resource (`11`). The menu layout is rebuilt
+                // from the drawable size every draw, so the focus is kept.
                 Event::Window {
                     win_event:
                         WindowEvent::SizeChanged(width, height) | WindowEvent::Resized(width, height),
@@ -439,6 +439,50 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 } => renderer.resize(screen_dimension(width), screen_dimension(height)),
                 _ => {}
             }
+        }
+
+        // `12b`: the menu buttons act after the event batch, so Play can load
+        // the match before this frame's ticks and Quit can end the loop cleanly.
+        match menu_command {
+            Some(menu::MenuAction::Play) => {
+                // `12a`: Enter/Space on Play starts the offline match. The game
+                // map is loaded here, never while the menu is running.
+                let _ = app_state.apply(state::StateEvent::StartGame);
+                let simulation = load_simulation(TEST_ROOM)?;
+                renderer.load_map(&simulation.map)?;
+                log::info!(
+                    "state menu -> game: map '{}', {} vertices, {} faces, {} batches",
+                    simulation.map.name.as_str(),
+                    simulation.map.vertex_count,
+                    simulation.map.face_count,
+                    renderer.batch_count()
+                );
+                previous_eye = simulation.eye();
+                game = Some(simulation);
+                input.release_all();
+                look = Look::default();
+                clock = Clock::new();
+                inventory = starting_loadout();
+                hud_state = HudState::stub();
+                inventory.write_hud(&mut hud_state);
+                window.set_relative_mouse(true);
+            }
+            Some(menu::MenuAction::Settings) => {
+                // `12b`: the menu entry opens the settings screen of `11` over
+                // the menu scene; Escape closes it and saves, as in Game.
+                settings_screen.open();
+                window.set_relative_mouse(false);
+                log::info!("menu: settings screen opened");
+            }
+            Some(menu::MenuAction::Credits) => {
+                // The overlay flag was set by `MainMenu::activate`.
+                log::info!("menu: credits overlay opened");
+            }
+            Some(menu::MenuAction::Quit) => {
+                log::info!("menu: quit requested");
+                running = false;
+            }
+            None => {}
         }
 
         // The view follows the mouse on every frame, not on every tick: with a
@@ -501,9 +545,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         match app_state {
             state::AppState::Menu => {
                 // `12a`: the menu only draws the light scene with its orbital
-                // camera — no game map, no HUD and no simulation.
+                // camera — no game map, no HUD and no simulation. `12b`: the
+                // side panel (or the open settings screen) sits on top of it.
                 let camera = menu.camera();
                 renderer.draw_frame(&camera, 0.0);
+                if settings_screen.is_open() {
+                    settings_screen.draw(&mut renderer, &settings);
+                } else {
+                    let _ = main_menu.draw(&mut renderer);
+                }
             }
             state::AppState::Game => {
                 if let Some(simulation) = game.as_ref() {
@@ -719,6 +769,31 @@ fn apply_audio_volume(audio: &Audio, settings: &Settings) {
 /// Window dimension from an SDL event: never zero or negative.
 fn screen_dimension(value: i32) -> u32 {
     u32::try_from(value).unwrap_or(0).max(1)
+}
+
+/// Handles one key press of the main menu (`12b`): arrows/WASD move the focus
+/// and Enter/Space activate the focused button. Auto-repeat is ignored so one
+/// press is one step and one activation.
+fn handle_menu_key(
+    main_menu: &mut menu::MainMenu,
+    key: Keycode,
+    repeat: bool,
+) -> Option<menu::MenuAction> {
+    if repeat {
+        return None;
+    }
+    match key {
+        Keycode::Up | Keycode::W | Keycode::Left | Keycode::A => {
+            main_menu.move_focus(-1);
+            None
+        }
+        Keycode::Down | Keycode::S | Keycode::Right | Keycode::D => {
+            main_menu.move_focus(1);
+            None
+        }
+        Keycode::Return | Keycode::Space => main_menu.activate(),
+        _ => None,
+    }
 }
 
 /// Handles one key press while the settings screen is open.
@@ -1468,5 +1543,46 @@ mod tests {
         assert!(!input.forward);
         assert!(!input.jump_held);
         assert_eq!(input.mouse_dx, 0.0);
+    }
+
+    #[test]
+    fn menu_keys_move_the_focus_and_activate_without_repeat() {
+        let mut main_menu = menu::MainMenu::new();
+        assert_eq!(handle_menu_key(&mut main_menu, Keycode::Down, false), None);
+        assert_eq!(main_menu.focus(), 1);
+        assert_eq!(handle_menu_key(&mut main_menu, Keycode::S, true), None);
+        assert_eq!(main_menu.focus(), 1, "auto-repeat must not move the focus");
+        assert_eq!(
+            handle_menu_key(&mut main_menu, Keycode::Return, false),
+            Some(menu::MenuAction::Settings)
+        );
+        assert_eq!(handle_menu_key(&mut main_menu, Keycode::Down, false), None);
+        assert_eq!(
+            handle_menu_key(&mut main_menu, Keycode::Space, false),
+            Some(menu::MenuAction::Credits)
+        );
+        assert!(main_menu.credits_open());
+        // The credits overlay ignores navigation and closes on activation.
+        assert_eq!(handle_menu_key(&mut main_menu, Keycode::Up, false), None);
+        assert_eq!(main_menu.focus(), 2);
+        assert_eq!(
+            handle_menu_key(&mut main_menu, Keycode::Return, false),
+            None
+        );
+        assert!(!main_menu.credits_open());
+        assert_eq!(handle_menu_key(&mut main_menu, Keycode::W, false), None);
+        assert_eq!(main_menu.focus(), 1);
+        assert_eq!(handle_menu_key(&mut main_menu, Keycode::A, false), None);
+        assert_eq!(main_menu.focus(), 0);
+        assert_eq!(
+            handle_menu_key(&mut main_menu, Keycode::Return, false),
+            Some(menu::MenuAction::Play)
+        );
+        assert_eq!(handle_menu_key(&mut main_menu, Keycode::Up, false), None);
+        assert_eq!(main_menu.focus(), 3);
+        assert_eq!(
+            handle_menu_key(&mut main_menu, Keycode::Return, false),
+            Some(menu::MenuAction::Quit)
+        );
     }
 }

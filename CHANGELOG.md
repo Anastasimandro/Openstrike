@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## [0.0.49] — 2026-12-17
+- `12b`: menu UI. New `app/src/ui/menu.rs`: `MainMenu` side panel with the four
+  `MenuAction` buttons (Play, Settings, Credits, Quit), keyboard focus (arrows/WASD,
+  Enter/Space, auto-repeat ignored) and mouse hover/click, a pure `MenuLayout` rebuilt
+  from the drawable size so the focus survives a resolution change and the panel
+  aligns at 1280×720 and 1024×768, a visible focus state, and a fixed credits overlay
+  with the licences and authors. `main.rs` wires the four actions: Play loads the
+  offline match, Settings opens the screen of `11` over the menu scene and returns on
+  Escape, Credits opens/closes the overlay, Quit ends the loop cleanly. One shape
+  batch plus cached text lines, zero allocations in steady frames. Tests: 4 unit tests
+  in `menu.rs`, a key-handling test in `main.rs`, and `gl-smoke` pixel, budget and
+  zero-allocation checks at both resolutions. No value of `06`, invariant, tick rate
+  or frequency moved.
+
 ## [0.0.48] — 2026-12-16
 - `12a`: 3D menu scene. New `app/src/ui/state.rs` (`AppState` Menu ↔ Game with
   `StateEvent::StartGame`/`ReturnToMenu`, ignoring unrelated or repeated events)

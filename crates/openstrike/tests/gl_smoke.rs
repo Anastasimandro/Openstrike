@@ -34,6 +34,9 @@
 mod counting_alloc;
 // `12a`: the menu scene and the state machine live in the binary crate's
 // `src/ui/`; the integration test compiles them through path attributes.
+// `12b`: the main-menu panel is compiled the same way for its pixel checks.
+#[path = "../src/ui/menu.rs"]
+mod menu;
 #[path = "../src/ui/menu_scene.rs"]
 mod menu_scene;
 #[path = "../src/ui/state.rs"]
@@ -42,12 +45,13 @@ mod state;
 use std::path::PathBuf;
 
 use openstrike::platform::{gl, window::Window};
+use openstrike::renderer::draw2d::Quad;
 use openstrike::renderer::{
     hud::{Hud, HudLayout},
     radar::{self, KillFeedLayout, RadarLayout},
     text,
     textures::{FALLBACK_INDEX, FALLBACK_SIZE},
-    Camera, Renderer, TEST_ROOM_DRAW_CALL_BUDGET,
+    Camera, Renderer, DRAW_CALL_BUDGET, TEST_ROOM_DRAW_CALL_BUDGET,
 };
 use openstrike_core::hud_state::{HudState, HUD_FLASH_TICKS};
 use openstrike_core::map::Map;
@@ -109,6 +113,47 @@ fn matches_color(actual: [i32; 3], expected: [f32; 4], tolerance: i32) -> bool {
         let value = (expected[channel] * 255.0).round() as i32;
         (actual[channel] - value).abs() <= tolerance
     })
+}
+
+/// Top-left interior point of a layout quad moved `inset` pixels in.
+#[allow(clippy::cast_possible_truncation)] // coordinates are whole viewport pixels
+fn inset_point(quad: Quad, inset: u32) -> (u32, u32) {
+    (
+        quad.corners[0][0] as u32 + inset,
+        quad.corners[0][1] as u32 + inset,
+    )
+}
+
+/// Checks the main-menu panel painted inside its layout quads at this size and
+/// left the scene outside the panel untouched (`12b`).
+fn assert_menu_panel(
+    without: &[u8],
+    with: &[u8],
+    width: u32,
+    height: u32,
+    layout: &menu::MenuLayout,
+) {
+    let panel = inset_point(layout.panel, 6);
+    assert_ne!(
+        pixel_at(with, width, height, panel.0, panel.1),
+        pixel_at(without, width, height, panel.0, panel.1),
+        "the menu panel was not painted at {panel:?}"
+    );
+    for (index, button) in layout.buttons.iter().enumerate() {
+        let point = inset_point(*button, 6);
+        assert_ne!(
+            pixel_at(with, width, height, point.0, point.1),
+            pixel_at(without, width, height, point.0, point.1),
+            "menu button {index} was not painted at {point:?}"
+        );
+    }
+    for point in [(4, 4), (width - 8, height - 8)] {
+        assert_eq!(
+            pixel_at(with, width, height, point.0, point.1),
+            pixel_at(without, width, height, point.0, point.1),
+            "the menu panel changed the scene outside its bounds at {point:?}"
+        );
+    }
 }
 
 #[test]
@@ -684,4 +729,243 @@ fn the_test_room_draws_without_leaks_or_allocations() {
     assert!(app_state.is_game());
     assert!(app_state.apply(state::StateEvent::ReturnToMenu));
     assert!(app_state.is_menu());
+
+    // ---- 12b: main-menu panel ----------------------------------------------
+    // The side panel (Play, Settings, Credits, Quit) sits on top of the menu
+    // scene: pure layout plus cached text in one shape batch, zero steady-state
+    // allocations, visible focus and a fixed credits overlay.
+    let mut main_menu = menu::MainMenu::new();
+    let ui_camera = menu.camera();
+    let layout_720 = menu::MenuLayout::new(width, height);
+
+    // Warm up the text cache of the panel (first draw uploads its six lines).
+    renderer.draw_frame(&ui_camera, 0.0);
+    let _ = main_menu.draw(&mut renderer);
+
+    renderer.draw_frame(&ui_camera, 0.0);
+    let calls_before_panel = renderer.draw_calls();
+    let panel_calls = main_menu.draw(&mut renderer);
+    assert!(
+        panel_calls >= 2,
+        "the panel must batch shapes and draw text, saw {panel_calls} draw call(s)"
+    );
+    assert_eq!(
+        panel_calls,
+        renderer.draw_calls() - calls_before_panel,
+        "the panel draw counter must match the renderer"
+    );
+    let total_calls = renderer.draw_calls();
+    assert!(
+        total_calls <= DRAW_CALL_BUDGET,
+        "the menu frame made {total_calls} draw calls, over the {DRAW_CALL_BUDGET} budget"
+    );
+
+    // A steady menu frame — scene, orbital camera and panel — allocates 0.
+    let allocations = counting_alloc::measure_allocations(|| {
+        for _ in 0..60 {
+            menu.update(1.0 / 60.0);
+            renderer.draw_frame(&menu.camera(), 0.0);
+            let _ = main_menu.draw(&mut renderer);
+        }
+    });
+    assert_eq!(
+        allocations, 0,
+        "the menu UI made {allocations} heap allocation(s) over 60 frames"
+    );
+
+    // Pixel alignment at 1280x720: panel and all four buttons paint where the
+    // layout says, the scene outside the panel is untouched, and the focused
+    // button is visibly highlighted compared to another focus.
+    renderer.draw_frame(&ui_camera, 0.0);
+    let without_panel = gl::read_rgba_pixels(width, height).expect("readback before the panel");
+    renderer.draw_frame(&ui_camera, 0.0);
+    let _ = main_menu.draw(&mut renderer);
+    let with_panel = gl::read_rgba_pixels(width, height).expect("readback after the panel");
+    assert_menu_panel(&without_panel, &with_panel, width, height, &layout_720);
+
+    let first_button = inset_point(layout_720.buttons[0], 6);
+    let second_button = inset_point(layout_720.buttons[1], 6);
+    renderer.draw_frame(&ui_camera, 0.0);
+    let _ = main_menu.draw(&mut renderer);
+    let focus_play = gl::read_rgba_pixels(width, height).expect("readback with Play focused");
+    main_menu.set_focus(1);
+    renderer.draw_frame(&ui_camera, 0.0);
+    let _ = main_menu.draw(&mut renderer);
+    let focus_settings =
+        gl::read_rgba_pixels(width, height).expect("readback with Settings focused");
+    assert_ne!(
+        pixel_at(&focus_play, width, height, first_button.0, first_button.1),
+        pixel_at(
+            &focus_settings,
+            width,
+            height,
+            first_button.0,
+            first_button.1
+        ),
+        "the Play button must lose its focused colour"
+    );
+    assert_ne!(
+        pixel_at(&focus_play, width, height, second_button.0, second_button.1),
+        pixel_at(
+            &focus_settings,
+            width,
+            height,
+            second_button.0,
+            second_button.1
+        ),
+        "the Settings button must gain the focused colour"
+    );
+
+    // Credits opens its fixed overlay; the overlay replaces the panel and its
+    // steady frame allocates nothing.
+    main_menu.set_focus(2);
+    assert_eq!(main_menu.activate(), Some(menu::MenuAction::Credits));
+    assert!(main_menu.credits_open());
+    renderer.draw_frame(&ui_camera, 0.0);
+    let without_credits = gl::read_rgba_pixels(width, height).expect("readback before credits");
+    renderer.draw_frame(&ui_camera, 0.0);
+    let _ = main_menu.draw(&mut renderer);
+    assert!(
+        renderer.draw_calls() <= DRAW_CALL_BUDGET,
+        "the credits frame exceeded the {DRAW_CALL_BUDGET} draw-call budget"
+    );
+    let with_credits = gl::read_rgba_pixels(width, height).expect("readback after credits");
+    let credits_corner = inset_point(layout_720.credits_panel, 6);
+    assert_ne!(
+        pixel_at(
+            &with_credits,
+            width,
+            height,
+            credits_corner.0,
+            credits_corner.1
+        ),
+        pixel_at(
+            &without_credits,
+            width,
+            height,
+            credits_corner.0,
+            credits_corner.1
+        ),
+        "the credits overlay was not painted at {credits_corner:?}"
+    );
+    let panel_edge = (width - 60, layout_720.panel.corners[0][1] as u32 + 10);
+    assert_eq!(
+        pixel_at(&with_credits, width, height, panel_edge.0, panel_edge.1),
+        pixel_at(&without_credits, width, height, panel_edge.0, panel_edge.1),
+        "the main panel must be hidden behind the credits overlay"
+    );
+    let allocations = counting_alloc::measure_allocations(|| {
+        for _ in 0..30 {
+            renderer.draw_frame(&ui_camera, 0.0);
+            let _ = main_menu.draw(&mut renderer);
+        }
+    });
+    assert_eq!(
+        allocations, 0,
+        "the credits overlay made {allocations} heap allocation(s) over 30 frames"
+    );
+    assert_eq!(
+        main_menu.activate(),
+        None,
+        "a second activation closes Credits"
+    );
+    assert!(!main_menu.credits_open());
+    assert_eq!(main_menu.focus(), 2, "the credits overlay keeps the focus");
+
+    // Keep a known focus across the resolution change and release the first
+    // window before opening the 1024x768 one (the Xvfb screen is 1280x720).
+    main_menu.set_focus(0);
+    main_menu.move_focus(1);
+    assert_eq!(main_menu.focus(), 1);
+    drop(renderer);
+    drop(window);
+
+    // ---- 12b: 1024x768 alignment -------------------------------------------
+    let small_window = Window::with_size("OpenStrike gl-smoke 1024", 1024, 768)
+        .expect("SDL window + GL 2.1 context at 1024x768");
+    small_window.load_gl();
+    let (small_width, small_height) = small_window.size();
+    assert_eq!(
+        (small_width, small_height),
+        (1024, 768),
+        "the second window must be 1024x768"
+    );
+    let mut small_renderer = Renderer::new(small_width, small_height).expect("renderer");
+    small_renderer
+        .load_map(&menu_map)
+        .expect("the menu scene must render at 1024x768");
+    let layout_768 = menu::MenuLayout::new(small_width, small_height);
+    assert_eq!(layout_768.size, (1024, 768));
+
+    // Warm up the text cache of the new renderer, then check the panel lands
+    // on the layout pixels and keeps the focus across the resolution change.
+    small_renderer.draw_frame(&ui_camera, 0.0);
+    let _ = main_menu.draw(&mut small_renderer);
+    assert_eq!(
+        main_menu.focus(),
+        1,
+        "the focus must survive a resolution change"
+    );
+
+    small_renderer.draw_frame(&ui_camera, 0.0);
+    let without_small =
+        gl::read_rgba_pixels(small_width, small_height).expect("readback 1024 before panel");
+    small_renderer.draw_frame(&ui_camera, 0.0);
+    let _ = main_menu.draw(&mut small_renderer);
+    let with_small =
+        gl::read_rgba_pixels(small_width, small_height).expect("readback 1024 after panel");
+    assert_menu_panel(
+        &without_small,
+        &with_small,
+        small_width,
+        small_height,
+        &layout_768,
+    );
+
+    let play_small = inset_point(layout_768.buttons[0], 6);
+    let settings_small = inset_point(layout_768.buttons[1], 6);
+    main_menu.set_focus(0);
+    small_renderer.draw_frame(&ui_camera, 0.0);
+    let _ = main_menu.draw(&mut small_renderer);
+    let focus_play_small =
+        gl::read_rgba_pixels(small_width, small_height).expect("readback 1024 with Play focused");
+    assert_ne!(
+        pixel_at(
+            &with_small,
+            small_width,
+            small_height,
+            play_small.0,
+            play_small.1
+        ),
+        pixel_at(
+            &focus_play_small,
+            small_width,
+            small_height,
+            play_small.0,
+            play_small.1
+        ),
+        "at 1024x768 Play must be highlighted only when focused"
+    );
+    assert_ne!(
+        pixel_at(
+            &with_small,
+            small_width,
+            small_height,
+            settings_small.0,
+            settings_small.1
+        ),
+        pixel_at(
+            &focus_play_small,
+            small_width,
+            small_height,
+            settings_small.0,
+            settings_small.1
+        ),
+        "at 1024x768 Settings must be highlighted only when focused"
+    );
+    assert!(
+        small_renderer.draw_calls() <= DRAW_CALL_BUDGET,
+        "the 1024x768 menu frame made {} draw calls, over the {DRAW_CALL_BUDGET} budget",
+        small_renderer.draw_calls()
+    );
 }
