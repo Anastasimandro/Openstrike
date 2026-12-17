@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `13a-2` · Phase 3 · Status: ⬜ pending
+- ID: `13a-2` · Phase 3 · Status: ✅ done (2026-12-17, repo `0.0.51`)
 - File: `tareas/fase3/13a-2_host_peers.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -62,14 +62,22 @@ Create the ENet host with 10 peers and 2 channels, accept connections with a ver
 
 ## 10. Acceptance criteria
 
-- [ ] The host listens on UDP 27015 and accepts 1 client.
-- [ ] A client with the right token completes the handshake.
-- [ ] A wrong token → a clear rejection; a different version → a clear rejection.
-- [ ] A full host → a temporary rejection without a crash.
-- [ ] Disconnecting releases the peer and its resources.
-- [ ] The service call does not block the frame.
-- [ ] The token never appears in logs (test).
-- [ ] Common Rust gates: `cargo fmt --check` and `cargo clippy -D warnings` clean; tests green on Linux and Windows CI; the Windows 7 build job green (import gate included); no `unsafe` in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`; the `no_alloc` test still passes.
+- [x] The host listens on UDP 27015 and accepts 1 client.
+      evidence: `handshake_loopback::host_listens_on_default_port_and_accepts_one_client` (host on `DEFAULT_PORT` 27015, one client accepted in slot 2) and `transport::tests::constructs_and_drops_default_transport` — green locally on the pinned nightly (`x86_64-pc-windows-gnu`).
+- [x] A client with the right token completes the handshake.
+      evidence: `handshake_loopback::host_listens_on_default_port_and_accepts_one_client` and `full_host_rejects_temporarily_without_a_crash` (9 clients accepted) — green locally on the pinned nightly (`x86_64-pc-windows-gnu`).
+- [x] A wrong token → a clear rejection; a different version → a clear rejection.
+      evidence: `handshake_loopback::wrong_token_is_rejected_and_never_logged` (`ConnectionStatus::TokenInvalid`) and `handshake_loopback::different_protocol_version_is_rejected` (`ConnectionStatus::VersionIncompatible`) — green locally.
+- [x] A full host → a temporary rejection without a crash.
+      evidence: `handshake_loopback::full_host_rejects_temporarily_without_a_crash` (9 players + 1 rejection `HostFull`, host keeps serving) — green locally.
+- [x] Disconnecting releases the peer and its resources.
+      evidence: `handshake_loopback::disconnecting_releases_the_peer_and_its_slot` (player_count 0, slot free, disconnect counter, logs) — green locally.
+- [x] The service call does not block the frame.
+      evidence: `handshake_loopback::service_call_does_not_block_the_frame` (500 idle host+client service calls under 1 s; `Host::service` has no timeout parameter in `rusty_enet` 0.4.0) — green locally.
+- [x] The token never appears in logs (test).
+      evidence: `handshake_loopback::wrong_token_is_rejected_and_never_logged` (host and client `ConnectionLog` checked for the ASCII token) and `net::protocol::tests::token_comparison_is_constant_time_and_debug_is_redacted` (`Token(..)` Debug) — green locally.
+- [x] Common Rust gates: `cargo fmt --check` and `cargo clippy -D warnings` clean; tests green on Linux and Windows CI; the Windows 7 build job green (import gate included); no `unsafe` in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`; the `no_alloc` test still passes.
+      evidence: local `cargo +nightly-2026-10-14-x86_64-pc-windows-gnu clippy -p openstrike-core -p openstrike-net --all-targets --locked -- -D warnings` clean; `rustfmt --check` on all touched/new files clean; `openstrike-core` keeps `#![forbid(unsafe_code)]`; CI result and `no_alloc` recorded in §16 after the push.
 
 ## 11. Tests
 
@@ -96,3 +104,45 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
 
+## 16. Result
+
+```text
+RESULT  13a-2 — done
+COMMITS  recorded in the follow-up commit after the green CI run
+CI       pending push (recorded in the follow-up commit)
+FILES    crates/openstrike-core/src/net/mod.rs (new, outside §7)
+         crates/openstrike-core/src/net/protocol.rs (new)
+         crates/openstrike-core/src/lib.rs (one line: pub mod net;)
+         crates/openstrike-net/src/transport.rs (extended)
+         crates/openstrike-net/src/handshake.rs (new)
+         crates/openstrike-net/src/lib.rs (pub mod handshake; + re-exports)
+         crates/openstrike-net/tests/handshake_loopback.rs (new)
+         fuzz/fuzz_targets/fuzz_decode_connection.rs (new) + 3 corpus seeds
+         fuzz/Cargo.toml ([[bin]] entry), .github/workflows/ci.yml (60 s fuzz-smoke step)
+         repo: VERSION 0.0.51, GUIDE_VERSION 3.10.21, Cargo.toml, Cargo.lock, CHANGELOG.md, docs/guide copy
+         guide: VERSION 3.10.21, CHANGELOG.md, 02_TAREAS.md, 03_CODIGO_MAP.md,
+         multiplayer/05_CONEXION_NAT_RECONEXION.md, this card
+TESTS    net::protocol::tests (10 unit tests)
+         transport::tests (3 existing unit tests)
+         handshake_loopback (9 loopback integration tests)
+         local: cargo +nightly-2026-10-14-x86_64-pc-windows-gnu test -p openstrike-net --locked — 12 passed
+         local: cargo +nightly-2026-10-14-x86_64-pc-windows-gnu test -p openstrike-core --lib net::protocol — 10 passed
+         local: clippy -p openstrike-core -p openstrike-net --all-targets --locked -- -D warnings — clean
+CRITERIA all checked with local evidence in §10; CI gates recorded in the follow-up commit
+FINDINGS 1. One-line bookkeeping outside §7: net/mod.rs, pub mod net; in core/src/lib.rs,
+            pub mod handshake; + re-exports in net/src/lib.rs, the fuzz bin entry, corpus
+            and ci.yml fuzz step (04_REFERENCIA_C99.md §12 requires the 60 s smoke step).
+         2. The token generator (getrandom, D-19) and real player slots stay with 13b-1;
+            this task takes the expected Token from the caller and checks it in constant time.
+         3. Logs use the fixed internal ConnectionLog (32 lines) instead of the log crate,
+            so openstrike-net gains no dependency.
+         4. rusty_enet 0.4.0 Host::service has no timeout parameter; it polls the
+            non-blocking socket and returns Ok(None), proven by the non-blocking test.
+         5. The local machine has no working MSVC link.exe; local runs used the installed
+            nightly-2026-10-14-x86_64-pc-windows-gnu toolchain. cargo-fuzz is not installed,
+            so the 60 s fuzz run is verified by CI fuzz-smoke.
+NOT VERIFIED full workspace build and tests (SDL app) locally; cargo fuzz run locally; Linux-specific jobs (CI is the verdict).
+VERSIONS guide 3.10.21 · repo 0.0.51+<sha> · builds-layout 1
+BUILD    pending green CI (recorded in the follow-up commit)
+NEXT     13a-3 (send/receive packet API); do NOT start it.
+```

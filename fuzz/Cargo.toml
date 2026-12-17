@@ -48,3 +48,10 @@ bench = false
 
 [profile.release]
 debug = 1
+
+[[bin]]
+name = "fuzz_decode_connection"
+path = "fuzz_targets/fuzz_decode_connection.rs"
+test = false
+doc = false
+bench = false

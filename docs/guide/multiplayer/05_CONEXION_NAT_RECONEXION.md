@@ -37,8 +37,16 @@ Client                           Host
   PKT_SNAPSHOT / events         ← initial session state
 ```
 
-- `PKT_CONEXION` is the 52 B packet defined in `multiplayer/02_TRANSPORTE_ENET.md`
-  (a proposal fixed in `13a-2`).
+- `PKT_CONEXION` request is the 52 B packet fixed in `13a-2` (layout below and in
+  `multiplayer/02_TRANSPORTE_ENET.md` §5.4): `tipo` u8 (0x05, offset 0),
+  `version_protocolo` u16 little-endian (offset 1, `PROTOCOL_VERSION` = 1), `token`
+  16 B (offset 3), `slot_solicitado` u8 (offset 19), `nombre` 32 B (offset 20: at most
+  31 UTF-8 bytes and a NUL terminator, zero padding; empty, control characters and
+  invalid UTF-8 are rejected).
+- `PKT_CONEXION` reply is the 3 B packet fixed in `13a-2`: `tipo` u8 (0x05, offset 0),
+  `estado` u8 (offset 1: 0 accepted, 1 `VERSION_INCOMPATIBLE`, 2 `TOKEN_INVALIDO`,
+  3 `HOST_LLENO`, 4 `NOMBRE_INVALIDO`, 5 `TIMEOUT`), `slot_asignado` u8 (offset 2:
+  1..=9 on acceptance, 0 otherwise). Both packets use channel 0.
 - An incompatible protocol version is rejected with a clear reason.
 - The host checks the token **before** assigning a player slot.
 - The name is truncated to 31 bytes; empty names, names with control characters
@@ -107,7 +115,7 @@ Messages are shown in the multiplayer menu (`12c`), not only on the console.
 
 - ENet connection: 5 s; if there is no connect event, abort and show `TIMEOUT`.
 - Handshake: 5 s to receive the response; otherwise disconnect.
-- Peer timeout: 5,000 ms (proposal of `13a-2`).
+- Peer timeout: 5,000 ms, configured explicitly by `13a-2` (`PEER_TIMEOUT_MS`).
 - Manual retry; at most 3 consecutive attempts with a 2 s wait.
 - Orderly disconnection: request the disconnect and wait 3 s before resetting the
   peer.

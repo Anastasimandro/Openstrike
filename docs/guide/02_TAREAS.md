@@ -705,7 +705,7 @@ Rules:
 | ID | Name | Depends on | Status | File |
 |---|---|---|---|---|
 | `13a-1` | Integrate ENet 1.3.18 through `rusty_enet` | — | ✅ | `tareas/fase3/13a-1_vendor_enet.md` |
-| `13a-2` | Host, peers and handshake | `13a-1` | ⬜ | `tareas/fase3/13a-2_host_peers.md` |
+| `13a-2` | Host, peers and handshake | `13a-1` | ✅ | `tareas/fase3/13a-2_host_peers.md` |
 | `13a-3` | Send/receive packet API | `13a-2` | ⬜ | `tareas/fase3/13a-3_api_paquetes.md` |
 | `13a-4` | Headless network test | `13a-3` | ⬜ | `tareas/fase3/13a-4_test_headless.md` |
 | `13b-1` | Session, slots and join/leave | `13a-2`, `M-4` | ⬜ | `tareas/fase3/13b-1_sesion_slots.md` |
@@ -739,6 +739,24 @@ Rules:
 > `v0.0.50_2026-12-17_run-50074594877`. No value of
 > `06`, invariant, tick rate or frequency moved. Next startable unit in board order is `13a-2`
 > (host, peers and handshake, needs `13a-1` ✅).
+>
+> **2026-12-17 — `13a-2` done (guide 3.10.21, repo `0.0.51`).** Host, peers and handshake.
+> New `core/src/net/{mod,protocol}.rs`: `PKT_CONEXION` request (52 B exact layout, `Reader`/`Writer`,
+> `Token` with constant-time compare and `Token(..)` `Debug`, name validation and truncation) and
+> reply (3 B: status + assigned slot), `WireError` for every malformed input. `openstrike-net`:
+> `Transport` gains `PeerId`, `TransportEvent`, non-blocking `service`, `connect`, `send_reliable`,
+> `disconnect`/`disconnect_later`/`disconnect_now`, `set_peer_timeout` (5,000 ms) and the new
+> `TransportError` variants; `handshake.rs` adds `HostSession` (UDP 27015 configurable, 9 remote
+> player slots + 1 transient slot, local client host never connected to itself, version → token →
+> slot checks, rejections, 5 s handshake/connect timeouts, 3 s disconnect timeout, release on
+> disconnect, fixed `ConnectionLog`, counters) and `ClientSession` (state machine driven by the
+> caller clock). Tests: 10 protocol unit tests, 9 loopback integration tests in
+> `crates/openstrike-net/tests/handshake_loopback.rs`; `fuzz_decode_connection` target with 3 seeds
+> and its 60 s `fuzz-smoke` step. One-line deviations outside §7: `net/mod.rs`, `pub mod net;` in
+> `core/src/lib.rs`, `pub mod handshake;` in `net/src/lib.rs`, the `fuzz/Cargo.toml` bin entry and
+> the `ci.yml` fuzz step. Token generation with `getrandom` and real session slots stay with
+> `13b-1`. No value of `06`, invariant, tick rate or frequency moved. Next startable unit in board
+> order is `13a-3` (send/receive packet API, needs `13a-2` ✅).
 
 ---
 

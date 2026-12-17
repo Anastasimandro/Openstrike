@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## [0.0.51] — 2026-12-17
+- `13a-2`: host, peers and handshake. New `core/src/net/{mod,protocol}.rs`: the `PKT_CONEXION`
+  codec (`PROTOCOL_VERSION` 1, 52 B request with explicit little-endian fields, bounds-checked
+  `Reader`/`Writer`, 3 B reply with status and assigned slot, `WireError`), the 128-bit `Token`
+  with constant-time comparison and redacted `Debug` (`Token(..)`), and name validation
+  (non-empty, no control characters, valid UTF-8, 31 bytes + NUL, truncation on a character
+  boundary). `openstrike-net`: `Transport` now exposes `PeerId`, `TransportEvent`, non-blocking
+  `service`, `connect`, `send_reliable`, `disconnect`/`disconnect_later`/`disconnect_now` and the
+  explicit 5,000 ms peer timeout; new `handshake.rs` adds `HostSession` (UDP 27015 default,
+  configurable port, 9 remote player slots + 1 transient slot, local client host that never
+  connects to its own host, version → token → slot validation, rejections, 5 s connect/handshake
+  timeouts, 3 s disconnect timeout, resource release, fixed `ConnectionLog` without the token,
+  counters) and `ClientSession` (state machine driven by caller milliseconds). Each request with
+  a wrong token, version or a full host gets a clear reply and an orderly disconnect. Tests: 10
+  unit tests in `protocol.rs`, 3 existing `transport.rs` tests, 9 loopback tests in
+  `crates/openstrike-net/tests/handshake_loopback.rs`; new `fuzz_decode_connection` target with 3
+  seeds and its 60 s `fuzz-smoke` step. No value of `06`, invariant, tick rate or frequency moved.
+
 ## [0.0.50] — 2026-12-17
 - `13a-1`: ENet 1.3.18 integration. New crate `openstrike-net` (`#![forbid(unsafe_code)]`,
   workspace member) with `rusty_enet = "=0.4.0"` pinned exactly and committed in `Cargo.lock`.

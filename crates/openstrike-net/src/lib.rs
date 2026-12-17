@@ -19,9 +19,21 @@
 //! This crate wraps the `rusty_enet` 0.4.0 crate (ENet 1.3.18 protocol).
 //! It does not depend on SDL, so its tests run without a display.
 //! `rusty_enet` is imported only by [`transport`].
+//!
+//! `transport` owns the single ENet host wrapper; [`handshake`] builds the
+//! host, the remote peers and the `PKT_CONEXION` handshake on top of it.
 
 #![forbid(unsafe_code)]
 
+pub mod handshake;
 pub mod transport;
 
-pub use transport::{Transport, TransportError, CHANNEL_LIMIT, DEFAULT_PORT, PEER_LIMIT};
+pub use handshake::{
+    ClientSession, ClientState, ConnectionLog, HandshakeCounters, HandshakeError, HostSession,
+    RemotePlayer, CONNECT_TIMEOUT_MS, DISCONNECT_TIMEOUT_MS, HANDSHAKE_TIMEOUT_MS, HOST_SLOT,
+    LOG_CAPACITY, LOG_LINE_MAX, REMOTE_PLAYER_SLOTS, TRANSIENT_PEER_SLOTS,
+};
+pub use transport::{
+    PeerId, Transport, TransportError, TransportEvent, CHANNEL_LIMIT, CHANNEL_RELIABLE,
+    CHANNEL_UNRELIABLE_SEQUENCED, DEFAULT_PORT, EVENT_PAYLOAD_MAX, PEER_LIMIT, PEER_TIMEOUT_MS,
+};
