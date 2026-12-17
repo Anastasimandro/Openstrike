@@ -787,8 +787,9 @@ Rules:
 > `pub mod wire;`, `pub mod stats;` and re-exports in `net/src/lib.rs`, the
 > `[features]` entry in `net/Cargo.toml`, and the two `send_reliable` calls of
 > `handshake.rs` / `handshake_loopback.rs` (required by the new signature). No value of
-> `06`, invariant, tick rate or frequency moved. Next startable unit in board order is
-> `13a-4` (headless network test, needs `13a-3` ✅).
+> `06`, invariant, tick rate or frequency moved. CI run `50093828362` on `984eda9` is green
+> in all jobs; build `v0.0.52_2026-12-17_run-50093828362`. Next startable unit in board
+> order is `13a-4` (headless network test, needs `13a-3` ✅).
 
 ---
 

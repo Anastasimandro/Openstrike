@@ -100,8 +100,10 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 
 ```text
 RESULT  13a-3 — done
-COMMITS  <to fill after commit>
-CI       <to fill after CI>
+COMMITS  984eda9 (13a-3: send/receive packet API with limits, wire codec and stats, 0.0.52)
+CI       50093828362 — green in all jobs (Linux, Windows, fmt, clippy, deny, no-alloc, Miri
+         including the lib target with wire.rs, ASan, gl-smoke, fuzz-smoke, win7-build import
+         gate, wine-smoke, version-check, legacy-c)
 FILES    crates/openstrike-core/src/net/wire.rs (new)
          crates/openstrike-core/src/net/protocol.rs (PacketType, packet constants, re-exports)
          crates/openstrike-core/src/net/mod.rs (one line: pub mod wire; — outside §7)
@@ -152,8 +154,8 @@ FINDINGS 1. rusty_enet 0.4.0 Packet::kind() reports Reliable for every packet (t
             Connection 3 come from 02 §5 and 03 §6.
          4. No local Miri run (MSVC linker missing); the CI `miri` job covers wire.rs.
 NOT VERIFIED Miri locally; Linux-only jobs (CI is the verdict); full workspace app build locally.
-VERSIONS guide 3.10.22 · repo 0.0.52+<short-sha> · builds-layout 1
-BUILD    <to fill after CI download>
+VERSIONS guide 3.10.22 · repo 0.0.52+984eda9 · builds-layout 1
+BUILD    C:/Users/A/Proyectos/openstrike-juego/v0.0.52_2026-12-17_run-50093828362
 NEXT     13a-4 (headless network test); do NOT start it.
 ```
 
