@@ -731,7 +731,7 @@ fn the_test_room_draws_without_leaks_or_allocations() {
     assert!(app_state.is_menu());
 
     // ---- 12b: main-menu panel ----------------------------------------------
-    // The side panel (Play, Settings, Credits, Quit) sits on top of the menu
+    // The side panel (Play, Multiplayer, Settings, Credits, Quit) sits on top of the menu
     // scene: pure layout plus cached text in one shape batch, zero steady-state
     // allocations, visible focus and a fixed credits overlay.
     let mut main_menu = menu::MainMenu::new();
@@ -773,7 +773,7 @@ fn the_test_room_draws_without_leaks_or_allocations() {
         "the menu UI made {allocations} heap allocation(s) over 60 frames"
     );
 
-    // Pixel alignment at 1280x720: panel and all four buttons paint where the
+    // Pixel alignment at 1280x720: panel and all five buttons paint where the
     // layout says, the scene outside the panel is untouched, and the focused
     // button is visibly highlighted compared to another focus.
     renderer.draw_frame(&ui_camera, 0.0);
@@ -816,9 +816,9 @@ fn the_test_room_draws_without_leaks_or_allocations() {
         "the Settings button must gain the focused colour"
     );
 
-    // Credits opens its fixed overlay; the overlay replaces the panel and its
-    // steady frame allocates nothing.
-    main_menu.set_focus(2);
+    // Credits (index 3 since 12c added Multiplayer) opens its fixed overlay;
+    // the overlay replaces the panel and its steady frame allocates nothing.
+    main_menu.set_focus(3);
     assert_eq!(main_menu.activate(), Some(menu::MenuAction::Credits));
     assert!(main_menu.credits_open());
     renderer.draw_frame(&ui_camera, 0.0);
@@ -870,7 +870,7 @@ fn the_test_room_draws_without_leaks_or_allocations() {
         "a second activation closes Credits"
     );
     assert!(!main_menu.credits_open());
-    assert_eq!(main_menu.focus(), 2, "the credits overlay keeps the focus");
+    assert_eq!(main_menu.focus(), 3, "the credits overlay keeps the focus");
 
     // The Escape path closes the overlay directly and keeps the focus too.
     assert_eq!(main_menu.activate(), Some(menu::MenuAction::Credits));
@@ -881,7 +881,7 @@ fn the_test_room_draws_without_leaks_or_allocations() {
         !main_menu.close_credits(),
         "closing a closed overlay is a no-op"
     );
-    assert_eq!(main_menu.focus(), 2, "Escape keeps the focus on Credits");
+    assert_eq!(main_menu.focus(), 3, "Escape keeps the focus on Credits");
 
     // Keep a known focus across the resolution change and release the first
     // window before opening the 1024x768 one (the Xvfb screen is 1280x720).
