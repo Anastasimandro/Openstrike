@@ -228,6 +228,7 @@ jobs:
           - grenades_physics
           - health
           - hull
+          - input_queue
           - inventory
           - map_golden
           - map_validation
@@ -587,6 +588,8 @@ jobs:
         run: cargo fuzz run fuzz_settings -- -max_total_time=60 -rss_limit_mb=2048
       - name: Fuzz the connection codec for 60 s
         run: cargo fuzz run fuzz_decode_connection -- -max_total_time=60 -rss_limit_mb=2048
+      - name: Fuzz the input codec and queue for 60 s
+        run: cargo fuzz run fuzz_decode_input -- -max_total_time=60 -rss_limit_mb=2048
 
   # ------------------------------------------------------------
   # Headless GL smoke test (M-7): renders the test room with Mesa

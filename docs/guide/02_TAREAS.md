@@ -758,7 +758,7 @@ Rules:
 | `13a-3` | Send/receive packet API | `13a-2` | ✅ | `tareas/fase3/13a-3_api_paquetes.md` |
 | `13a-4` | Headless network test | `13a-3` | ✅ | `tareas/fase3/13a-4_test_headless.md` |
 | `13b-1` | Session, slots and join/leave | `13a-2`, `M-4` | ✅ | `tareas/fase3/13b-1_sesion_slots.md` |
-| `13b-2` | Input queue and application | `13a-3`, `13b-1` | ⬜ | `tareas/fase3/13b-2_cola_input.md` |
+| `13b-2` | Input queue and application | `13a-3`, `13b-1` | ✅ | `tareas/fase3/13b-2_cola_input.md` |
 | `13b-3` | Snapshots and `lastInputTick` | `13b-2`, `D-15` | ⬜ | `tareas/fase3/13b-3_snapshots.md` |
 | `13c-1` | Client input | `13a-3` | ⬜ | `tareas/fase3/13c-1_input_cliente.md` |
 | `13c-2` | Local prediction | `13c-1`, `13b-2`, `M-6` | ⬜ | `tareas/fase3/13c-2_prediccion.md` |
@@ -772,6 +772,25 @@ Rules:
 | `14b-2` | MD2 models | `14b-1` | ⬜ | `tareas/fase3/14b-2_modelos_md2.md` |
 | `15` | Spectator | `13e`, `10a`, `8e` | ⬜ | `tareas/fase3/15_espectador.md` |
 
+> **2026-12-17 — `13b-2` done (guide 3.10.26, repo `0.0.56`, twenty-fourth unit of `D-49`).**
+> Input queue and application. `core/src/net/protocol.rs` adds `InputCmd` (17 B: `tick`,
+> `wish_x`, `wish_z`, `yaw`, `pitch`, `flags`), the 18 B `PKT_INPUT` codec (`encode_into`/
+> `decode`, `encode_packet_into`/`decode_packet` through `Reader`/`Writer`), the `INPUT_FLAG_*`
+> constants with reserved mask `0xC0`, `INPUT_CMD_LEN` 17 and `InputError` (`NonFinite`,
+> `WishTooLong`, `ReservedBits`). New `core/src/net/input_queue.rs`: `InputQueues` with a fixed
+> 8-command queue per remote slot (1–9; host slot 0 and unknown slots refused and counted),
+> validation (length, finite wish ≤ 1, reserved bits, duplicate/late tick, `INPUT_MAX_AHEAD`
+> 128 with a wrapping signed difference, rate limit 60 commands per 64-tick window, queue
+> full), `InputCounters` per slot, `apply_tick` (4-tick repeat, then zero movement/buttons and
+> `starved`, never blocking), `last_input_tick` per slot for the snapshot, `remove_player` and
+> zero heap allocations. Tests: 11 in `core/tests/input_queue.rs` and 3 unit tests in
+> `input_queue.rs`; new fuzz target `fuzz_decode_input` with its 60 s `ci.yml` step, and
+> `input_queue` added to the Miri matrix. One-line bookkeeping outside §7: `pub mod
+> input_queue;` + re-exports in `core/src/net/mod.rs`, the `fuzz/Cargo.toml` bin entry and the
+> `ci.yml` steps, recorded in the card Result. No value of `06`, invariant, tick rate or
+> frequency moved. Next startable unit in board order is `13b-3` (snapshots and
+> `lastInputTick`, needs `13b-2` ✅ and `D-15`).
+>
 > **2026-12-17 — `13b-1` done (guide 3.10.25, repo `0.0.55`, twenty-third unit of `D-49`).**
 > Session, slots and join/leave. New `core/src/net/session.rs`: `SessionPlayer` (id, name,
 > team, peer, connected, alive, slot, spawn, `Health` of `8e`), `Session` with slot 0 for the

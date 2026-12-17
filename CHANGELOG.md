@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## [0.0.56] — 2026-12-17
+- `13b-2`: input queue and application. `core/src/net/protocol.rs` adds `InputCmd` (17 B:
+  `tick`, `wish_x`, `wish_z`, `yaw`, `pitch`, `flags`), the 18 B `PKT_INPUT` packet codec with
+  `Reader`/`Writer` (`encode_into`/`decode`, `encode_packet_into`/`decode_packet`), the
+  `INPUT_FLAG_*` constants, the reserved mask `0xC0`, `INPUT_CMD_LEN` 17 and `InputError`
+  (`NonFinite`, `WishTooLong`, `ReservedBits`). New `core/src/net/input_queue.rs`: `InputQueues`
+  with a fixed 8-command queue per remote player slot (1–9, host slot 0 refused), full validation
+  (18 B packet, finite wish ≤ 1, reserved bits, duplicate/late tick, `INPUT_MAX_AHEAD` 128 via
+  wrapping signed difference, rate limit 60 commands per 64-tick window, queue full), per-slot
+  discard counters (`InputCounters`), `apply_tick` with the 4-tick repeat then zero movement and
+  starvation counter, `last_input_tick` per slot for the snapshot, `remove_player`, never
+  blocking and allocating nothing. Tests: 11 in `core/tests/input_queue.rs` (packet layout and
+  round trip, validation, ordered application, discards and `u32` wrap, 8-entry bound, rate
+  limit, 4-tick repeat and starvation, no-wait host, malformed packets, slot reset, 1,000 cycles
+  at 0 allocations) and 3 unit tests in `input_queue.rs`. New fuzz target `fuzz_decode_input`
+  (60 s step in `ci.yml`) and `input_queue` added to the Miri matrix. One-line bookkeeping
+  outside §7: `pub mod input_queue;` + re-exports in `core/src/net/mod.rs`, the `fuzz/Cargo.toml`
+  bin entry and the `ci.yml` steps. No value of `06`, invariant, tick rate or frequency moved.
+
 ## [0.0.55] — 2026-12-17
 - `13b-1`: session, slots and join/leave. New `core/src/net/session.rs`: `Session` keeps the 10
   player slots (slot 0 host, slots 1–9 remote, `ENet` transient slot never counted) with

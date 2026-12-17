@@ -61,8 +61,26 @@ pub const CHANNEL_REALTIME: u8 = 1;
 /// Minimum wire length of `PKT_SNAPSHOT`: the 15 B header
 /// (`multiplayer/02_TRANSPORTE_ENET.md` §5.2).
 pub const SNAPSHOT_MIN_LEN: usize = 15;
+/// Size of `InputCmd` on the wire in bytes (`multiplayer/03_INPUT_Y_EVENTOS.md`
+/// §2).
+pub const INPUT_CMD_LEN: usize = 17;
 /// Exact wire length of `PKT_INPUT`: 1 B type + 17 B `InputCmd`.
 pub const INPUT_PACKET_LEN: usize = 18;
+
+/// `saltar_held` (jump), bit 0 of `InputCmd::flags`.
+pub const INPUT_FLAG_JUMP: u8 = 1 << 0;
+/// `agachar_held` (crouch), bit 1 of `InputCmd::flags`.
+pub const INPUT_FLAG_CROUCH: u8 = 1 << 1;
+/// `caminar_held` (walk), bit 2 of `InputCmd::flags`.
+pub const INPUT_FLAG_WALK: u8 = 1 << 2;
+/// `disparar_held` (fire), bit 3 of `InputCmd::flags`.
+pub const INPUT_FLAG_FIRE: u8 = 1 << 3;
+/// `recargar_pressed` (reload edge), bit 4 of `InputCmd::flags`.
+pub const INPUT_FLAG_RELOAD: u8 = 1 << 4;
+/// `usar_pressed` (use edge), bit 5 of `InputCmd::flags`.
+pub const INPUT_FLAG_USE: u8 = 1 << 5;
+/// Reserved bits 6 and 7 of `InputCmd::flags`; must be 0.
+pub const INPUT_FLAG_RESERVED_MASK: u8 = 0b1100_0000;
 /// Minimum wire length of `PKT_EVENTO`: the 8 B header (`03_INPUT_Y_EVENTOS.md` §6).
 pub const EVENT_MIN_LEN: usize = 8;
 
@@ -418,6 +436,169 @@ impl ConnectionReply {
         Ok(Self {
             status,
             assigned_slot,
+        })
+    }
+}
+
+/// Why an `InputCmd` was refused by [`InputCmd::validate`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputError {
+    /// `wish_x` or `wish_z` is NaN or infinite.
+    NonFinite,
+    /// The wish direction has length greater than 1.
+    WishTooLong,
+    /// A reserved bit (6 or 7) of `flags` is set.
+    ReservedBits,
+}
+
+impl fmt::Display for InputError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NonFinite => f.write_str("wish direction is not finite"),
+            Self::WishTooLong => f.write_str("wish direction is longer than 1"),
+            Self::ReservedBits => f.write_str("reserved input flag bits are set"),
+        }
+    }
+}
+
+impl std::error::Error for InputError {}
+
+/// Continuous client input of one tick (`InputCmd`, 17 B at 30 Hz).
+///
+/// Layout of `multiplayer/03_INPUT_Y_EVENTOS.md` §2: 4 B tick, 4 B `wish_x`,
+/// 4 B `wish_z`, 2 B yaw ×100, 2 B pitch ×100, 1 B flags. The packet adds the
+/// 1 B `PKT_INPUT` type in front (18 B total, channel 1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InputCmd {
+    /// Client simulation tick.
+    pub tick: u32,
+    /// Movement direction on X (-1..1).
+    pub wish_x: f32,
+    /// Movement direction on Z (-1..1).
+    pub wish_z: f32,
+    /// Yaw in degrees ×100.
+    pub yaw: i16,
+    /// Pitch in degrees ×100.
+    pub pitch: i16,
+    /// Held and edge buttons (`INPUT_FLAG_*`).
+    pub flags: u8,
+}
+
+impl InputCmd {
+    /// Wire size of `InputCmd` without the type byte: 17 bytes.
+    pub const WIRE_SIZE: usize = INPUT_CMD_LEN;
+    /// Wire size of the `PKT_INPUT` packet: 1 + 17 = 18 bytes.
+    pub const PACKET_SIZE: usize = INPUT_PACKET_LEN;
+
+    /// A neutral command: no movement and no buttons.
+    #[inline]
+    #[must_use]
+    pub const fn zero(tick: u32) -> Self {
+        Self {
+            tick,
+            wish_x: 0.0,
+            wish_z: 0.0,
+            yaw: 0,
+            pitch: 0,
+            flags: 0,
+        }
+    }
+
+    /// Validates the host rules of `03_INPUT_Y_EVENTOS.md` §5: finite wish
+    /// of length ≤ 1 and reserved flag bits at 0.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InputError::NonFinite`], [`InputError::WishTooLong`] or
+    /// [`InputError::ReservedBits`].
+    pub fn validate(&self) -> Result<(), InputError> {
+        if !self.wish_x.is_finite() || !self.wish_z.is_finite() {
+            return Err(InputError::NonFinite);
+        }
+        // Do not fuse the multiply-add: FMA rounds differently between
+        // targets and the validation must be bit-identical (`12_TRAMPAS` §4).
+        #[allow(clippy::suboptimal_flops)]
+        let length_squared = self.wish_x * self.wish_x + self.wish_z * self.wish_z;
+        if length_squared > 1.0 || length_squared.is_nan() {
+            return Err(InputError::WishTooLong);
+        }
+        if self.flags & INPUT_FLAG_RESERVED_MASK != 0 {
+            return Err(InputError::ReservedBits);
+        }
+        Ok(())
+    }
+
+    /// Encodes the 17-byte `InputCmd` (no type byte) into `out`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError::Truncated`] when `out` is shorter than 17 bytes.
+    pub fn encode_into(&self, out: &mut [u8]) -> Result<usize, WireError> {
+        let mut writer = Writer::new(out);
+        writer.u32(self.tick)?;
+        writer.f32(self.wish_x)?;
+        writer.f32(self.wish_z)?;
+        writer.i16(self.yaw)?;
+        writer.i16(self.pitch)?;
+        writer.u8(self.flags)?;
+        Ok(writer.written())
+    }
+
+    /// Decodes a bare 17-byte `InputCmd` (no type byte).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError::Truncated`] on a short buffer and
+    /// [`WireError::TrailingBytes`] when bytes follow the command.
+    pub fn decode(bytes: &[u8]) -> Result<Self, WireError> {
+        let mut reader = Reader::new(bytes);
+        let cmd = Self::read_from(&mut reader)?;
+        reader.finish()?;
+        Ok(cmd)
+    }
+
+    /// Encodes the 18-byte `PKT_INPUT` packet (type byte + `InputCmd`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError::Truncated`] when `out` is shorter than 18 bytes.
+    pub fn encode_packet_into(&self, out: &mut [u8]) -> Result<usize, WireError> {
+        let mut writer = Writer::new(out);
+        writer.u8(PKT_INPUT)?;
+        writer.u32(self.tick)?;
+        writer.f32(self.wish_x)?;
+        writer.f32(self.wish_z)?;
+        writer.i16(self.yaw)?;
+        writer.i16(self.pitch)?;
+        writer.u8(self.flags)?;
+        Ok(writer.written())
+    }
+
+    /// Decodes a complete 18-byte `PKT_INPUT` packet.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WireError::Truncated`] on a short buffer,
+    /// [`WireError::InvalidType`] on another packet type and
+    /// [`WireError::TrailingBytes`] when extra bytes follow the packet.
+    pub fn decode_packet(bytes: &[u8]) -> Result<Self, WireError> {
+        let mut reader = Reader::new(bytes);
+        if reader.u8()? != PKT_INPUT {
+            return Err(WireError::InvalidType);
+        }
+        let cmd = Self::read_from(&mut reader)?;
+        reader.finish()?;
+        Ok(cmd)
+    }
+
+    fn read_from(reader: &mut Reader<'_>) -> Result<Self, WireError> {
+        Ok(Self {
+            tick: reader.u32()?,
+            wish_x: reader.f32()?,
+            wish_z: reader.f32()?,
+            yaw: reader.i16()?,
+            pitch: reader.i16()?,
+            flags: reader.u8()?,
         })
     }
 }

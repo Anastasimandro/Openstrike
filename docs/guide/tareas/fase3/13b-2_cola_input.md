@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `13b-2` · Phase 3 · Status: ⬜ pending
+- ID: `13b-2` · Phase 3 · Status: ✅ completed (repo `0.0.56`, 2026-12-17)
 - File: `tareas/fase3/13b-2_cola_input.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -93,4 +93,32 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+
+## 16. Result
+
+**Commit / CI / build**
+- Commit: `13b-2` on `main`; CI run and build recorded here after the green run.
+- Files: `crates/openstrike-core/src/net/protocol.rs` (edited: `InputCmd`, `InputError`, `INPUT_FLAG_*`, `INPUT_CMD_LEN`), `crates/openstrike-core/src/net/input_queue.rs` (new), `crates/openstrike-core/tests/input_queue.rs` (new), `fuzz/fuzz_targets/fuzz_decode_input.rs` (new); bookkeeping: `crates/openstrike-core/src/net/mod.rs` (`pub mod input_queue;` + re-exports), `fuzz/Cargo.toml` (`[[bin]] fuzz_decode_input`), `.github/workflows/ci.yml` (60 s fuzz step, `input_queue` in the Miri matrix); repo bookkeeping: `VERSION` `0.0.56`, `Cargo.toml`, `CHANGELOG.md`, `GUIDE_VERSION` `3.10.26`; guide bookkeeping: `VERSION` `3.10.26`, `CHANGELOG.md`, `02_TAREAS.md`, `03_CODIGO_MAP.md`, `docs/guide/*`, this card.
+
+**Implementation**
+- `InputCmd` is 17 B (`tick` u32, `wish_x`/`wish_z` f32, `yaw`/`pitch` i16, `flags` u8) and the `PKT_INPUT` packet is 18 B, decoded and encoded field by field with `Reader`/`Writer`.
+- `InputQueues` keeps a fixed 8-command queue for each remote slot (1–9). Validation rejects malformed packets, NaN/Inf, wish length > 1, reserved bits 6–7, a tick equal to (duplicate) or older than (late) the last accepted tick, a tick more than 128 ahead (wrapping signed difference) and more than 60 commands in a 64-tick window; each discard is counted per slot in `InputCounters`.
+- `apply_tick` pops the oldest command, repeats the last applied one for 4 ticks and then returns zero wish and zero flags with the orientation kept and counts the starvation. It never blocks: an empty slot returns a neutral command at once. `last_input_tick(slot)` holds the last applied client tick for the snapshot of `13b-3`.
+- Out-of-range wish is discarded (not normalised), as allowed by `03_INPUT_Y_EVENTOS.md` §5. The rate window is anchored on `host_tick` and counted only for accepted commands; a fixed window of 64 ticks is TUNING because the doc gives only the 60/s cap.
+
+**Tests (local, pinned `nightly-2026-10-14` GNU host)**
+- `cargo test -p openstrike-core --locked --test input_queue`: 11 passed.
+- `cargo test -p openstrike-core --locked --lib net::input_queue`: 3 passed.
+- `cargo test -p openstrike-core --locked --release --test no_alloc`: 7 passed.
+- `cargo clippy -p openstrike-core --all-targets --locked -- -D warnings`: clean (manifest warnings only); `rustfmt --check` on the touched files: clean.
+- Miri, Linux/Windows CI and `fuzz-smoke` (`fuzz_decode_input` 60 s): see the CI run.
+
+**Findings**
+- `core/src/net/mod.rs`, `fuzz/Cargo.toml` and `.github/workflows/ci.yml` are outside §7 (one-line module/re-export, bin entry, fuzz step and Miri matrix entry, same practice as earlier tasks).
+- The `miri` matrix still does not list the `session` integration binary of `13b-1`; this session added only `input_queue`.
+- The local host's input does not go through the network queue (`remove_player` and `apply_tick` are per slot for future wiring).
+- No value of `06`, no invariant, tick rate or frequency moved.
+
+**Next**
+- `13b-3` (snapshots and `lastInputTick`, needs `13b-2` ✅ and `D-15`). Do not start it in this session.
 
