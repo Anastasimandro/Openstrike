@@ -22,8 +22,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use openstrike_core::net::protocol::{
-    ConnectionReply, ConnectionRequest, ConnectionStatus, Token, CONNECTION_REQUEST_SIZE,
-    PROTOCOL_VERSION,
+    ConnectionReply, ConnectionRequest, ConnectionStatus, PacketType, Token,
+    CONNECTION_REQUEST_SIZE, PROTOCOL_VERSION,
 };
 use openstrike_net::{
     ClientSession, ClientState, HostSession, Transport, TransportEvent, DEFAULT_PORT,
@@ -124,7 +124,11 @@ fn send_raw_request(
             match event {
                 TransportEvent::Connect { .. } if !sent => {
                     transport
-                        .send_reliable(peer, buffer.get(..len).unwrap_or(&[]))
+                        .send_reliable(
+                            peer,
+                            PacketType::Connection,
+                            buffer.get(..len).unwrap_or(&[]),
+                        )
                         .expect("raw send");
                     sent = true;
                 }
@@ -264,7 +268,9 @@ fn invalid_name_is_rejected_by_the_host() {
         while let Some(event) = transport.service().expect("raw service") {
             match event {
                 TransportEvent::Connect { .. } if !sent => {
-                    transport.send_reliable(peer, &buffer).expect("raw send");
+                    transport
+                        .send_reliable(peer, PacketType::Connection, &buffer)
+                        .expect("raw send");
                     sent = true;
                 }
                 TransportEvent::Receive {

@@ -18,5 +18,8 @@
 //!
 //! The first module is [`protocol`](crate::net::protocol): the explicit
 //! little-endian codec of the base packets (`04_REFERENCIA_C99.md` §10).
+//! [`wire`](crate::net::wire) holds the bounds-checked `Reader`/`Writer` pair
+//! and [`WireError`](crate::net::wire::WireError).
 
 pub mod protocol;
+pub mod wire;

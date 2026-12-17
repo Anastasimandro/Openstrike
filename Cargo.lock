@@ -371,7 +371,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "openstrike"
-version = "0.0.51"
+version = "0.0.52"
 dependencies = [
  "env_logger",
  "gl",
@@ -383,7 +383,7 @@ dependencies = [
 
 [[package]]
 name = "openstrike-core"
-version = "0.0.51"
+version = "0.0.52"
 dependencies = [
  "libm",
  "log",
@@ -394,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "openstrike-net"
-version = "0.0.51"
+version = "0.0.52"
 dependencies = [
  "openstrike-core",
  "rusty_enet",

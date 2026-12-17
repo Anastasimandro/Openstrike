@@ -3,6 +3,13 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.10.22] — 2026-12-17
+- `13a-3` recorded as done (repo `0.0.52`): board row ✅ with its note (packet API, wire codec,
+  limits, `NetStats`, the `rusty_enet` `Packet::kind()` finding), the `13a-3` table in
+  `03_CODIGO_MAP.md` and the final 64 KiB reliable limit and API in
+  `multiplayer/02_TRANSPORTE_ENET.md` §6/§7/§10. No value of `06`, invariant, tick rate or
+  frequency moved.
+
 ## [3.10.21] — 2026-12-17
 - `13a-2` recorded as done (repo `0.0.51`): board row ✅ with its note, the `13a-2` table in
   `03_CODIGO_MAP.md` (`PKT_CONEXION` codec and `Token`, `Transport` additions, `HostSession`,

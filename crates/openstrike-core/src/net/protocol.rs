@@ -33,11 +33,38 @@ use core::str;
 
 use crate::fixed::FixedStr;
 
+pub use crate::net::wire::{Reader, WireError, Writer};
+
 /// Protocol version carried by `PKT_CONEXION` (fixed in `13a-2`).
 pub const PROTOCOL_VERSION: u16 = 1;
 
+/// Packet type of `PKT_SNAPSHOT` (`06_REFERENCIA_GAME.md`).
+pub const PKT_SNAPSHOT: u8 = 0x01;
+/// Packet type of `PKT_INPUT` (`06_REFERENCIA_GAME.md`).
+pub const PKT_INPUT: u8 = 0x02;
+/// Packet type of `PKT_EVENTO_RONDA` (`06_REFERENCIA_GAME.md`).
+pub const PKT_EVENTO_RONDA: u8 = 0x03;
+/// Packet type of `PKT_CHAT` (`06_REFERENCIA_GAME.md`, reserved in v1).
+pub const PKT_CHAT: u8 = 0x04;
 /// Packet type of `PKT_CONEXION` (`06_REFERENCIA_GAME.md`).
 pub const PKT_CONEXION: u8 = 0x05;
+/// Packet type of `PKT_DESCONEXION` (`06_REFERENCIA_GAME.md`).
+pub const PKT_DESCONEXION: u8 = 0x06;
+/// Packet type of `PKT_EVENTO`, the additive extension (`D-17`).
+pub const PKT_EVENTO: u8 = 0x07;
+
+/// Channel 0: reliable, ordered (handshake, events, rounds, chat).
+pub const CHANNEL_EVENTS: u8 = 0;
+/// Channel 1: unreliable sequenced (`PKT_INPUT` and `PKT_SNAPSHOT`).
+pub const CHANNEL_REALTIME: u8 = 1;
+
+/// Minimum wire length of `PKT_SNAPSHOT`: the 15 B header
+/// (`multiplayer/02_TRANSPORTE_ENET.md` §5.2).
+pub const SNAPSHOT_MIN_LEN: usize = 15;
+/// Exact wire length of `PKT_INPUT`: 1 B type + 17 B `InputCmd`.
+pub const INPUT_PACKET_LEN: usize = 18;
+/// Minimum wire length of `PKT_EVENTO`: the 8 B header (`03_INPUT_Y_EVENTOS.md` §6).
+pub const EVENT_MIN_LEN: usize = 8;
 
 /// Length of the session token in bytes (128 bits, `D-19`).
 pub const TOKEN_LEN: usize = 16;
@@ -69,163 +96,88 @@ pub const OFFSET_REPLY_STATUS: usize = 1;
 /// Byte offset of the assigned slot in the reply.
 pub const OFFSET_REPLY_SLOT: usize = 2;
 
-/// A wire value was missing, malformed or of an unknown kind.
+/// Every packet type of `06` plus the additive `PKT_EVENTO` (`D-17`).
+///
+/// `multiplayer/02_TRANSPORTE_ENET.md` §4 fixes the byte value, the channel
+/// and the minimum length of each type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WireError {
-    /// The buffer ended before the field was complete.
-    Truncated,
-    /// The packet type byte is not `PKT_CONEXION`.
-    InvalidType,
-    /// The name is empty, not UTF-8, has control characters or bad padding.
-    InvalidName,
-    /// Bytes remain after the last field of the packet.
-    TrailingBytes,
-    /// The reply status byte is not a known [`ConnectionStatus`].
-    UnknownStatus,
+#[repr(u8)]
+pub enum PacketType {
+    /// `PKT_SNAPSHOT` 0x01, channel 1.
+    Snapshot = PKT_SNAPSHOT,
+    /// `PKT_INPUT` 0x02, channel 1.
+    Input = PKT_INPUT,
+    /// `PKT_EVENTO_RONDA` 0x03, channel 0.
+    RoundEvent = PKT_EVENTO_RONDA,
+    /// `PKT_CHAT` 0x04, channel 0 (reserved in v1).
+    Chat = PKT_CHAT,
+    /// `PKT_CONEXION` 0x05, channel 0.
+    Connection = PKT_CONEXION,
+    /// `PKT_DESCONEXION` 0x06, channel 0.
+    Disconnect = PKT_DESCONEXION,
+    /// `PKT_EVENTO` 0x07, channel 0 (extension of this guide).
+    Event = PKT_EVENTO,
 }
 
-impl fmt::Display for WireError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl PacketType {
+    /// The wire byte of this type.
+    #[inline]
+    #[must_use]
+    pub const fn as_u8(self) -> u8 {
+        self as u8
+    }
+
+    /// Channel of this type: 0 for events, 1 for input and snapshots.
+    #[inline]
+    #[must_use]
+    pub const fn channel(self) -> u8 {
         match self {
-            Self::Truncated => f.write_str("wire value is truncated"),
-            Self::InvalidType => f.write_str("unexpected packet type"),
-            Self::InvalidName => f.write_str("invalid player name"),
-            Self::TrailingBytes => f.write_str("trailing bytes after the packet"),
-            Self::UnknownStatus => f.write_str("unknown connection status"),
+            Self::Snapshot | Self::Input => CHANNEL_REALTIME,
+            Self::RoundEvent | Self::Chat | Self::Connection | Self::Disconnect | Self::Event => {
+                CHANNEL_EVENTS
+            }
+        }
+    }
+
+    /// `true` for the real-time types of channel 1 (input and snapshot).
+    #[inline]
+    #[must_use]
+    pub const fn is_realtime(self) -> bool {
+        self.channel() == CHANNEL_REALTIME
+    }
+
+    /// Minimum wire length in bytes, including the leading type byte.
+    ///
+    /// The types whose layout is not fixed yet (`PKT_EVENTO_RONDA`,
+    /// `PKT_CHAT`, `PKT_DESCONEXION`) require at least the type byte.
+    #[inline]
+    #[must_use]
+    pub const fn minimum_len(self) -> usize {
+        match self {
+            Self::Snapshot => SNAPSHOT_MIN_LEN,
+            Self::Input => INPUT_PACKET_LEN,
+            Self::Connection => CONNECTION_REPLY_SIZE,
+            Self::Event => EVENT_MIN_LEN,
+            Self::RoundEvent | Self::Chat | Self::Disconnect => 1,
         }
     }
 }
 
-impl std::error::Error for WireError {}
+impl TryFrom<u8> for PacketType {
+    type Error = WireError;
 
-/// Bounds-checked reader over one received packet.
-#[derive(Clone, Debug)]
-pub struct Reader<'a> {
-    buf: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> Reader<'a> {
-    /// Creates a reader at the start of `buf`.
-    #[must_use]
-    pub const fn new(buf: &'a [u8]) -> Self {
-        Self { buf, pos: 0 }
-    }
-
-    /// Bytes not read yet.
-    #[inline]
-    #[must_use]
-    pub const fn remaining(&self) -> usize {
-        self.buf.len() - self.pos
-    }
-
-    /// Reads one byte.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`WireError::Truncated`] when no byte is left.
-    pub fn u8(&mut self) -> Result<u8, WireError> {
-        let value = *self.buf.get(self.pos).ok_or(WireError::Truncated)?;
-        self.pos += 1;
-        Ok(value)
-    }
-
-    /// Reads a little-endian `u16`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`WireError::Truncated`] when fewer than two bytes are left.
-    pub fn u16(&mut self) -> Result<u16, WireError> {
-        let low = self.u8()?;
-        let high = self.u8()?;
-        Ok(u16::from_le_bytes([low, high]))
-    }
-
-    /// Reads `len` bytes and returns a borrow of the input.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`WireError::Truncated`] when fewer than `len` bytes are left.
-    pub fn bytes(&mut self, len: usize) -> Result<&'a [u8], WireError> {
-        let end = self.pos.checked_add(len).ok_or(WireError::Truncated)?;
-        let slice = self.buf.get(self.pos..end).ok_or(WireError::Truncated)?;
-        self.pos = end;
-        Ok(slice)
-    }
-
-    /// Checks that every byte of the buffer was read.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`WireError::TrailingBytes`] when bytes remain.
-    pub const fn finish(&self) -> Result<(), WireError> {
-        if self.pos == self.buf.len() {
-            Ok(())
-        } else {
-            Err(WireError::TrailingBytes)
+    /// Parses a wire byte; an unknown value is [`WireError::InvalidType`].
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        match value {
+            PKT_SNAPSHOT => Ok(Self::Snapshot),
+            PKT_INPUT => Ok(Self::Input),
+            PKT_EVENTO_RONDA => Ok(Self::RoundEvent),
+            PKT_CHAT => Ok(Self::Chat),
+            PKT_CONEXION => Ok(Self::Connection),
+            PKT_DESCONEXION => Ok(Self::Disconnect),
+            PKT_EVENTO => Ok(Self::Event),
+            _ => Err(WireError::InvalidType),
         }
-    }
-}
-
-/// Bounds-checked writer into one caller-owned packet buffer.
-#[derive(Debug)]
-pub struct Writer<'a> {
-    buf: &'a mut [u8],
-    pos: usize,
-}
-
-impl<'a> Writer<'a> {
-    /// Creates a writer at the start of `buf`.
-    #[must_use]
-    pub const fn new(buf: &'a mut [u8]) -> Self {
-        Self { buf, pos: 0 }
-    }
-
-    /// Bytes written so far.
-    #[inline]
-    #[must_use]
-    pub const fn written(&self) -> usize {
-        self.pos
-    }
-
-    /// Writes one byte.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`WireError::Truncated`] when the buffer has no room left.
-    pub fn u8(&mut self, value: u8) -> Result<(), WireError> {
-        let slot = self.buf.get_mut(self.pos).ok_or(WireError::Truncated)?;
-        *slot = value;
-        self.pos += 1;
-        Ok(())
-    }
-
-    /// Writes a little-endian `u16`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`WireError::Truncated`] when fewer than two bytes are left.
-    pub fn u16(&mut self, value: u16) -> Result<(), WireError> {
-        self.bytes(&value.to_le_bytes())
-    }
-
-    /// Writes every byte of `bytes`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`WireError::Truncated`] when the buffer is too short.
-    pub fn bytes(&mut self, bytes: &[u8]) -> Result<(), WireError> {
-        let end = self
-            .pos
-            .checked_add(bytes.len())
-            .ok_or(WireError::Truncated)?;
-        let dst = self
-            .buf
-            .get_mut(self.pos..end)
-            .ok_or(WireError::Truncated)?;
-        dst.copy_from_slice(bytes);
-        self.pos = end;
-        Ok(())
     }
 }
 

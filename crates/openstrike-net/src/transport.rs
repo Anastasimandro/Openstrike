@@ -32,8 +32,12 @@ use std::fmt;
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
 
+use openstrike_core::net::protocol::PacketType;
 use rusty_enet::error::{HostNewError, PeerSendError};
 use rusty_enet::{Event, Host, HostSettings, Packet};
+
+#[cfg(feature = "net-stats")]
+use crate::stats::{DiscardReason, NetStats};
 
 /// Default ENet port of the game (see `multiplayer/02_TRANSPORTE_ENET.md` §2).
 pub const DEFAULT_PORT: u16 = 27015;
@@ -55,6 +59,18 @@ pub const PEER_TIMEOUT_MS: u32 = 5000;
 
 /// Largest payload copied out of one ENet event into the fixed event buffer.
 pub const EVENT_PAYLOAD_MAX: usize = 64;
+
+/// Largest real-time payload (`PKT_INPUT` / `PKT_SNAPSHOT`), channel 1.
+///
+/// `multiplayer/02_TRANSPORTE_ENET.md` §6: the 1200 B budget is a safety
+/// margin below the ENet MTU, not the MTU itself.
+pub const REALTIME_PAYLOAD_MAX: usize = 1200;
+
+/// Largest reassembled reliable message, channel 0 (64 KiB, provisional).
+///
+/// ENet fragments and reassembles larger messages transparently; the cap is
+/// an application limit, confirmed by the `13a-3` 8,000 B reassembly test.
+pub const RELIABLE_MESSAGE_MAX: usize = 64 * 1024;
 
 /// ENet peer index inside one host (not a player slot).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -87,6 +103,33 @@ pub enum TransportEvent {
     },
 }
 
+/// One event from [`Transport::poll`] with validated kind and payload.
+#[derive(Debug)]
+pub enum NetEvent<'a> {
+    /// A peer completed the transport-level ENet connect.
+    Connected {
+        /// Peer that connected.
+        peer: PeerId,
+    },
+    /// A peer disconnected (orderly or by timeout/reset).
+    Disconnected {
+        /// Peer that disconnected.
+        peer: PeerId,
+    },
+    /// A validated packet. `payload` borrows the transport receive buffer and
+    /// holds the full reassembled payload (up to [`RELIABLE_MESSAGE_MAX`]).
+    Receive {
+        /// Sender peer.
+        peer: PeerId,
+        /// Declared packet type (first payload byte).
+        kind: PacketType,
+        /// ENet channel the packet arrived on.
+        channel: u8,
+        /// Full payload, including the leading type byte.
+        payload: &'a [u8],
+    },
+}
+
 /// Why a [`Transport`] operation failed.
 #[derive(Debug)]
 pub enum TransportError {
@@ -102,6 +145,31 @@ pub enum TransportError {
     NoPeers,
     /// The non-blocking service call failed in the socket.
     Service(io::Error),
+    /// The packet type does not belong to the called channel.
+    WrongChannel(PacketType),
+    /// The payload is shorter than the minimum length of its type.
+    TooShort {
+        /// Declared packet type.
+        kind: PacketType,
+        /// Payload length in bytes.
+        len: usize,
+        /// Minimum length of the type in bytes.
+        min: usize,
+    },
+    /// The payload exceeds the limit of its channel.
+    TooLarge {
+        /// Payload length in bytes.
+        len: usize,
+        /// Maximum payload length in bytes.
+        max: usize,
+    },
+    /// The leading type byte does not match the declared kind.
+    KindMismatch {
+        /// Kind passed by the caller.
+        declared: PacketType,
+        /// Type byte found in the payload.
+        found: u8,
+    },
 }
 
 impl fmt::Display for TransportError {
@@ -113,6 +181,21 @@ impl fmt::Display for TransportError {
             TransportError::Send(err) => write!(f, "failed to send packet: {err}"),
             TransportError::NoPeers => f.write_str("no free ENet peer slot"),
             TransportError::Service(err) => write!(f, "ENet service failed: {err}"),
+            TransportError::WrongChannel(kind) => {
+                write!(f, "packet type {kind:?} is not allowed on this channel")
+            }
+            TransportError::TooShort { kind, len, min } => {
+                write!(f, "packet {kind:?} of {len} B is shorter than {min} B")
+            }
+            TransportError::TooLarge { len, max } => {
+                write!(f, "payload of {len} B exceeds the {max} B limit")
+            }
+            TransportError::KindMismatch { declared, found } => {
+                write!(
+                    f,
+                    "declared packet type {declared:?} does not match byte 0x{found:02X}"
+                )
+            }
         }
     }
 }
@@ -123,7 +206,12 @@ impl std::error::Error for TransportError {
             TransportError::Bind(err) | TransportError::Service(err) => Some(err),
             TransportError::Host(err) => Some(err),
             TransportError::Send(err) => Some(err),
-            TransportError::UnknownPeer(_) | TransportError::NoPeers => None,
+            TransportError::UnknownPeer(_)
+            | TransportError::NoPeers
+            | TransportError::WrongChannel(_)
+            | TransportError::TooShort { .. }
+            | TransportError::TooLarge { .. }
+            | TransportError::KindMismatch { .. } => None,
         }
     }
 }
@@ -135,6 +223,9 @@ impl std::error::Error for TransportError {
 pub struct Transport {
     host: Host<UdpSocket>,
     local_addr: SocketAddr,
+    recv_buf: Box<[u8]>,
+    #[cfg(feature = "net-stats")]
+    stats: NetStats,
 }
 
 impl Transport {
@@ -163,7 +254,15 @@ impl Transport {
             ..HostSettings::default()
         };
         let host = Host::new(socket, settings).map_err(TransportError::Host)?;
-        Ok(Self { host, local_addr })
+        Ok(Self {
+            host,
+            local_addr,
+            // Fixed receive buffer sized for one reassembled reliable message,
+            // allocated once at bind time (never in the frame path).
+            recv_buf: vec![0_u8; RELIABLE_MESSAGE_MAX].into_boxed_slice(),
+            #[cfg(feature = "net-stats")]
+            stats: NetStats::new(),
+        })
     }
 
     /// Returns the bound local address (useful when binding port 0).
@@ -214,20 +313,129 @@ impl Transport {
         Ok(())
     }
 
-    /// Queues a reliable packet on channel 0.
+    /// Queues a reliable packet of an event type on channel 0.
+    ///
+    /// The payload starts with the type byte and must match `kind`. A payload
+    /// over [`RELIABLE_MESSAGE_MAX`] or shorter than the type minimum is
+    /// rejected at the source and counted as a discard.
     ///
     /// # Errors
     ///
-    /// Returns [`TransportError::UnknownPeer`] or [`TransportError::Send`].
-    pub fn send_reliable(&mut self, peer: PeerId, data: &[u8]) -> Result<(), TransportError> {
-        let entry = self
-            .host
-            .get_peer_mut(rusty_enet::PeerID(peer.0))
-            .ok_or(TransportError::UnknownPeer(peer))?;
-        let packet = Packet::reliable(data);
-        entry
-            .send(CHANNEL_RELIABLE, &packet)
-            .map_err(TransportError::Send)
+    /// Returns [`TransportError::WrongChannel`] when `kind` belongs to channel
+    /// 1, [`TransportError::TooLarge`], [`TransportError::TooShort`],
+    /// [`TransportError::KindMismatch`], [`TransportError::UnknownPeer`] or
+    /// [`TransportError::Send`].
+    pub fn send_reliable(
+        &mut self,
+        peer: PeerId,
+        kind: PacketType,
+        data: &[u8],
+    ) -> Result<(), TransportError> {
+        self.validate_outgoing(peer, kind, data, CHANNEL_RELIABLE, RELIABLE_MESSAGE_MAX)?;
+        let outcome = {
+            let entry = self
+                .host
+                .get_peer_mut(rusty_enet::PeerID(peer.0))
+                .ok_or(TransportError::UnknownPeer(peer))?;
+            let packet = Packet::reliable(data);
+            entry
+                .send(CHANNEL_RELIABLE, &packet)
+                .map_err(TransportError::Send)
+        };
+        if outcome.is_ok() {
+            self.record_sent(data.len());
+        }
+        outcome
+    }
+
+    /// Queues an unreliable sequenced packet of a real-time type on channel 1.
+    ///
+    /// `PKT_INPUT` and `PKT_SNAPSHOT` always use the sequenced flavour, never
+    /// the unsequenced one (`multiplayer/02_TRANSPORTE_ENET.md` §3). A payload
+    /// over [`REALTIME_PAYLOAD_MAX`] is rejected at the source and counted as
+    /// a discard.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransportError::WrongChannel`] when `kind` belongs to channel
+    /// 0, [`TransportError::TooLarge`], [`TransportError::TooShort`],
+    /// [`TransportError::KindMismatch`], [`TransportError::UnknownPeer`] or
+    /// [`TransportError::Send`].
+    pub fn send_realtime(
+        &mut self,
+        peer: PeerId,
+        kind: PacketType,
+        data: &[u8],
+    ) -> Result<(), TransportError> {
+        self.validate_outgoing(
+            peer,
+            kind,
+            data,
+            CHANNEL_UNRELIABLE_SEQUENCED,
+            REALTIME_PAYLOAD_MAX,
+        )?;
+        let outcome = {
+            let entry = self
+                .host
+                .get_peer_mut(rusty_enet::PeerID(peer.0))
+                .ok_or(TransportError::UnknownPeer(peer))?;
+            let packet = realtime_packet(data);
+            entry
+                .send(CHANNEL_UNRELIABLE_SEQUENCED, &packet)
+                .map_err(TransportError::Send)
+        };
+        if outcome.is_ok() {
+            self.record_sent(data.len());
+        }
+        outcome
+    }
+
+    fn validate_outgoing(
+        &mut self,
+        peer: PeerId,
+        kind: PacketType,
+        data: &[u8],
+        channel: u8,
+        max: usize,
+    ) -> Result<(), TransportError> {
+        if kind.channel() != channel {
+            self.record_discard(DiscardKind::Type);
+            return Err(TransportError::WrongChannel(kind));
+        }
+        if data.len() > max {
+            self.record_discard(DiscardKind::Size);
+            return Err(TransportError::TooLarge {
+                len: data.len(),
+                max,
+            });
+        }
+        let min = kind.minimum_len();
+        if data.len() < min {
+            self.record_discard(DiscardKind::Size);
+            return Err(TransportError::TooShort {
+                kind,
+                len: data.len(),
+                min,
+            });
+        }
+        match data.first() {
+            Some(&found) if found == kind.as_u8() => {}
+            Some(&found) => {
+                self.record_discard(DiscardKind::Type);
+                return Err(TransportError::KindMismatch {
+                    declared: kind,
+                    found,
+                });
+            }
+            None => {
+                self.record_discard(DiscardKind::Size);
+                return Err(TransportError::TooShort { kind, len: 0, min });
+            }
+        }
+        if self.host.get_peer_mut(rusty_enet::PeerID(peer.0)).is_none() {
+            return Err(TransportError::UnknownPeer(peer));
+        }
+        Ok(())
     }
 
     /// Requests an orderly disconnect; ENet queues it after pending packets.
@@ -271,6 +479,132 @@ impl Transport {
         entry.disconnect_now(0);
         Ok(())
     }
+
+    /// Polls the next validated event without blocking.
+    ///
+    /// Connect and disconnect events are returned directly. Each received
+    /// packet is copied into the fixed receive buffer, checked for size, kind,
+    /// channel and minimum length, and only then returned with its kind and
+    /// payload. Invalid packets are counted as discards and skipped.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransportError::Service`] when the socket reports an error.
+    pub fn poll(&mut self) -> Result<Option<NetEvent<'_>>, TransportError> {
+        loop {
+            let pending = {
+                let Some(event) = self.host.service().map_err(TransportError::Service)? else {
+                    return Ok(None);
+                };
+                match event {
+                    Event::Connect { peer, .. } => {
+                        peer.set_timeout(0, PEER_TIMEOUT_MS, PEER_TIMEOUT_MS);
+                        PendingEvent::Connected(PeerId(peer.id().0))
+                    }
+                    Event::Disconnect { peer, .. } => {
+                        PendingEvent::Disconnected(PeerId(peer.id().0))
+                    }
+                    Event::Receive {
+                        peer,
+                        channel_id,
+                        packet,
+                    } => {
+                        let id = PeerId(peer.id().0);
+                        let data = packet.data();
+                        if data.len() > RELIABLE_MESSAGE_MAX {
+                            PendingEvent::DiscardSize
+                        } else {
+                            match self.recv_buf.get_mut(..data.len()) {
+                                Some(slot) => {
+                                    slot.copy_from_slice(data);
+                                    PendingEvent::Received {
+                                        peer: id,
+                                        channel: channel_id,
+                                        len: data.len(),
+                                    }
+                                }
+                                None => PendingEvent::DiscardSize,
+                            }
+                        }
+                    }
+                }
+            };
+            match pending {
+                PendingEvent::Connected(peer) => return Ok(Some(NetEvent::Connected { peer })),
+                PendingEvent::Disconnected(peer) => {
+                    return Ok(Some(NetEvent::Disconnected { peer }));
+                }
+                PendingEvent::DiscardSize => {
+                    self.record_discard(DiscardKind::Size);
+                    continue;
+                }
+                PendingEvent::Received { peer, channel, len } => {
+                    let first = self.recv_buf.first().copied().unwrap_or(0);
+                    let Ok(kind) = PacketType::try_from(first) else {
+                        self.record_discard(DiscardKind::Type);
+                        continue;
+                    };
+                    if kind.channel() != channel {
+                        self.record_discard(DiscardKind::Type);
+                        continue;
+                    }
+                    if len < kind.minimum_len()
+                        || (channel == CHANNEL_UNRELIABLE_SEQUENCED && len > REALTIME_PAYLOAD_MAX)
+                    {
+                        self.record_discard(DiscardKind::Size);
+                        continue;
+                    }
+                    self.record_received(len);
+                    let payload = self.recv_buf.get(..len).unwrap_or(&self.recv_buf[..0]);
+                    return Ok(Some(NetEvent::Receive {
+                        peer,
+                        kind,
+                        channel,
+                        payload,
+                    }));
+                }
+            }
+        }
+    }
+
+    /// Returns a copy of the transport counters when the `net-stats` feature is on.
+    #[cfg(feature = "net-stats")]
+    #[must_use]
+    pub const fn stats(&self) -> NetStats {
+        self.stats
+    }
+
+    /// Closes the bytes/s window when at least one second passed (`net-stats`).
+    #[cfg(feature = "net-stats")]
+    pub fn sample_stats(&mut self, now_ms: u64) {
+        self.stats.sample(now_ms);
+    }
+
+    fn record_sent(&mut self, len: usize) {
+        #[cfg(feature = "net-stats")]
+        self.stats.record_sent(len);
+        #[cfg(not(feature = "net-stats"))]
+        let _ = len;
+    }
+
+    fn record_received(&mut self, len: usize) {
+        #[cfg(feature = "net-stats")]
+        self.stats.record_received(len);
+        #[cfg(not(feature = "net-stats"))]
+        let _ = len;
+    }
+
+    #[cfg(feature = "net-stats")]
+    fn record_discard(&mut self, reason: DiscardKind) {
+        let reason = match reason {
+            DiscardKind::Size => DiscardReason::Size,
+            DiscardKind::Type => DiscardReason::Type,
+        };
+        self.stats.record_discard(reason);
+    }
+
+    #[cfg(not(feature = "net-stats"))]
+    fn record_discard(&mut self, _reason: DiscardKind) {}
 
     /// Services the host once without blocking (ENet timeout 0).
     ///
@@ -325,9 +659,38 @@ impl Transport {
     }
 }
 
+/// Internal discard reason of the transport validation (independent of the
+/// optional `net-stats` module).
+#[derive(Clone, Copy)]
+enum DiscardKind {
+    Size,
+    Type,
+}
+
+/// Result of one ENet event inside [`Transport::poll`], copied out so the
+/// host borrow ends before the receive buffer is read.
+enum PendingEvent {
+    Connected(PeerId),
+    Disconnected(PeerId),
+    Received {
+        peer: PeerId,
+        channel: u8,
+        len: usize,
+    },
+    DiscardSize,
+}
+
+/// Builds the unreliable sequenced packet of channel 1.
+///
+/// Kept in one place so the unit test can prove the sequenced flavour.
+fn realtime_packet(data: &[u8]) -> Packet {
+    Packet::unreliable(data)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openstrike_core::net::protocol::PKT_INPUT;
 
     #[test]
     fn constructs_and_drops_default_transport() {
@@ -363,5 +726,54 @@ mod tests {
     fn enet_version_is_1_3_18() {
         let version = rusty_enet::Version::current();
         assert_eq!((version.major, version.minor, version.patch), (1, 3, 18));
+    }
+
+    #[test]
+    fn realtime_packet_is_unreliable_sequenced_never_unsequenced() {
+        // `Packet::kind()` of rusty_enet 0.4.0 reports `Reliable` for every
+        // packet (its flag mask is `| !ENET_PACKET_FLAG_SENT`), so the flag
+        // value is read from the crate's `Debug` output instead: NO_ALLOCATE
+        // (4) alone is the sequenced unreliable mode; UNSEQUENCED (2) would
+        // make it 6 (finding in the `13a-3` result).
+        let packet = realtime_packet(&[PKT_INPUT, 0, 0]);
+        let debug = format!("{packet:?}");
+        assert!(debug.contains("flags: 4"), "unexpected flags: {debug}");
+        assert!(!debug.contains("flags: 6"));
+        let raw: &[u8] = &[PKT_INPUT, 0, 0];
+        let unsequenced = Packet::unreliable_unsequenced(raw);
+        assert!(format!("{unsequenced:?}").contains("flags: 6"));
+        assert_eq!(CHANNEL_UNRELIABLE_SEQUENCED, 1);
+        assert_eq!(CHANNEL_RELIABLE, 0);
+        assert_eq!(PacketType::Input.channel(), CHANNEL_UNRELIABLE_SEQUENCED);
+        assert_eq!(PacketType::Snapshot.channel(), CHANNEL_UNRELIABLE_SEQUENCED);
+        assert_eq!(PacketType::Event.channel(), CHANNEL_RELIABLE);
+        assert_eq!(PacketType::Connection.channel(), CHANNEL_RELIABLE);
+    }
+
+    #[test]
+    fn limits_match_the_transport_document() {
+        assert_eq!(REALTIME_PAYLOAD_MAX, 1200);
+        assert_eq!(RELIABLE_MESSAGE_MAX, 65_536);
+        assert_eq!(PacketType::Snapshot.minimum_len(), 15);
+        assert_eq!(PacketType::Input.minimum_len(), 18);
+        assert_eq!(PacketType::Event.minimum_len(), 8);
+        assert_eq!(PacketType::Connection.minimum_len(), 3);
+    }
+
+    #[test]
+    fn discards_are_counted_only_with_the_net_stats_feature() {
+        let mut transport = Transport::bind("127.0.0.1:0".parse().expect("valid address"))
+            .expect("bind on an ephemeral port");
+        let peer = PeerId(0);
+        let big = [PKT_INPUT; REALTIME_PAYLOAD_MAX + 1];
+        assert!(matches!(
+            transport.send_realtime(peer, PacketType::Input, &big),
+            Err(TransportError::TooLarge { .. })
+        ));
+        #[cfg(feature = "net-stats")]
+        {
+            assert_eq!(transport.stats().discarded_size, 1);
+            assert_eq!(transport.stats().discarded_type, 0);
+        }
     }
 }

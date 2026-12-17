@@ -1,5 +1,28 @@
 # CHANGELOG
 
+## [0.0.52] — 2026-12-17
+- `13a-3`: send/receive packet API. New `core/src/net/wire.rs`: bounds-checked little-endian
+  `Reader`/`Writer` (`u8`, `u16`, `u32`, `i16`, `f32`, `bytes`, `finish`, `written`, `remaining`)
+  and `WireError` (re-exported by `protocol.rs`); `protocol.rs` adds `PacketType` (`TryFrom<u8>`,
+  `as_u8`, `channel`, `is_realtime`, `minimum_len`) with the `PKT_*` constants, channels and
+  minimum lengths (snapshot 15, input 18, event 8, connection 3). `openstrike-net`:
+  `Transport::send_reliable(peer, kind, data)` on channel 0 and `send_realtime(peer, kind, data)`
+  on channel 1 with `Packet::unreliable` (unreliable sequenced, never unsequenced), both checking
+  the type byte, the minimum length and the channel; `Transport::poll()` returns `NetEvent`
+  (`Connected`, `Disconnected`, `Receive { peer, kind, channel, payload }`) borrowing a fixed
+  64 KiB receive buffer and discards unknown types, wrong channels and short packets; limits
+  `REALTIME_PAYLOAD_MAX` 1200 and `RELIABLE_MESSAGE_MAX` 65 536 rejected at the source;
+  `TransportError` gains `WrongChannel`, `TooShort`, `TooLarge`, `KindMismatch`; new
+  `net/src/stats.rs` behind the default-on `net-stats` feature (`NetStats`: packets, bytes,
+  discards by size/type, one-second bytes/s window). The handshake uses `PacketType::Connection`.
+  Tests: 5 `wire.rs` units, 3 `stats.rs` units, 3 new `transport.rs` units, 8 loopback tests in
+  `net/tests/packet_api.rs` (channels/modes, 1201 B rejected / 1200 B sent, 8000 B reassembled,
+  64 KiB + 1 rejected, minimum lengths, `poll` discards, counters and bytes/s, 0 allocations for
+  the codec and rejected sends, accepted send allocates only inside `rusty_enet`); core `no_alloc`
+  unchanged and green. Finding: `rusty_enet` 0.4.0 `Packet::kind()` reports `Reliable` for every
+  packet (`flags | !ENET_PACKET_FLAG_SENT`), so the mode test reads the `Debug` flags value.
+  No value of `06`, invariant, tick rate or frequency moved.
+
 ## [0.0.51] — 2026-12-17
 - `13a-2`: host, peers and handshake. New `core/src/net/{mod,protocol}.rs`: the `PKT_CONEXION`
   codec (`PROTOCOL_VERSION` 1, 52 B request with explicit little-endian fields, bounds-checked

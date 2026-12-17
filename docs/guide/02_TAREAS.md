@@ -706,7 +706,7 @@ Rules:
 |---|---|---|---|---|
 | `13a-1` | Integrate ENet 1.3.18 through `rusty_enet` | — | ✅ | `tareas/fase3/13a-1_vendor_enet.md` |
 | `13a-2` | Host, peers and handshake | `13a-1` | ✅ | `tareas/fase3/13a-2_host_peers.md` |
-| `13a-3` | Send/receive packet API | `13a-2` | ⬜ | `tareas/fase3/13a-3_api_paquetes.md` |
+| `13a-3` | Send/receive packet API | `13a-2` | ✅ | `tareas/fase3/13a-3_api_paquetes.md` |
 | `13a-4` | Headless network test | `13a-3` | ⬜ | `tareas/fase3/13a-4_test_headless.md` |
 | `13b-1` | Session, slots and join/leave | `13a-2`, `M-4` | ⬜ | `tareas/fase3/13b-1_sesion_slots.md` |
 | `13b-2` | Input queue and application | `13a-3`, `13b-1` | ⬜ | `tareas/fase3/13b-2_cola_input.md` |
@@ -760,6 +760,35 @@ Rules:
 > 60 s connection run, `win7-build` import gate, `wine-smoke`, Miri, ASan, `no-alloc`); build
 > `v0.0.51_2026-12-17_run-50083754791`. Next startable unit in board order is `13a-3`
 > (send/receive packet API, needs `13a-2` ✅).
+>
+> **2026-12-17 — `13a-3` done (guide 3.10.22, repo `0.0.52`).** Send/receive packet API.
+> New `core/src/net/wire.rs` holds the bounds-checked little-endian `Reader`/`Writer`
+> (`u8`, `u16`, `u32`, `i16`, `f32`, `bytes`, `finish`, `written`, `remaining`) and
+> `WireError`; `protocol.rs` re-exports them and adds `PacketType` (`TryFrom<u8>`,
+> `as_u8`, `channel`, `is_realtime`, `minimum_len`), the `PKT_*` constants of `06` plus
+> `PKT_EVENTO`, the channel constants and `SNAPSHOT_MIN_LEN` 15, `INPUT_PACKET_LEN` 18,
+> `EVENT_MIN_LEN` 8. `openstrike-net`: `send_reliable(peer, kind, data)` on channel 0,
+> `send_realtime(peer, kind, data)` on channel 1 with `Packet::unreliable` (sequenced
+> only), `poll() -> Result<Option<NetEvent<'_>>, TransportError>` with a fixed 64 KiB
+> receive buffer, type/channel/minimum-size checks and discards counted; limits
+> `REALTIME_PAYLOAD_MAX` 1200 and `RELIABLE_MESSAGE_MAX` 65 536 rejected at the source;
+> `TransportError` gains `WrongChannel`, `TooShort`, `TooLarge`, `KindMismatch`; new
+> `stats.rs` behind the default-on `net-stats` feature (`NetStats`: packets, bytes,
+> discards by size/type, one-second bytes/s window). The handshake uses
+> `PacketType::Connection`. Tests: 5 `wire.rs` units (Miri target), 3 `stats.rs` units,
+> 3 new `transport.rs` units (mode flags, limits, discard counter), 8 loopback tests in
+> `tests/packet_api.rs` (channel 1 sequenced input/snapshot, channel 0 reliable events,
+> 1 201 B rejected / 1 200 B sent, 8 000 B reassembled and 64 KiB + 1 rejected, minimum
+> lengths, `poll` discards, counters and bytes/s, codec and rejected sends at **0**
+> allocations, accepted send = crate packet copy + one queue allocation); `no_alloc` of
+> core unchanged and green. **Finding:** `rusty_enet` 0.4.0 `Packet::kind()` reports
+> `Reliable` for every packet (mask `| !ENET_PACKET_FLAG_SENT`), so the mode test reads the
+> flag value from `Debug` (`flags: 4`, not `6`). One-line bookkeeping outside §7:
+> `pub mod wire;`, `pub mod stats;` and re-exports in `net/src/lib.rs`, the
+> `[features]` entry in `net/Cargo.toml`, and the two `send_reliable` calls of
+> `handshake.rs` / `handshake_loopback.rs` (required by the new signature). No value of
+> `06`, invariant, tick rate or frequency moved. Next startable unit in board order is
+> `13a-4` (headless network test, needs `13a-3` ✅).
 
 ---
 

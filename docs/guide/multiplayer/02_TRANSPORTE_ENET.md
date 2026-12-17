@@ -169,14 +169,18 @@ They are not mixed. The 1200 B value is **not** the limit of a reliable message.
 |---|---|---|
 | MTU / datagram | 1400 B (ENet default) | A whole UDP datagram, headers included |
 | Real-time payload | **≤ 1200 B** | Application payload of a `PKT_INPUT` or `PKT_SNAPSHOT` |
-| Reassembled reliable message | **64 KiB provisional** | Application payload of a channel-0 message after ENet reassembly |
+| Reassembled reliable message | **64 KiB (65 536 B) application limit** | Application payload of a channel-0 message after ENet reassembly |
 
 - 1200 B leaves margin for UDP/IP and ENet headers; it is a safety budget, not a
   measured MTU.
 - An 8,000 B reliable message is fragmented by ENet and reassembled; it is not
   rejected for exceeding 1200 B.
-- The 64 KiB limit is provisional and is fixed in `13a-3` after checking the real
-  fragmentation behaviour.
+- **Fixed in `13a-3`:** 64 KiB stays the application limit (`RELIABLE_MESSAGE_MAX`
+  65 536). The `13a-3` test sends 8,000 B on channel 0 and receives it reassembled
+  byte for byte; ENet fragments it transparently (about 6 fragments at the 1400 B
+  MTU). A reliable message of 65 537 B is rejected at the source. No larger message
+  is needed by any packet of this guide (the largest, a 10-player snapshot, is
+  325 B).
 
 ## 7. Sending and receiving
 
@@ -187,6 +191,17 @@ peer.send(1, &Packet::unreliable(&buf[..len]))?;
 peer.send(0, &Packet::reliable(&buf[..len]))?;
 // flush once per frame
 host.flush();
+```
+
+The Rust API (`13a-3`, `openstrike-net`):
+
+```rust
+// Real time: channel 1, Packet::unreliable (sequenced), <= 1200 B
+Transport::send_realtime(&mut self, peer, kind: PacketType, data: &[u8])?;
+// Reliable: channel 0, Packet::reliable, <= 65 536 B
+Transport::send_reliable(&mut self, peer, kind: PacketType, data: &[u8])?;
+// Receive: validated kind, channel and payload borrowed from a fixed 64 KiB buffer
+Transport::poll(&mut self) -> Result<Option<NetEvent<'_>>, TransportError>;
 ```
 
 Rules:
@@ -227,7 +242,10 @@ Rules:
 ## 10. Errors and diagnostics
 
 - Counters: bytes/s per peer, packets sent/received, discards by size, active
-  peers, transient slot occupied.
+  peers, transient slot occupied. `13a-3` adds the fixed `NetStats` counters in
+  `openstrike-net/src/stats.rs` (feature `net-stats`, on by default; switchable
+  off): packets sent/received, bytes sent/received, discards by size and by
+  type, and a one-second window bytes/s rate for both directions.
 - A packet whose `len` is shorter than its header is discarded and counted.
 - A real-time packet larger than 1200 B is rejected at the source (serialization
   bug); it is not sent.

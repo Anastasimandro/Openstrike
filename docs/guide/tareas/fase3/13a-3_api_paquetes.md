@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `13a-3` · Phase 3 · Status: ⬜ pending
+- ID: `13a-3` · Phase 3 · Status: ✅ done (2026-12-17)
 - File: `tareas/fase3/13a-3_api_paquetes.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -95,4 +95,65 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+
+## 16. Result
+
+```text
+RESULT  13a-3 — done
+COMMITS  <to fill after commit>
+CI       <to fill after CI>
+FILES    crates/openstrike-core/src/net/wire.rs (new)
+         crates/openstrike-core/src/net/protocol.rs (PacketType, packet constants, re-exports)
+         crates/openstrike-core/src/net/mod.rs (one line: pub mod wire; — outside §7)
+         crates/openstrike-net/src/transport.rs (send_reliable(peer, kind, data),
+           send_realtime, poll, NetEvent, limits, validation, stats hooks)
+         crates/openstrike-net/src/stats.rs (new, feature net-stats)
+         crates/openstrike-net/src/lib.rs (pub mod stats; re-exports — outside §7)
+         crates/openstrike-net/Cargo.toml (local feature net-stats, default on — outside §7)
+         crates/openstrike-net/src/handshake.rs + tests/handshake_loopback.rs
+           (PacketType::Connection on the two send_reliable calls — required by the new
+           signature, outside §7)
+         crates/openstrike-net/tests/packet_api.rs + tests/support/counting_alloc.rs (new)
+         repo: VERSION 0.0.52, GUIDE_VERSION 3.10.22, Cargo.toml, Cargo.lock, CHANGELOG.md,
+           docs/guide copy
+         guide: VERSION 3.10.22, CHANGELOG.md, 02_TAREAS.md, 03_CODIGO_MAP.md,
+           multiplayer/02_TRANSPORTE_ENET.md, this card
+TESTS    core: 5 new wire.rs unit tests + 10 existing protocol.rs units (15 passed);
+           no_alloc (core) 7 passed in release
+         net: 9 unit tests (3 existing + 3 new transport + 3 stats);
+           handshake_loopback 9 passed; packet_api 8 passed (loopback);
+           --no-default-features: 6 unit tests passed
+         local: cargo +nightly-2026-10-14-x86_64-pc-windows-gnu (gnu target; no local MSVC linker)
+           clippy -p openstrike-core -p openstrike-net --all-targets --locked -- -D warnings: clean
+CRITERIA [x] Input/snapshot use channel 1, unreliable sequenced (never unsequenced)
+             evidence: transport.rs test realtime_packet_is_unreliable_sequenced_never_unsequenced
+             (flags: 4, not 6) + packet_api input_and_snapshot_use_channel_1_... (channel == 1)
+         [x] Events use channel 0, reliable — packet_api channel == 0 and Packet::reliable
+         [x] 1,201 B real-time packet rejected at source — realtime_payload_of_1201_bytes_...
+             (TooLarge { len: 1201, max: 1200 }, discarded_size += 1, nothing received)
+         [x] 8,000 B reliable message sent and reassembled — reliable_message_of_8000_bytes_...
+         [x] Reliable > 64 KiB rejected — same test (65537 -> TooLarge, discarded_size += 1)
+         [x] Send path allocates nothing in steady state — packet_api
+             codec_and_rejected_sends_allocate_nothing (0 allocations, assert_no_alloc) and
+             accepted_send_allocates_only_inside_rusty_enet (measured: 3 allocations per
+             accepted send, all inside rusty_enet: payload copy + ENet packet + peer queue
+             command; the documented crate exception of D-22 / 02 §7; wrapper adds none)
+         [x] Common gates — local fmt (files formatted), clippy clean, tests green; Linux,
+             Windows, win7-build, Miri and no_alloc verdict from CI run (see above);
+             no unsafe in core (#![forbid(unsafe_code)])
+FINDINGS 1. rusty_enet 0.4.0 Packet::kind() reports Reliable for every packet (the mask is
+            `flags | !ENET_PACKET_FLAG_SENT`), so the mode test reads the Debug flags
+            value instead. The crate is pinned and untouched.
+         2. Bookkeeping outside §7: `pub mod wire;`, `pub mod stats;` + re-exports, the
+            `[features]` block of net/Cargo.toml and the two send_reliable call sites of
+            handshake.rs / its loopback test (required by the new signature).
+         3. MIN lengths of PKT_EVENTO_RONDA, PKT_CHAT and PKT_DESCONEXION are 1 B (type byte
+            only) because the guide defines no layout yet; Snapshot 15, Input 18, Event 8,
+            Connection 3 come from 02 §5 and 03 §6.
+         4. No local Miri run (MSVC linker missing); the CI `miri` job covers wire.rs.
+NOT VERIFIED Miri locally; Linux-only jobs (CI is the verdict); full workspace app build locally.
+VERSIONS guide 3.10.22 · repo 0.0.52+<short-sha> · builds-layout 1
+BUILD    <to fill after CI download>
+NEXT     13a-4 (headless network test); do NOT start it.
+```
 

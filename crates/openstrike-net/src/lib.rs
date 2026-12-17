@@ -26,6 +26,8 @@
 #![forbid(unsafe_code)]
 
 pub mod handshake;
+#[cfg(feature = "net-stats")]
+pub mod stats;
 pub mod transport;
 
 pub use handshake::{
@@ -33,7 +35,11 @@ pub use handshake::{
     RemotePlayer, CONNECT_TIMEOUT_MS, DISCONNECT_TIMEOUT_MS, HANDSHAKE_TIMEOUT_MS, HOST_SLOT,
     LOG_CAPACITY, LOG_LINE_MAX, REMOTE_PLAYER_SLOTS, TRANSIENT_PEER_SLOTS,
 };
+pub use openstrike_core::net::protocol::PacketType;
+#[cfg(feature = "net-stats")]
+pub use stats::{DiscardReason, NetStats, STATS_WINDOW_MS};
 pub use transport::{
-    PeerId, Transport, TransportError, TransportEvent, CHANNEL_LIMIT, CHANNEL_RELIABLE,
+    NetEvent, PeerId, Transport, TransportError, TransportEvent, CHANNEL_LIMIT, CHANNEL_RELIABLE,
     CHANNEL_UNRELIABLE_SEQUENCED, DEFAULT_PORT, EVENT_PAYLOAD_MAX, PEER_LIMIT, PEER_TIMEOUT_MS,
+    REALTIME_PAYLOAD_MAX, RELIABLE_MESSAGE_MAX,
 };

@@ -25,6 +25,12 @@ description = "ENet 1.3.18 transport for OpenStrike (no SDL)"
 keywords = ["game", "fps", "network", "enet"]
 categories = ["game-engines", "network-programming"]
 
+[features]
+# Light transport counters (`13a-3`, `multiplayer/02_TRANSPORTE_ENET.md` §10).
+# On by default; `--no-default-features` compiles the transport without them.
+default = ["net-stats"]
+net-stats = []
+
 [dependencies]
 openstrike-core = { path = "../openstrike-core" }
 # ENet 1.3.18 port, pinned exactly (D-35). No features beyond the default `std`.

@@ -37,7 +37,7 @@ use std::net::SocketAddr;
 
 use openstrike_core::fixed::FixedStr;
 use openstrike_core::net::protocol::{
-    ConnectionReply, ConnectionRequest, ConnectionStatus, Token, CONNECTION_REPLY_SIZE,
+    ConnectionReply, ConnectionRequest, ConnectionStatus, PacketType, Token, CONNECTION_REPLY_SIZE,
     CONNECTION_REQUEST_SIZE, NAME_MAX_LEN, PROTOCOL_VERSION,
 };
 
@@ -522,8 +522,11 @@ impl HostSession {
         let Ok(len) = reply.encode_into(&mut buffer) else {
             return Ok(());
         };
-        self.server
-            .send_reliable(peer, buffer.get(..len).unwrap_or(&[]))
+        self.server.send_reliable(
+            peer,
+            PacketType::Connection,
+            buffer.get(..len).unwrap_or(&[]),
+        )
     }
 
     fn expire_pending(&mut self, now_ms: u64) {
@@ -706,10 +709,11 @@ impl ClientSession {
             self.log.push("request encode failed");
             return Ok(());
         };
-        if let Err(err) = self
-            .transport
-            .send_reliable(peer, buffer.get(..len).unwrap_or(&[]))
-        {
+        if let Err(err) = self.transport.send_reliable(
+            peer,
+            PacketType::Connection,
+            buffer.get(..len).unwrap_or(&[]),
+        ) {
             self.log.push("handshake send failed");
             return Err(err);
         }
