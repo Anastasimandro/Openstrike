@@ -734,7 +734,9 @@ Rules:
 > construction and drop; second bind fails with `AddrInUse` and the same address binds after drop;
 > ENet version 1.3.18). `deny.toml` already allows MIT; no third-party licence file exists in CI
 > yet (REL-01), recorded as a finding. Local: isolated copy of the crate on the pinned nightly with
-> `x86_64-pc-windows-gnu` passed tests and clippy; the full workspace verdict is CI. No value of
+> `x86_64-pc-windows-gnu` passed tests and clippy; CI run `50074594877` on `fd4b470` is green in
+> all jobs (Linux, Windows, `deny`, `win7-build` import gate, `wine-smoke`, Miri); build
+> `v0.0.50_2026-12-17_run-50074594877`. No value of
 > `06`, invariant, tick rate or frequency moved. Next startable unit in board order is `13a-2`
 > (host, peers and handshake, needs `13a-1` ✅).
 
