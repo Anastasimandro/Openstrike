@@ -193,7 +193,7 @@ Rules:
 | `10c` | C4 bomb | `10a`, `M-4` | ✅ | `tareas/fase2/10c_bomba_c4.md` |
 | `11` | Complete settings | `M-8`, `7a-1` | ✅ | `tareas/fase2/11_ajustes.md` |
 | `12a` | 3D menu scene | `M-7`, `7a-1` | ✅ | `tareas/fase2/12a_menu_escena.md` |
-| `12b` | Menu UI | `12a`, `11`, `7a-1`, `7a-2` | ⬜ | `tareas/fase2/12b_menu_ui.md` |
+| `12b` | Menu UI | `12a`, `11`, `7a-1`, `7a-2` | ✅ | `tareas/fase2/12b_menu_ui.md` |
 | `12c` | Multiplayer menu | `12b`, `13a-3` | ⬜ | `tareas/fase2/12c_menu_multiplayer.md` |
 
 > `2b`, `5c` and `6a` (formerly in this table) are now in §3 as legacy
@@ -563,6 +563,27 @@ Rules:
 > tick rate or frequency moved. CI run `49850107031` green on `2ee1486`; build
 > `v0.0.48_2026-12-16_run-49850107031`. Next unit in board order is `12b` (menu UI, needs
 > `12a` ✅, `11` ✅, `7a-1` ✅ and `7a-2` ✅).
+>
+> **2026-12-17 — `12b` done (guide 3.10.19, repo `0.0.49`, twentieth unit of `D-49`).**
+> Menu UI. New `app/src/ui/menu.rs`: `MainMenu` side panel with the four `MenuAction`
+> buttons (Play, Settings, Credits, Quit), a visible focus/hover highlight, keyboard
+> navigation (arrows/WASD move, Enter/Space activate, auto-repeat ignored), mouse hover
+> and left click, the fixed credits overlay (`CREDITS_LINES`: GPLv3, SDL2, OpenGL,
+> Rajdhani font, authors) and the pure `MenuLayout` rebuilt from the drawable size so the
+> focus survives a resolution change and the panel aligns at 1280×720 and 1024×768.
+> `main.rs` wires the four actions: Play loads the game map and `Simulation`, Settings
+> opens the screen of `11` over the menu scene and returns on Escape, Credits toggles the
+> overlay (Escape or a click closes it), Quit ends the loop cleanly, `Game -> Menu`
+> resets the focus to Play. One shape batch plus cached text lines, zero allocations in
+> steady frames. Tests: 4 unit tests in `menu.rs`,
+> `menu_keys_move_the_focus_and_activate_without_repeat` in `main.rs`, and `gl_smoke`
+> pixel, budget, focus and zero-allocation checks at 1280×720 and 1024×768. `gl_smoke.rs`
+> is recorded as an outside-§7 deviation in the card Result. The first run
+> (`49944051956`, `a10fc16`) failed the new credits test in Linux/Windows/ASan and
+> `close_credits` as dead code in GL smoke; both fixed in `961e9c7`. No value of `06`,
+> invariant, tick rate or frequency moved. CI run `49945785186` green on `961e9c7`; build
+> `v0.0.49_2026-12-17_run-49945785186`. Next startable unit in board order is `13a-1`
+> (ENet integration, no dependency; `12c` waits for `13a-3`).
 >
 > **2026-12-16 — `10a` done (guide 3.10.13, repo `0.0.42`, fifteenth unit of `D-49`).** Round
 > phases and timer. New `core/src/game/rounds.rs`: `RoundPhase` (`Freeze`, `Buy`, `Active`,

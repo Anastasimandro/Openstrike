@@ -131,6 +131,7 @@ Openstrike/
 | `fuzz/fuzz_targets/fuzz_settings.rs` + `fuzz/corpus/fuzz_settings/*` | ✅ created | `11` |
 | `app/src/ui/state.rs` (global `AppState` Menu ↔ Game, `StateEvent`, transitions) | ✅ created | `12a` |
 | `app/src/ui/menu_scene.rs` (`MenuScene` orbital camera, deterministic trig, no-tick update) | ✅ created | `12a` |
+| `app/src/ui/menu.rs` (main-menu side panel: `MenuAction`, `MenuLayout`, `MainMenu`, fixed credits overlay) | ✅ created | `12b` |
 | `assets/maps/menu_scene.json` (light menu scene in the map format), `app/tests/gl_smoke.rs` menu block, `core/tests/map_validation.rs` embedded entry | ✅ created / edited | `12a` |
 | `assets/fonts/{Rajdhani-Regular.ttf,OFL.txt,CREDITS.md}` (OFL 1.1 font, credited and hash-pinned) | ✅ created | `7a-1` |
 | `app/src/main.rs` (64 Hz loop, input, logger, `--version`, `--selftest`) | ✅ | `M-9` |
@@ -512,6 +513,18 @@ Openstrike/
 | Wiring | `pub mod game;` in `core/src/lib.rs` (outside §7 of the card; one line, like `7b`/`7c-1`/`8c`/`8d`) and `core/src/game/mod.rs` with the `health` module and its re-exports. `main.rs` is outside §7, so the demo loop still draws `HudState::stub()` |
 | Tests | `core/tests/health.rs` (8: the HP drop and the death at 0, the armour absorbed and spent (AK 36 → 25 HP, 94 armour), the helmet lost with the armour, the dead player that cannot move/shoot/buy, the spawn of both teams and the untouched state on a missing index, 100/100 on the HUD and the flash, the fall curve that ignores armour, 1 000 hits at **0** allocations, plus the determinism and the saturation test) and 8 unit tests in `health.rs` (the fresh player, the single death report, the helmet, the fall curve, the explosion curve, the HUD scale, the hit and the flash, the 4 B state) |
 | Not covered | Fall speed wiring in the physics (`13b-2`); the respawn timer and the round reset (`10a`); the economy of the armour (`10b`); the grenade and C4 entities (`9a`, `9b`, `10c`); the spectator camera (`15`); the death event of the network (`13d-1`); weapon drop (`8f`, v1.1) |
+
+### 12b — main menu (implemented, repo `0.0.49`, 2026-12-17)
+
+| Item | Real API / value |
+|---|---|
+| `ui::menu::MenuAction` | `Play`, `Settings`, `Credits`, `Quit`; `ALL` (draw order), `label()` (`PLAY`, `SETTINGS`, `CREDITS`, `QUIT`) |
+| `ui::menu::MenuLayout` | `size`, `panel`, `title`, `subtitle`, `buttons: [Quad; 4]`, `credits_panel`, `credits_title`, `credits_lines`; `new(width, height)`, `button_at(x, y) -> Option<usize>`, `button_center` (tests) |
+| Constants | `MENU_PANEL_WIDTH` 340, `MENU_MARGIN` 40, `MENU_PADDING` 20, `MENU_TITLE_HEIGHT` 48, `MENU_SUBTITLE_HEIGHT` 22, `MENU_BUTTON_HEIGHT` 54, `MENU_BUTTON_GAP` 14, `MENU_BUTTONS_GAP` 20, `CREDITS_PANEL_WIDTH` 620, `CREDITS_PANEL_HEIGHT` 340; palette `MENU_BG`, `MENU_BORDER`, `MENU_TITLE_COLOR`, `MENU_TEXT`, `MENU_DIM`, `MENU_BUTTON`, `MENU_BUTTON_FOCUS`, `MENU_BUTTON_BORDER`; `CREDITS_LINES: [&str; 8]` |
+| `ui::menu::MainMenu` | `Copy` state (focus index, credits flag); `new`/`Default`, `reset`, `credits_open`, `move_focus(delta)` (wraps, ignored while credits are open), `hover(width, height, x, y) -> bool`, `click(width, height, x, y) -> Option<MenuAction>`, `activate() -> Option<MenuAction>`, `close_credits() -> bool`, `draw(&self, &mut Renderer) -> u32` (shape batch plus cached text lines; returns its draw calls) |
+| `main.rs` | `mod menu`, `MainMenu` in `Menu`; `handle_menu_key` (arrows/WASD move the focus, Enter/Space activate, auto-repeat ignored); mouse motion → `hover`, left click → `click`; `Play` calls `load_simulation(TEST_ROOM)` and loads the game map; `Settings` opens `SettingsScreen` over the menu (Escape closes and saves); `Credits` logs the overlay toggle; `Quit` sets `running = false`; `main_menu.reset()` on `Game -> Menu`; Escape closes the credits overlay |
+| Tests | 4 unit tests in `menu.rs` (layout fits at both resolutions without overlap; focus wrap, activation and credits overlay; mouse hover/click; licences in the credits); `main.rs` test `menu_keys_move_the_focus_and_activate_without_repeat`; `gl_smoke` 12b block at 1280×720 and 1024×768 (panel and buttons painted on the layout pixels, scene outside untouched, focus highlight changes, credits overlay paints and hides the panel, draw calls within `DRAW_CALL_BUDGET`, 60 steady frames at **0** allocations, focus kept across a resolution change) |
+| Deviations / findings | `crates/openstrike/tests/gl_smoke.rs` is outside §7 of the card but required by §11 (recorded in the card Result); the credits text is fixed, the version and player name are not shown in the panel; the settings screen keeps keyboard-only control (`11`) |
 
 ### 12a — 3D menu scene (implemented, repo `0.0.48`, 2026-12-16)
 

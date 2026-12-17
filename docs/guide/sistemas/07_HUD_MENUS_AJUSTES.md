@@ -122,6 +122,21 @@ map, and `Menu` ticks no physics or network and draws no HUD. The 64 Hz loop, se
 screen, HUD and F3 panel stay in `Game`. Buttons and the Play/Settings/Credits/Quit panel
 arrive with `12b`.
 
+**Implemented in `12b` (repo `0.0.49`).** `app/src/ui/menu.rs` holds the `MainMenu` side
+panel: `MenuAction` (`Play`, `Settings`, `Credits`, `Quit`, with `ALL` in draw order and
+`label`), the pure `MenuLayout` (rebuilt from the drawable size on every draw, so the panel
+sits on the right margin at 1280×720 and 1024×768 and the focus survives a resolution
+change), `MainMenu` (`new`, `reset`, `move_focus`, `hover`, `click`, `activate`,
+`close_credits`, `credits_open`, `draw(&mut Renderer) -> u32`) and the fixed
+`CREDITS_LINES` (GPLv3, SDL2, OpenGL, Rajdhani font, authors). The panel and its four
+buttons are one shape batch; each label is one cached text line, and hover and keyboard
+focus share the same highlighted button. `main.rs` maps arrows/WASD to the focus and
+Enter/Space to the focused button (auto-repeat ignored), mouse motion to `hover` and the
+left button to `click`; `Play` starts the offline match, `Settings` opens the screen of
+`11` over the menu scene and returns on Escape, `Credits` toggles its overlay (Escape or
+a click closes it), `Quit` ends the loop cleanly, and `Game -> Menu` resets the focus to
+Play. One shape batch plus cached text lines, zero allocations in steady frames.
+
 ## 7. Multiplayer menu (12c)
 
 - Create match (host) and join by IP/port.

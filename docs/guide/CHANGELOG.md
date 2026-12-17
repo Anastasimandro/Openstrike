@@ -3,6 +3,13 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.10.19] — 2026-12-17
+- `12b` recorded as done (repo `0.0.49`): board row ✅ with its note, the `12b` table in
+  `03_CODIGO_MAP.md` (`MenuAction`, `MenuLayout`, `MainMenu`, the panel constants, the
+  fixed credits lines, the `main.rs` wiring and the tests), §6 of
+  `sistemas/07_HUD_MENUS_AJUSTES.md` and the Result section of the card. No value of
+  `06`, invariant, tick rate or frequency moved.
+
 ## [3.10.18] — 2026-12-16
 - `12a` recorded as done (repo `0.0.48`): board row ✅ with its note, the `12a` table in
   `03_CODIGO_MAP.md` (`AppState`/`StateEvent`, `MenuScene` orbital camera, constants,
