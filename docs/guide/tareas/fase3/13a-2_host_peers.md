@@ -108,8 +108,9 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 
 ```text
 RESULT  13a-2 — done
-COMMITS  recorded in the follow-up commit after the green CI run
-CI       pending push (recorded in the follow-up commit)
+COMMITS  b471622 (13a-2: host, peers and PKT_CONEXION handshake (0.0.51))
+CI       50083754791 — green in all jobs (Linux, Windows, fmt, clippy, deny, fuzz-smoke with
+         fuzz_decode_connection 60 s, win7-build import gate, wine-smoke, Miri, ASan, no-alloc)
 FILES    crates/openstrike-core/src/net/mod.rs (new, outside §7)
          crates/openstrike-core/src/net/protocol.rs (new)
          crates/openstrike-core/src/lib.rs (one line: pub mod net;)
@@ -128,7 +129,9 @@ TESTS    net::protocol::tests (10 unit tests)
          local: cargo +nightly-2026-10-14-x86_64-pc-windows-gnu test -p openstrike-net --locked — 12 passed
          local: cargo +nightly-2026-10-14-x86_64-pc-windows-gnu test -p openstrike-core --lib net::protocol — 10 passed
          local: clippy -p openstrike-core -p openstrike-net --all-targets --locked -- -D warnings — clean
-CRITERIA all checked with local evidence in §10; CI gates recorded in the follow-up commit
+         local: cargo +nightly-2026-10-14-x86_64-pc-windows-gnu test -p openstrike-core --test no_alloc --locked — 7 passed
+         CI: run 50083754791 on b471622 — all jobs green, including fuzz-smoke (fuzz_decode_connection 60 s)
+CRITERIA all checked (§10 local evidence plus CI run 50083754791 for the common Rust gates, no_alloc and fuzz-smoke)
 FINDINGS 1. One-line bookkeeping outside §7: net/mod.rs, pub mod net; in core/src/lib.rs,
             pub mod handshake; + re-exports in net/src/lib.rs, the fuzz bin entry, corpus
             and ci.yml fuzz step (04_REFERENCIA_C99.md §12 requires the 60 s smoke step).
@@ -142,7 +145,7 @@ FINDINGS 1. One-line bookkeeping outside §7: net/mod.rs, pub mod net; in core/s
             nightly-2026-10-14-x86_64-pc-windows-gnu toolchain. cargo-fuzz is not installed,
             so the 60 s fuzz run is verified by CI fuzz-smoke.
 NOT VERIFIED full workspace build and tests (SDL app) locally; cargo fuzz run locally; Linux-specific jobs (CI is the verdict).
-VERSIONS guide 3.10.21 · repo 0.0.51+<sha> · builds-layout 1
-BUILD    pending green CI (recorded in the follow-up commit)
+VERSIONS guide 3.10.21 · repo 0.0.51+b471622 · builds-layout 1
+BUILD    C:/Users/A/Proyectos/openstrike-juego/v0.0.51_2026-12-17_run-50083754791
 NEXT     13a-3 (send/receive packet API); do NOT start it.
 ```

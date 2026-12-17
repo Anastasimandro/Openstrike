@@ -755,8 +755,11 @@ Rules:
 > and its 60 s `fuzz-smoke` step. One-line deviations outside §7: `net/mod.rs`, `pub mod net;` in
 > `core/src/lib.rs`, `pub mod handshake;` in `net/src/lib.rs`, the `fuzz/Cargo.toml` bin entry and
 > the `ci.yml` fuzz step. Token generation with `getrandom` and real session slots stay with
-> `13b-1`. No value of `06`, invariant, tick rate or frequency moved. Next startable unit in board
-> order is `13a-3` (send/receive packet API, needs `13a-2` ✅).
+> `13b-1`. No value of `06`, invariant, tick rate or frequency moved. CI run `50083754791` on
+> `b471622` is green in all jobs (Linux, Windows, clippy, fmt, deny, `fuzz-smoke` with the new
+> 60 s connection run, `win7-build` import gate, `wine-smoke`, Miri, ASan, `no-alloc`); build
+> `v0.0.51_2026-12-17_run-50083754791`. Next startable unit in board order is `13a-3`
+> (send/receive packet API, needs `13a-2` ✅).
 
 ---
 
