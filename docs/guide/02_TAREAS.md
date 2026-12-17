@@ -741,7 +741,11 @@ Rules:
 > `net-interop`, both added to the summary gate. Local gates on the
 > `x86_64-pc-windows-gnu` target of the pinned `nightly-2026-10-14`: `openstrike-net`
 > clippy clean, all 5 test binaries green (35 tests, interop included against a local
-> C build of ENet 1.3.18). No value of `06`, invariant, tick rate or frequency moved.
+> C build of ENet 1.3.18). CI run `50141741981` on `37081b9` is green in all jobs
+> (`net-loopback` on Linux and Windows, `net-interop`); build
+> `v0.0.54_2026-12-17_run-50141741981`. No value of `06`, invariant, tick rate or frequency
+> moved. Next startable unit in board order is `13b-1` (session, slots and join/leave,
+> needs `13a-2` ✅ and `M-4` ✅).
 
 ---
 

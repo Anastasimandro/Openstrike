@@ -116,5 +116,8 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
   `13a-3` decoders in the `net-loopback` job. `tests/interop.rs` returns early when
   `ENET_INTEROP_CLIENT` is unset, because the C client exists only in `net-interop`. H-08
   (RSS with 10 peers) remains with `V-12`.
-- **CI/Build:** recorded after the green run (see the board note and `LATEST.txt`).
+- **Commit:** `37081b9` (code, versions and docs) plus the CI record commit.
+- **CI:** run `50141741981` — all jobs green, including `Net loopback (ubuntu-latest)`,
+  `Net loopback (windows-latest)` and `Net interop (C ENet 1.3.18)`.
+- **BUILD:** `C:/Users/A/Proyectos/openstrike-juego/v0.0.54_2026-12-17_run-50141741981`.
 
