@@ -123,7 +123,10 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 - No value of `06`, no invariant, tick rate or frequency moved.
 
 **CI / build**
-- Pending at the time of writing; updated after the green run.
+- CI run `50152221508` on `09bc3b4` is green in all 40 jobs (fmt, clippy, Tests Linux/Windows, Miri matrix, ASan, no-alloc, deny, fuzz-smoke, gl-smoke, version-check, win7-build, wine-smoke, net-loopback Linux/Windows, net-interop).
+- First run `50150334727` on `53f0fda` failed only `Lint (clippy)` (three test lints in `tests/session.rs`: `needless_range_loop` and two `useless_conversion`); fixed in `09bc3b4`.
+- Build: `C:/Users/A/Proyectos/openstrike-juego/v0.0.55_2026-12-17_run-50152221508`.
+- Finding: the `miri` matrix of `ci.yml` lists 22 binaries and does not include the new `tests/session` integration binary (the `lib` Miri job runs the session unit tests); `ci.yml` is outside §7.
 
 **Next**
 - `13b-2` (input queue and application, needs `13a-3` ✅ and `13b-1` ✅). Do not start it in this session.

@@ -795,8 +795,13 @@ Rules:
 > re-exports in `net/src/lib.rs` are one-line bookkeeping outside §7 and are recorded in the
 > card Result. No value of `06`, invariant, tick rate or frequency moved. Local gates on the
 > GNU-hosted pinned `nightly-2026-10-14`: clippy `--all-targets -- -D warnings` clean, core
-> lib 134 tests, session 9, `no_alloc` 7, net lib 13. Next startable unit in board order is
-> `13b-2` (input queue and application, needs `13a-3` ✅ and `13b-1` ✅).
+> lib 134 tests, session 9, `no_alloc` 7, net lib 13. First CI run `50150334727` on `53f0fda`
+> failed only `Lint (clippy)` (three test lints); fixed in `09bc3b4`. CI run `50152221508` on
+> `09bc3b4` is green in all 40 jobs; build
+> `v0.0.55_2026-12-17_run-50152221508`. Finding: the `miri` matrix of `ci.yml` does not list
+> the new `tests/session` binary (the `lib` Miri job runs the session unit tests). Next
+> startable unit in board order is `13b-2` (input queue and application, needs `13a-3` ✅ and
+> `13b-1` ✅).
 >
 > **2026-12-17 — `13a-1` done (guide 3.10.20, repo `0.0.50`, first unit of phase 3).**
 > ENet integration. New crate `crates/openstrike-net` (workspace member, `#![forbid(unsafe_code)]`)
