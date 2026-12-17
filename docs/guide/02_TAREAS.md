@@ -704,7 +704,7 @@ Rules:
 
 | ID | Name | Depends on | Status | File |
 |---|---|---|---|---|
-| `13a-1` | Integrate ENet 1.3.18 through `rusty_enet` | — | ⬜ | `tareas/fase3/13a-1_vendor_enet.md` |
+| `13a-1` | Integrate ENet 1.3.18 through `rusty_enet` | — | ✅ | `tareas/fase3/13a-1_vendor_enet.md` |
 | `13a-2` | Host, peers and handshake | `13a-1` | ⬜ | `tareas/fase3/13a-2_host_peers.md` |
 | `13a-3` | Send/receive packet API | `13a-2` | ⬜ | `tareas/fase3/13a-3_api_paquetes.md` |
 | `13a-4` | Headless network test | `13a-3` | ⬜ | `tareas/fase3/13a-4_test_headless.md` |
@@ -722,6 +722,21 @@ Rules:
 | `14b-1` | Remote interpolation | `14a` | ⬜ | `tareas/fase3/14b-1_interpolacion.md` |
 | `14b-2` | MD2 models | `14b-1` | ⬜ | `tareas/fase3/14b-2_modelos_md2.md` |
 | `15` | Spectator | `13e`, `10a`, `8e` | ⬜ | `tareas/fase3/15_espectador.md` |
+
+> **2026-12-17 — `13a-1` done (guide 3.10.20, repo `0.0.50`, first unit of phase 3).**
+> ENet integration. New crate `crates/openstrike-net` (workspace member, `#![forbid(unsafe_code)]`)
+> depending on `openstrike-core` and `rusty_enet = "=0.4.0"` (MIT, ENet 1.3.18, `Version::current()`
+> asserted). `transport.rs` holds the only import of `rusty_enet`: `Transport::new()` binds
+> `0.0.0.0:27015` (`DEFAULT_PORT`, `PEER_LIMIT` 10, `CHANNEL_LIMIT` 2), `Transport::bind(addr)`
+> binds an explicit address, errors are returned as `TransportError::Bind` / `TransportError::Host`,
+> and `Drop` of the owned `Host` destroys the ENet host and releases the socket. No host connection,
+> packet or service API yet (`13a-2`/`13a-3`). Tests: 3 unit tests in `transport.rs` (default
+> construction and drop; second bind fails with `AddrInUse` and the same address binds after drop;
+> ENet version 1.3.18). `deny.toml` already allows MIT; no third-party licence file exists in CI
+> yet (REL-01), recorded as a finding. Local: isolated copy of the crate on the pinned nightly with
+> `x86_64-pc-windows-gnu` passed tests and clippy; the full workspace verdict is CI. No value of
+> `06`, invariant, tick rate or frequency moved. Next startable unit in board order is `13a-2`
+> (host, peers and handshake, needs `13a-1` ✅).
 
 ---
 

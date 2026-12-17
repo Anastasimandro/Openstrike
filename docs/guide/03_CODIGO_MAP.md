@@ -139,7 +139,7 @@ Openstrike/
 | `app/tests/gl_asan.rs` (GL wrappers under ASan) | ✅ created | `I-1` |
 | `.github/workflows/fuzz.yml`, `scripts/new_fuzz_target.sh`, `docs/QUALITY.md` | ✅ created | `I-1` |
 | `docs/BUILD.md`, `scripts/bootstrap.sh`, `scripts/bootstrap.ps1`, alias `check-all` in `.cargo/config.toml` | ✅ created | `I-2` |
-| `net/src/*` (`openstrike-net`) | ⬜ | `13a-1`+ |
+| `net/src/{lib,transport}.rs` (`openstrike-net`: ENet 1.3.18 via `rusty_enet 0.4.0`) | ✅ created | `13a-1` |
 
 ### M-3 — core foundations (implemented, repo `0.0.5`, 2026-12-04)
 
@@ -513,6 +513,20 @@ Openstrike/
 | Wiring | `pub mod game;` in `core/src/lib.rs` (outside §7 of the card; one line, like `7b`/`7c-1`/`8c`/`8d`) and `core/src/game/mod.rs` with the `health` module and its re-exports. `main.rs` is outside §7, so the demo loop still draws `HudState::stub()` |
 | Tests | `core/tests/health.rs` (8: the HP drop and the death at 0, the armour absorbed and spent (AK 36 → 25 HP, 94 armour), the helmet lost with the armour, the dead player that cannot move/shoot/buy, the spawn of both teams and the untouched state on a missing index, 100/100 on the HUD and the flash, the fall curve that ignores armour, 1 000 hits at **0** allocations, plus the determinism and the saturation test) and 8 unit tests in `health.rs` (the fresh player, the single death report, the helmet, the fall curve, the explosion curve, the HUD scale, the hit and the flash, the 4 B state) |
 | Not covered | Fall speed wiring in the physics (`13b-2`); the respawn timer and the round reset (`10a`); the economy of the armour (`10b`); the grenade and C4 entities (`9a`, `9b`, `10c`); the spectator camera (`15`); the death event of the network (`13d-1`); weapon drop (`8f`, v1.1) |
+
+### 13a-1 — ENet 1.3.18 via `rusty_enet` (implemented, repo `0.0.50`, 2026-12-17)
+
+| Item | Real API / value |
+|---|---|
+| Crate | `openstrike-net` (`crates/openstrike-net`), workspace member, `#![forbid(unsafe_code)]`, depends on `openstrike-core` and `rusty_enet = "=0.4.0"` (feature default `std`, no extra features) |
+| Upstream version | `rusty_enet` 0.4.0 (crates.io, MIT): Rust port of **ENet 1.3.18**; `rusty_enet::Version::current()` = `(1, 3, 18)`. Depends on `js-sys` only under `cfg(target_arch = "wasm32")`; no C library, no vendoring, no CI download |
+| `openstrike_net::Transport` | One ENet host over a `std::net::UdpSocket`; `new() -> Result<Self, TransportError>` binds `0.0.0.0:27015`; `bind(addr: SocketAddr) -> Result<Self, TransportError>`; `local_addr() -> SocketAddr`; `host() -> &Host<UdpSocket>`; `host_mut() -> &mut Host<UdpSocket>`. The owned `Host` implements `Drop` (`enet_host_destroy`), which releases the socket |
+| `openstrike_net::TransportError` | `Bind(std::io::Error)` (socket bind or `local_addr` failed), `Host(HostNewError<UdpSocket>)` (ENet settings/socket init failed, from `rusty_enet::error`); implements `Display` and `std::error::Error` with `source()` |
+| Constants | `DEFAULT_PORT` 27015, `PEER_LIMIT` 10 (9 remote + 1 transient slot), `CHANNEL_LIMIT` 2 (channel 0 reliable, channel 1 unreliable sequenced) |
+| Exact `rusty_enet` 0.4.0 API used | `Host::new(socket: S, settings: HostSettings) -> Result<Host<S>, HostNewError<S>>`; `HostSettings { peer_limit, channel_limit, incoming_bandwidth_limit, outgoing_bandwidth_limit, compressor, checksum, time, seed }` (`Default` = keep ENet defaults, no bandwidth limit, no compressor/checksum); `Host::peer_limit()`, `Host::channel_limit()` |
+| Licence / deny | MIT, already in the `deny.toml` allow list; no `deny.toml` change needed. No CI-generated third-party licence file exists yet (`REL-01`) — finding |
+| Not covered | Host connect/accept, peers, handshake (`13a-2`); service loop and packet API (`13a-3`); protocol types in `openstrike-core` |
+| Tests | 3 unit tests in `transport.rs`: `constructs_and_drops_default_transport`, `bind_reports_error_and_drop_releases_socket`, `enet_version_is_1_3_18` |
 
 ### 12b — main menu (implemented, repo `0.0.49`, 2026-12-17)
 

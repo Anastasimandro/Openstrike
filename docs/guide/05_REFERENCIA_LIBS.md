@@ -237,14 +237,30 @@ SDL2_mixer/`libxmp` unpinned — finding F-27.)
 
 ---
 
-## 8. 🔜 ENet 1.3.18 — Systems 13/14 (`13a-1`)
+## 8. ✅ ENet 1.3.18 — Systems 13/14 (`13a-1`)
 
 > Full specification: `multiplayer/02_TRANSPORTE_ENET.md`. Do not build ACKs,
 > windows or a parallel transport: ENet already provides them.
 
 The Rust project uses **`rusty_enet`**, a port of ENet 1.3.18 with a safe API
-(wire-compatible with the C library). Conceptual use (check the crate docs for
-the exact signatures at the pinned version):
+(wire-compatible with the C library).
+
+> **Implemented in `13a-1` (repo `0.0.50`):** pinned `rusty_enet = "=0.4.0"`
+> (MIT; ENet 1.3.18, `Version::current()` = 1.3.18), used only by
+> `crates/openstrike-net/src/transport.rs`. Exact 0.4.0 signatures: `Host::new(socket: S,
+> settings: HostSettings) -> Result<Host<S>, HostNewError<S>>` with `HostNewError` in
+> `rusty_enet::error`; `Host::service(&mut self) -> Result<Option<Event<S>>, S::Error>`
+> (one event per call, non-blocking, `None` when no event); `Host::flush(&mut self)`;
+> `Host::connect(&mut self, address: S::Address, channel_count: usize, data: u32) ->
+> Result<&mut Peer<S>, NoAvailablePeers>`; `HostSettings` has `peer_limit`,
+> `channel_limit`, `incoming_bandwidth_limit`, `outgoing_bandwidth_limit` (both
+> `Option<u32>`, `None` = no limit), `compressor`, `checksum`, `time`, `seed` and
+> `Default`. `impl Socket for std::net::UdpSocket` sets non-blocking and broadcast in
+> `init`. `Host<S>` implements `Drop` (`enet_host_destroy`). On Windows/Linux the crate
+> is pure Rust over `std::net::UdpSocket` (`ws2_32` only); `js-sys` is a `wasm32`-only
+> dependency.
+
+Conceptual use (the exact signatures of the pinned version are above):
 
 ```rust
 // HOST: server + simultaneous client.

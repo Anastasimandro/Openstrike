@@ -3,6 +3,13 @@
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
 
+## [3.10.20] — 2026-12-17
+- `13a-1` recorded as done (repo `0.0.50`): board row ✅ with its note, the `13a-1` table in
+  `03_CODIGO_MAP.md` (crate `openstrike-net`, `Transport`, `TransportError`, constants,
+  exact `rusty_enet` 0.4.0 API, licence), §8 of `05_REFERENCIA_LIBS.md` (pinned version
+  and exact signatures) and the Result of the card. No value of `06`, invariant, tick rate
+  or frequency moved.
+
 ## [3.10.19] — 2026-12-17
 - `12b` recorded as done (repo `0.0.49`): board row ✅ with its note, the `12b` table in
   `03_CODIGO_MAP.md` (`MenuAction`, `MenuLayout`, `MainMenu`, the panel constants, the

@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## [0.0.50] — 2026-12-17
+- `13a-1`: ENet 1.3.18 integration. New crate `openstrike-net` (`#![forbid(unsafe_code)]`,
+  workspace member) with `rusty_enet = "=0.4.0"` pinned exactly and committed in `Cargo.lock`.
+  `Transport::new()` binds `0.0.0.0:27015` (peer limit 10, channel limit 2),
+  `Transport::bind(addr)` binds an explicit address, errors are returned as `TransportError`
+  (`Bind`/`Host`) and dropping the owned ENet host releases the socket. Tests: 3 unit tests
+  (default construction and drop, bind error and release after drop, ENet version 1.3.18).
+  No value of `06`, invariant, tick rate or frequency moved.
+
 ## [0.0.49] — 2026-12-17
 - `12b`: menu UI. New `app/src/ui/menu.rs`: `MainMenu` side panel with the four
   `MenuAction` buttons (Play, Settings, Credits, Quit), keyboard focus (arrows/WASD,
