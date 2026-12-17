@@ -93,13 +93,13 @@ fn every_client_gets_a_unique_slot_and_ten_players_is_the_limit() {
     let map = map();
     let mut session = Session::new(&map, "Host").expect("session");
     let mut ids = [0_u32; REMOTE_PLAYER_SLOTS];
-    for index in 0..REMOTE_PLAYER_SLOTS {
+    for (index, id_slot) in ids.iter_mut().enumerate() {
         let peer = u16::try_from(index + 1).unwrap_or(1);
         let name = format!("Player{}", index + 1);
         let player = session.join(&map, peer, 0, &name).expect("join");
         assert_eq!(player.slot(), u8::try_from(index + 1).unwrap_or(0));
         assert_eq!(player.peer(), Some(peer));
-        ids[index] = player.id();
+        *id_slot = player.id();
         assert_eq!(session.remote_count(), index + 1);
     }
     // Ids are unique and no slot is used twice.
@@ -282,7 +282,7 @@ fn announcement_queue_is_bounded_and_counts_drops() {
     let mut session = Session::new(&map, "Host").expect("session");
     // 8 join/leave cycles give exactly the 16 announcements of the queue.
     for cycle in 0..8_u16 {
-        let peer = u16::try_from(100 + cycle).unwrap_or(0);
+        let peer = 100 + cycle;
         let _ = session.join(&map, peer, 1, "Player").expect("join");
         let _ = session.leave(1).expect("leave");
     }
@@ -335,8 +335,7 @@ fn session_operations_allocate_nothing() {
     let mut total_players = 0_usize;
     assert_no_alloc(|| {
         for step in 0..JOIN_CYCLES {
-            let slot_index = 1 + (step % 9) as u8;
-            let slot = u8::try_from(slot_index).unwrap_or(1);
+            let slot = u8::try_from(step % 9).map_or(1, |rem| 1 + rem);
             let peer = u16::try_from(step % 1000).unwrap_or(0);
             let Ok(player) = session.join(&map, peer, slot, "Player") else {
                 continue;
