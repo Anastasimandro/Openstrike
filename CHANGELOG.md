@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## [0.0.54] — 2026-12-17
+- `13a-4`: headless network test and C ENet 1.3.18 interop (H-16). New
+  `crates/openstrike-net/tests/loopback.rs` (loopback connect, both channels, 8,000 B reliable
+  reassembly, 1,201 B real-time reject at the source, clean disconnect, connect timeout,
+  invalid packets discarded and counted without a panic), `tests/decoder_smoke.rs`
+  (deterministic 4,000-iteration decoder fuzz smoke), `tests/interop.rs` and the CI-only
+  C client `ci/interop/enet_client.c`. `ci/pins.env` pins the official ENet 1.3.18 source
+  (URL + SHA-256); `.github/workflows/ci.yml` gains `net-loopback` (Linux and Windows) and
+  `net-interop`, both in the summary gate. No value of `06`, invariant, tick rate or
+  frequency moved.
+
 ## [0.0.53] — 2026-12-17
 - `12c`: multiplayer menu. New `app/src/ui/multiplayer_screen.rs`: Choose/Create/Join pages,
   keyboard text fields (name, port, map, address, 32-hex token), `ConnectionState` and

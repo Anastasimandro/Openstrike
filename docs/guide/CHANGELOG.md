@@ -2,6 +2,13 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.24] — 2026-12-17
+- `13a-4` recorded as done (repo `0.0.54`): board row ✅ with its note (headless loopback test,
+  decoder smoke, C ENet 1.3.18 interoperability `H-16`, `net-loopback` and `net-interop` CI
+  jobs, `ENET_SRC_TARBALL_URL` pin), the `13a-4` table in `03_CODIGO_MAP.md` and the `H-16`
+  evidence in `08_HIPOTESIS_PRUEBAS.md`. No value of `06`, invariant, tick rate or frequency
+  moved.
+
 ## [3.10.23] — 2026-12-17
 - `12c` recorded as done (repo `0.0.53`): board row ✅ with its note (multiplayer menu,
   `ConnectionState`, token and invite code, loopback tests), `03_CODIGO_MAP.md` `12c` table

@@ -639,6 +639,86 @@ jobs:
   # ------------------------------------------------------------
   # Version consistency check (from VER-01)
   # ------------------------------------------------------------
+  # ------------------------------------------------------------
+  # Headless network loopback test (13a-4): host and client on loopback,
+  # both channels, reassembly, limits, disconnect, timeout, invalid packets,
+  # decoder smoke. No SDL, no window; runs on Linux and Windows.
+  # ------------------------------------------------------------
+  net-loopback:
+    name: Net loopback (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    needs: generate-lockfile
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download lockfile
+        uses: actions/download-artifact@v4
+        with:
+          name: cargo-lockfile
+      - name: Install toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-10-14
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-${{ runner.os }}-${{ needs.generate-lockfile.outputs.lockfile-hash }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Run the headless network tests
+        run: cargo test -p openstrike-net --locked
+
+  # ------------------------------------------------------------
+  # Interoperability against C ENet 1.3.18 (13a-4, H-16): the C client is
+  # built only in this job from the pinned official source and never shipped.
+  # ------------------------------------------------------------
+  net-interop:
+    name: Net interop (C ENet 1.3.18)
+    runs-on: ubuntu-latest
+    needs: generate-lockfile
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download lockfile
+        uses: actions/download-artifact@v4
+        with:
+          name: cargo-lockfile
+      - name: Install toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-10-14
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-${{ runner.os }}-${{ needs.generate-lockfile.outputs.lockfile-hash }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Build the pinned C ENet 1.3.18 client
+        run: |
+          source ci/pins.env
+          URL="${ENET_SRC_TARBALL_URL%% *}"
+          SHA="${ENET_SRC_TARBALL_URL##* }"
+          curl -fsSL "$URL" -o enet-1.3.18.tar.gz
+          echo "$SHA  enet-1.3.18.tar.gz" | sha256sum -c -
+          tar -xzf enet-1.3.18.tar.gz
+          gcc -O2 -I enet-1.3.18/include ci/interop/enet_client.c \
+            enet-1.3.18/callbacks.c enet-1.3.18/compress.c enet-1.3.18/host.c \
+            enet-1.3.18/list.c enet-1.3.18/packet.c enet-1.3.18/peer.c \
+            enet-1.3.18/protocol.c enet-1.3.18/unix.c -o enet_client
+      - name: Run the interoperability test (H-16)
+        run: ENET_INTEROP_CLIENT="$PWD/enet_client" cargo test -p openstrike-net --locked --test interop -- --nocapture
+
+  # ------------------------------------------------------------
+  # Version consistency check (from VER-01)
+  # ------------------------------------------------------------
   version-check:
     name: Version check
     runs-on: ubuntu-latest
@@ -684,7 +764,7 @@ jobs:
   summary:
     name: Summary
     runs-on: ubuntu-latest
-    needs: [generate-lockfile, fmt, clippy, test-linux, test-windows, miri, asan, no-alloc, deny, fuzz-smoke, gl-smoke, version-check, legacy-c, win7-build, wine-smoke]
+    needs: [generate-lockfile, fmt, clippy, test-linux, test-windows, miri, asan, no-alloc, deny, fuzz-smoke, gl-smoke, version-check, legacy-c, win7-build, wine-smoke, net-loopback, net-interop]
     if: always()
     steps:
       - name: Check all jobs passed
@@ -701,6 +781,8 @@ jobs:
           echo "fuzz-smoke: ${{ needs.fuzz-smoke.result }}"
           echo "gl-smoke: ${{ needs.gl-smoke.result }}"
           echo "version-check: ${{ needs.version-check.result }}"
+          echo "net-loopback: ${{ needs.net-loopback.result }}"
+          echo "net-interop: ${{ needs.net-interop.result }}"
           echo "legacy-c: ${{ needs.legacy-c.result }}"
           echo "win7-build: ${{ needs.win7-build.result }}"
           echo "wine-smoke: ${{ needs.wine-smoke.result }}"
@@ -717,7 +799,9 @@ jobs:
              [ "${{ needs.version-check.result }}" != "success" ] || \
              [ "${{ needs.legacy-c.result }}" != "success" ] || \
              [ "${{ needs.win7-build.result }}" != "success" ] || \
-             [ "${{ needs.wine-smoke.result }}" != "success" ]; then
+             [ "${{ needs.wine-smoke.result }}" != "success" ] || \
+             [ "${{ needs.net-loopback.result }}" != "success" ] || \
+             [ "${{ needs.net-interop.result }}" != "success" ]; then
             echo "::error::One or more required jobs failed"
             exit 1
           fi

@@ -143,6 +143,7 @@ Openstrike/
 | `net/src/{lib,transport}.rs` (`openstrike-net`: ENet 1.3.18 via `rusty_enet 0.4.0`) | ✅ created | `13a-1` |
 | `net/src/handshake.rs` + `tests/handshake_loopback.rs` (`openstrike-net` host, handshake state machines), `core/src/net/{mod,protocol}.rs` (`PKT_CONEXION` codec), `fuzz/fuzz_targets/fuzz_decode_connection.rs` + corpus | ✅ created | `13a-2` |
 | `core/src/net/wire.rs` (`Reader`/`Writer`/`WireError`, little-endian codec), `core/src/net/protocol.rs` (`PacketType` and packet constants), `net/src/stats.rs` (`NetStats`, feature `net-stats`), `net/src/transport.rs` (`send_reliable`/`send_realtime`/`poll`, `NetEvent`, limits), `net/tests/packet_api.rs` + `net/tests/support/counting_alloc.rs` | ✅ created / edited | `13a-3` |
+| `net/tests/loopback.rs` (headless loopback: both channels, 8,000 B reassembly, 1,201 B reject, disconnect, timeout, invalid packets), `net/tests/decoder_smoke.rs` (deterministic decoder fuzz smoke), `net/tests/interop.rs` + `ci/interop/enet_client.c` (H-16 against C ENet 1.3.18), `ci/pins.env` (`ENET_SRC_TARBALL_URL`), `.github/workflows/ci.yml` (`net-loopback`, `net-interop`) | ✅ created / edited | `13a-4` |
 
 ### M-3 — core foundations (implemented, repo `0.0.5`, 2026-12-04)
 
@@ -547,6 +548,17 @@ Openstrike/
 | Handshake rules | Host checks version → token (constant time) → free slot (requested slot if 1..=9 and free, else lowest free; else `HostFull`) → accepts; a rejection sends the 3 B reply, then `disconnect_later`; pending handshakes expire after 5000 ms with `disconnect_now`; disconnect events release the player slot; the token is never logged; `duplicate peers` keeps the ENet default (not exposed by `rusty_enet` 0.4.0) |
 | Deviations / findings | `net/mod.rs` and `pub mod net;` in `core/src/lib.rs`, `pub mod handshake;` and the re-exports in `net/src/lib.rs`, the `[[bin]] fuzz_decode_connection` entry in `fuzz/Cargo.toml`, its corpus, and its 60 s step in the `fuzz-smoke` job of `ci.yml` are bookkeeping outside §7; token generation (`getrandom`, D-19) and real session slots stay with `13b-1`; logs use the fixed internal `ConnectionLog` (no `log` dependency added to `openstrike-net`) |
 | Tests | 10 unit tests in `core/src/net/protocol.rs` (sizes, exact 52 B layout and round trip, short buffer, every truncated prefix, bad type/trailing bytes, empty/control/invalid UTF-8/bad padding/32-byte name, truncation on a character boundary, reply layout/round trip/malformed, token constant-time and redacted `Debug`); 3 unit tests in `transport.rs` (existing); 9 loopback tests in `crates/openstrike-net/tests/handshake_loopback.rs` (default port 27015 accepts one client and the local client stays disconnected; wrong token rejected and never logged; different version rejected; invalid name rejected; full host 9 players + `HostFull` without a crash; pending handshake uses the transient slot and times out; client connect and handshake timeouts driven by the caller clock; disconnect releases peer and slot; 500 idle service calls do not block); `fuzz/fuzz_targets/fuzz_decode_connection.rs` + 3 corpus seeds |
+
+### 13a-4 — Headless network test and C interop (implemented, repo `0.0.54`, 2026-12-17)
+
+| Item | Real API / value |
+|---|---|
+| `net/tests/loopback.rs` | 6 headless tests on `127.0.0.1:0`: connect and exchange bytes on channel 0 (`Event`) and channel 1 (`Input`/`Snapshot`); 8,000 B reliable reassembly; 1,201 B real-time `TooLarge` at the source; clean disconnect detected on both sides; connect timeout via `ClientSession` caller clock; invalid packets (unknown type, wrong channel, truncated, oversize realtime, foreign UDP datagram) discarded and counted in `NetStats` with a valid packet still delivered |
+| `net/tests/decoder_smoke.rs` | 2 tests, 4,000 deterministic xorshift iterations over `PacketType::try_from`, `ConnectionRequest::decode`, `ConnectionReply::decode`, `Reader`/`Writer` (no panic; writer never exceeds scratch bounds) |
+| `net/tests/interop.rs` + `ci/interop/enet_client.c` | `H-16`: the CI-built C ENet 1.3.18 client connects to the Rust `Transport` host, sends a reliable `PKT_EVENTO` (8 B) on channel 0 and an unreliable sequenced `PKT_INPUT` (18 B) on channel 1, checks the exact `PKT_EVENTO` (8 B) and `PKT_SNAPSHOT` (15 B) replies and disconnects cleanly; returns early when `ENET_INTEROP_CLIENT` is unset (normal `cargo test` jobs) |
+| `ci/pins.env` | `ENET_SRC_TARBALL_URL="https://github.com/lsalzman/enet/archive/refs/tags/v1.3.18.tar.gz 28603c895f9ed24a846478180ee72c7376b39b4bb1287b73877e5eae7d96b0dd"` |
+| CI jobs | `net-loopback` (`cargo test -p openstrike-net --locked` on `ubuntu-latest` and `windows-latest`), `net-interop` (downloads and SHA-256-checks the pinned ENet 1.3.18 source, builds `ci/interop/enet_client.c` with gcc, runs `--test interop`); both in the `summary` gate |
+| Tests | 6 in `loopback.rs`, 2 in `decoder_smoke.rs`, 1 in `interop.rs`, plus the 9 unit tests of `openstrike-net` and the 17 tests of `handshake_loopback.rs`/`packet_api.rs` |
 
 ### 13a-1 — ENet 1.3.18 via `rusty_enet` (implemented, repo `0.0.50`, 2026-12-17)
 

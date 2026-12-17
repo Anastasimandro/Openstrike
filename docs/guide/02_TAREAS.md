@@ -724,6 +724,25 @@ Rules:
 > build `v0.0.53_2026-12-17_run-50107753719`. Next startable unit in board order is `13a-4`
 > (headless network test, needs `13a-3` ✅).
 
+> **2026-12-17 — `13a-4` done (guide 3.10.24, repo `0.0.54`, twenty-second unit of `D-49`).**
+> Headless network test. New `crates/openstrike-net/tests/loopback.rs`: host and client on
+> `127.0.0.1` with ephemeral ports connect, exchange bytes on channel 0 (reliable) and
+> channel 1 (unreliable sequenced), reassemble an 8,000 B reliable message, reject a
+> 1,201 B real-time payload at the source, detect a clean disconnect on both sides,
+> report the connect timeout with the caller clock, and discard and count unknown type,
+> wrong channel, truncated, oversize and foreign UDP datagrams without a panic. New
+> `tests/decoder_smoke.rs`: deterministic 4,000-iteration smoke over `PacketType`,
+> `Reader`/`Writer` and both `PKT_CONEXION` decoders (the `fuzz_decode_connection`
+> libFuzzer target stays in `fuzz-smoke`; `fuzz/**` is outside §7). New
+> `ci/interop/enet_client.c` and `tests/interop.rs` (`H-16`): the C client built in the
+> new `net-interop` job from the pinned official ENet 1.3.18 tarball (URL + SHA-256 in
+> `ci/pins.env`) connects to the Rust host, exchanges both channels in both directions
+> and disconnects cleanly. `ci.yml` gains `net-loopback` (Linux and Windows matrix) and
+> `net-interop`, both added to the summary gate. Local gates on the
+> `x86_64-pc-windows-gnu` target of the pinned `nightly-2026-10-14`: `openstrike-net`
+> clippy clean, all 5 test binaries green (35 tests, interop included against a local
+> C build of ENet 1.3.18). No value of `06`, invariant, tick rate or frequency moved.
+
 ---
 
 ## 6. Executable v1 — Phase 3 (18)
@@ -733,7 +752,7 @@ Rules:
 | `13a-1` | Integrate ENet 1.3.18 through `rusty_enet` | — | ✅ | `tareas/fase3/13a-1_vendor_enet.md` |
 | `13a-2` | Host, peers and handshake | `13a-1` | ✅ | `tareas/fase3/13a-2_host_peers.md` |
 | `13a-3` | Send/receive packet API | `13a-2` | ✅ | `tareas/fase3/13a-3_api_paquetes.md` |
-| `13a-4` | Headless network test | `13a-3` | ⬜ | `tareas/fase3/13a-4_test_headless.md` |
+| `13a-4` | Headless network test | `13a-3` | ✅ | `tareas/fase3/13a-4_test_headless.md` |
 | `13b-1` | Session, slots and join/leave | `13a-2`, `M-4` | ⬜ | `tareas/fase3/13b-1_sesion_slots.md` |
 | `13b-2` | Input queue and application | `13a-3`, `13b-1` | ⬜ | `tareas/fase3/13b-2_cola_input.md` |
 | `13b-3` | Snapshots and `lastInputTick` | `13b-2`, `D-15` | ⬜ | `tareas/fase3/13b-3_snapshots.md` |

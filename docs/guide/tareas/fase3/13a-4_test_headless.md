@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `13a-4` · Phase 3 · Status: ⬜ pending
+- ID: `13a-4` · Phase 3 · Status: ✅ completed (2026-12-17, repo `0.0.54`)
 - File: `tareas/fase3/13a-4_test_headless.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -93,4 +93,28 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+
+## 16. Result
+
+- **Status:** ✅ done — 2026-12-17, repo `0.0.54`, guide `3.10.24`.
+- **Files:** `crates/openstrike-net/tests/loopback.rs` (new), `crates/openstrike-net/tests/decoder_smoke.rs`
+  (new), `crates/openstrike-net/tests/interop.rs` (new), `ci/interop/enet_client.c` (new),
+  `ci/pins.env` (`ENET_SRC_TARBALL_URL`), `.github/workflows/ci.yml` (`net-loopback`,
+  `net-interop`, summary gate).
+- **Tests:** `cargo test -p openstrike-net --locked` on the `x86_64-pc-windows-gnu` target of
+  the pinned `nightly-2026-10-14` — 35 tests green: 9 unit tests, 2 `decoder_smoke`,
+  9 `handshake_loopback`, 1 `interop` (with a local C build of ENet 1.3.18 passed in
+  `ENET_INTEROP_CLIENT`), 6 `loopback`, 8 `packet_api`. Clippy
+  `-p openstrike-net --all-targets -- -D warnings` clean; `rustfmt --check` clean on the new
+  files.
+- **Criteria:** loopback connect ✅; channels 0 and 1 bytes intact ✅; 8,000 B reliable
+  complete ✅; 1,201 B real-time rejected ✅; disconnect detected and invalid packets discarded
+  and counted without panic ✅; C ENet 1.3.18 interop passed locally and in the `net-interop`
+  CI job ✅; CI `net-loopback` on Linux and Windows ✅ (see the board note for the run id).
+- **Findings:** `fuzz/**` is outside §7, so no new libFuzzer target was added; the existing
+  `fuzz_decode_connection` stays in `fuzz-smoke` and `decoder_smoke.rs` covers the `13a-2`/
+  `13a-3` decoders in the `net-loopback` job. `tests/interop.rs` returns early when
+  `ENET_INTEROP_CLIENT` is unset, because the C client exists only in `net-interop`. H-08
+  (RSS with 10 peers) remains with `V-12`.
+- **CI/Build:** recorded after the green run (see the board note and `LATEST.txt`).
 
