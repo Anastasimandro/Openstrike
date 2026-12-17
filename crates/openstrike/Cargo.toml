@@ -31,6 +31,8 @@ path = "src/main.rs"
 
 [dependencies]
 openstrike-core = { path = "../openstrike-core" }
+openstrike-net = { path = "../openstrike-net" }
+getrandom = { workspace = true }
 sdl2 = { workspace = true }
 gl = { workspace = true }
 image = { workspace = true }

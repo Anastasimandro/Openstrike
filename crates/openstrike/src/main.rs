@@ -84,6 +84,8 @@ use openstrike_core::weapons::WeaponId;
 mod menu;
 #[path = "ui/menu_scene.rs"]
 mod menu_scene;
+#[path = "ui/multiplayer_screen.rs"]
+mod multiplayer_screen;
 #[path = "ui/settings_screen.rs"]
 mod settings_screen;
 #[path = "ui/state.rs"]
@@ -247,6 +249,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut app_state = state::AppState::Menu;
     let mut main_menu = menu::MainMenu::new();
+    // `12c`: the multiplayer screen sits over the menu scene; its host/client
+    // sessions are polled once per frame without blocking the renderer.
+    let mut multiplayer = multiplayer_screen::MultiplayerScreen::new();
     let mut game: Option<Simulation> = None;
     let mut input = InputState::default();
     let mut look = Look::default();
@@ -345,6 +350,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         input.release_all();
                         settings_screen.open();
                         window.set_relative_mouse(false);
+                    } else if app_state.is_menu() && multiplayer.is_open() {
+                        if multiplayer.escape() {
+                            log::info!("menu: multiplayer screen closed");
+                        }
                     } else if app_state.is_menu() && main_menu.credits_open() {
                         let _ = main_menu.close_credits();
                     }
@@ -363,6 +372,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     look = Look::default();
                     clock = Clock::new();
                     main_menu.reset();
+                    multiplayer.close();
                     window.set_relative_mouse(false);
                     log::info!("state game -> menu");
                 }
@@ -386,6 +396,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         );
                     } else if app_state.is_game() {
                         input.set_key(key, true, &settings.keys);
+                    } else if app_state.is_menu() && multiplayer.is_open() {
+                        handle_multiplayer_key(&mut multiplayer, key, repeat);
                     } else if app_state.is_menu() {
                         menu_command = handle_menu_key(&mut main_menu, key, repeat);
                     }
@@ -404,7 +416,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         // The open settings screen owns the pointer.
                     } else if app_state.is_game() {
                         input.add_mouse(xrel, yrel);
-                    } else if app_state.is_menu() {
+                    } else if app_state.is_menu() && !multiplayer.is_open() {
                         let (width, height) = renderer.size();
                         let _ = main_menu.hover(width, height, x, y);
                     }
@@ -414,7 +426,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     x,
                     y,
                     ..
-                } if app_state.is_menu() && !settings_screen.is_open() => {
+                } if app_state.is_menu()
+                    && !settings_screen.is_open()
+                    && !multiplayer.is_open() =>
+                {
                     let (width, height) = renderer.size();
                     menu_command = main_menu.click(width, height, x, y);
                 }
@@ -467,6 +482,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 inventory.write_hud(&mut hud_state);
                 window.set_relative_mouse(true);
             }
+            Some(menu::MenuAction::Multiplayer) => {
+                // `12c`: the multiplayer screen opens over the menu scene.
+                multiplayer.open(
+                    settings.player_name.as_str(),
+                    settings.port,
+                    settings.last_ip.as_str(),
+                    TEST_ROOM,
+                );
+                log::info!("menu: multiplayer screen opened");
+            }
             Some(menu::MenuAction::Settings) => {
                 // `12b`: the menu entry opens the settings screen of `11` over
                 // the menu scene; Escape closes it and saves, as in Game.
@@ -492,6 +517,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         // sees no difference.
         if app_state.is_game() {
             look.apply_mouse(&mut input, &settings);
+        }
+        if app_state.is_menu() && multiplayer.is_open() {
+            // `12c`: non-blocking poll of the host or client session. The
+            // token is never logged, only shown in the panel to the host.
+            multiplayer.service();
+            let (host_ip, host_port) = multiplayer.host_endpoint();
+            if !host_ip.is_empty() {
+                log_host_endpoint_once(host_ip, host_port);
+            }
         }
 
         let raw_ticks = clock.advance();
@@ -551,6 +585,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 renderer.draw_frame(&camera, 0.0);
                 if settings_screen.is_open() {
                     settings_screen.draw(&mut renderer, &settings);
+                } else if multiplayer.is_open() {
+                    let _ = multiplayer.draw(&mut renderer);
                 } else {
                     let _ = main_menu.draw(&mut renderer);
                 }
@@ -794,6 +830,59 @@ fn handle_menu_key(
         Keycode::Return | Keycode::Space => main_menu.activate(),
         _ => None,
     }
+}
+
+/// Handles one key press of the multiplayer screen (`12c`).
+///
+/// Tab and Up/Down move the focus, Enter runs the focused button or moves to
+/// the next field, Backspace deletes, and letters, digits, `.` and `-` type
+/// into the focused field. Auto-repeat is ignored so one press is one step.
+fn handle_multiplayer_key(
+    screen: &mut multiplayer_screen::MultiplayerScreen,
+    key: Keycode,
+    repeat: bool,
+) {
+    if repeat {
+        return;
+    }
+    match key {
+        Keycode::Tab | Keycode::Down => screen.focus_next(),
+        Keycode::Up => screen.focus_prev(),
+        Keycode::Return | Keycode::KpEnter => screen.activate(),
+        Keycode::Backspace => screen.backspace(),
+        _ => {
+            if let Some(ch) = screen_text_char(key) {
+                screen.push_char(ch);
+            }
+        }
+    }
+}
+
+/// Printable character of a key for the text fields of the multiplayer screen.
+fn screen_text_char(key: Keycode) -> Option<char> {
+    match key {
+        Keycode::Period => return Some('.'),
+        Keycode::Minus => return Some('-'),
+        _ => {}
+    }
+    let name = key_name(key)?;
+    let mut chars = name.chars();
+    let ch = chars.next()?;
+    if chars.next().is_some() || !ch.is_ascii_alphanumeric() {
+        return None;
+    }
+    Some(ch)
+}
+
+/// Logs the host endpoint once per session, so the log never repeats it and
+/// never contains the token.
+fn log_host_endpoint_once(ip: &str, port: u16) {
+    use std::sync::atomic::{AtomicU16, Ordering};
+    static LOGGED_PORT: AtomicU16 = AtomicU16::new(0);
+    if LOGGED_PORT.swap(port, Ordering::Relaxed) == port {
+        return;
+    }
+    log::info!("multiplayer: hosting on {ip}:{port}");
 }
 
 /// Handles one key press while the settings screen is open.
@@ -1554,6 +1643,11 @@ mod tests {
         assert_eq!(main_menu.focus(), 1, "auto-repeat must not move the focus");
         assert_eq!(
             handle_menu_key(&mut main_menu, Keycode::Return, false),
+            Some(menu::MenuAction::Multiplayer)
+        );
+        assert_eq!(handle_menu_key(&mut main_menu, Keycode::Down, false), None);
+        assert_eq!(
+            handle_menu_key(&mut main_menu, Keycode::Return, false),
             Some(menu::MenuAction::Settings)
         );
         assert_eq!(handle_menu_key(&mut main_menu, Keycode::Down, false), None);
@@ -1564,13 +1658,15 @@ mod tests {
         assert!(main_menu.credits_open());
         // The credits overlay ignores navigation and closes on activation.
         assert_eq!(handle_menu_key(&mut main_menu, Keycode::Up, false), None);
-        assert_eq!(main_menu.focus(), 2);
+        assert_eq!(main_menu.focus(), 3);
         assert_eq!(
             handle_menu_key(&mut main_menu, Keycode::Return, false),
             None
         );
         assert!(!main_menu.credits_open());
         assert_eq!(handle_menu_key(&mut main_menu, Keycode::W, false), None);
+        assert_eq!(main_menu.focus(), 2);
+        assert_eq!(handle_menu_key(&mut main_menu, Keycode::A, false), None);
         assert_eq!(main_menu.focus(), 1);
         assert_eq!(handle_menu_key(&mut main_menu, Keycode::A, false), None);
         assert_eq!(main_menu.focus(), 0);
@@ -1579,10 +1675,26 @@ mod tests {
             Some(menu::MenuAction::Play)
         );
         assert_eq!(handle_menu_key(&mut main_menu, Keycode::Up, false), None);
-        assert_eq!(main_menu.focus(), 3);
+        assert_eq!(main_menu.focus(), 4);
         assert_eq!(
             handle_menu_key(&mut main_menu, Keycode::Return, false),
             Some(menu::MenuAction::Quit)
         );
+    }
+
+    #[test]
+    fn multiplayer_keys_type_into_the_focused_field() {
+        let mut screen = multiplayer_screen::MultiplayerScreen::new();
+        screen.open("Player", 27015, "127.0.0.1", TEST_ROOM);
+        handle_multiplayer_key(&mut screen, Keycode::Down, false);
+        handle_multiplayer_key(&mut screen, Keycode::Return, false);
+        assert_eq!(screen.page(), multiplayer_screen::Page::Join);
+        // The address field is focused; `.` and digits reach it.
+        handle_multiplayer_key(&mut screen, Keycode::Backspace, true);
+        assert_eq!(screen_text_char(Keycode::Period), Some('.'));
+        assert_eq!(screen_text_char(Keycode::Up), None);
+        assert_eq!(screen_text_char(Keycode::Num5), Some('5'));
+        handle_multiplayer_key(&mut screen, Keycode::Tab, false);
+        assert_eq!(screen.focus(), 1);
     }
 }

@@ -146,6 +146,20 @@ Play. One shape batch plus cached text lines, zero allocations in steady frames.
 - Show clear errors: port in use, incompatible version, timeout, host full.
 - Do not implement a server browser or NAT punch in v1.
 
+**Implemented in `12c` (repo `0.0.53`).** `app/src/ui/multiplayer_screen.rs` holds
+`MultiplayerScreen` with the Choose (Create match / Join match), Create (name, port, map)
+and Join (address/hostname, port, token, name) pages, keyboard editing and
+`ConnectionState` (`Idle`, `Hosting`, `Connecting`, `Connected { slot }`, `Error`).
+Create binds `HostSession` on the chosen UDP port, generates the 128-bit token with
+`getrandom` (shown as 32 hex characters to share) plus an independent invite code that
+identifies the session and does not authenticate, and shows the LAN IP, port and token.
+Join drives `ClientSession`; rejections map to the messages of `multiplayer/05` §5
+(different version, wrong token, host full, timeout, host closed, busy port). The token is
+never logged or broadcast. `service()` is polled once per frame without blocking the
+render, and Enter retries after an error. `menu.rs` adds the `MULTIPLAYER` button; there is
+no server list and no NAT punch (v1). No encryption: the panel states that traffic is in
+the clear.
+
 ## 8. Settings (11)
 
 - Video: resolution, fullscreen, vsync.

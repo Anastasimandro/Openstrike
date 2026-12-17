@@ -111,6 +111,8 @@ pub const CREDITS_LINES: [&str; 8] = [
 pub enum MenuAction {
     /// Start the offline match.
     Play,
+    /// Open the multiplayer screen of `12c`.
+    Multiplayer,
     /// Open the settings screen of `11`.
     Settings,
     /// Show the fixed credits panel.
@@ -121,13 +123,20 @@ pub enum MenuAction {
 
 impl MenuAction {
     /// Every button, in draw order.
-    pub const ALL: [Self; 4] = [Self::Play, Self::Settings, Self::Credits, Self::Quit];
+    pub const ALL: [Self; 5] = [
+        Self::Play,
+        Self::Multiplayer,
+        Self::Settings,
+        Self::Credits,
+        Self::Quit,
+    ];
 
     /// Label drawn inside the button.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
             Self::Play => "PLAY",
+            Self::Multiplayer => "MULTIPLAYER",
             Self::Settings => "SETTINGS",
             Self::Credits => "CREDITS",
             Self::Quit => "QUIT",
@@ -515,12 +524,13 @@ mod tests {
         assert_eq!(menu.activate(), Some(MenuAction::Play));
 
         menu.move_focus(-1);
-        assert_eq!(menu.focus(), 3);
+        assert_eq!(menu.focus(), 4);
         assert_eq!(menu.activate(), Some(MenuAction::Quit));
 
         menu.reset();
         for expected in [
             MenuAction::Play,
+            MenuAction::Multiplayer,
             MenuAction::Settings,
             MenuAction::Credits,
             MenuAction::Quit,
@@ -536,22 +546,22 @@ mod tests {
         }
         assert_eq!(menu.focus(), 0);
 
-        menu.set_focus(2);
+        menu.set_focus(3);
         assert_eq!(menu.activate(), Some(MenuAction::Credits));
         assert!(menu.credits_open());
         assert_eq!(menu.activate(), None);
         assert!(!menu.credits_open());
         menu.set_focus(99);
-        assert_eq!(menu.focus(), 2);
+        assert_eq!(menu.focus(), 3);
     }
 
     #[test]
     fn mouse_hover_and_click_select_the_button_under_the_pointer() {
         let layout = MenuLayout::new(1280, 720);
         let mut menu = MainMenu::new();
-        let centre = layout.button_center(2).expect("the credits button exists");
+        let centre = layout.button_center(3).expect("the credits button exists");
         assert!(menu.hover(1280, 720, centre.0 as i32, centre.1 as i32));
-        assert_eq!(menu.focus(), 2);
+        assert_eq!(menu.focus(), 3);
         assert_eq!(
             menu.click(1280, 720, centre.0 as i32, centre.1 as i32),
             Some(MenuAction::Credits)

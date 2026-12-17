@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## [0.0.53] — 2026-12-17
+- `12c`: multiplayer menu. New `app/src/ui/multiplayer_screen.rs`: Choose/Create/Join pages,
+  keyboard text fields (name, port, map, address, 32-hex token), `ConnectionState` and
+  `ConnectionError` mapped from the `13a-2` rejections to the messages of `multiplayer/05`
+  §5; Create binds `HostSession` with a `getrandom` token (shown to share, never logged) and
+  an independent invite code; Join drives `ClientSession`; non-blocking `service()` polled
+  once per frame. `menu.rs` adds `MenuAction::Multiplayer`; `main.rs` wires keys, Escape,
+  draw and logs only IP:port. Tests: 9 unit tests in `multiplayer_screen.rs` (including
+  loopback host+client with the token absent from both logs and busy-port/wrong-token
+  errors), updated `menu.rs` and `main.rs` tests. App dependencies `openstrike-net` and
+  `getrandom` added; no value of `06`, invariant, tick rate or frequency moved.
+
 ## [0.0.52] — 2026-12-17
 - `13a-3`: send/receive packet API. New `core/src/net/wire.rs`: bounds-checked little-endian
   `Reader`/`Writer` (`u8`, `u16`, `u32`, `i16`, `f32`, `bytes`, `finish`, `written`, `remaining`)

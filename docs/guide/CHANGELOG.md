@@ -2,6 +2,12 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.23] — 2026-12-17
+- `12c` recorded as done (repo `0.0.53`): board row ✅ with its note (multiplayer menu,
+  `ConnectionState`, token and invite code, loopback tests), `03_CODIGO_MAP.md` `12c` table
+  and `sistemas/07_HUD_MENUS_AJUSTES.md` §7. Dependency additions in `app/Cargo.toml` are
+  recorded as findings. No value of `06`, invariant, tick rate or frequency moved.
+
 
 ## [3.10.22] — 2026-12-17
 - `13a-3` recorded as done (repo `0.0.52`): board row ✅ with its note (packet API, wire codec,

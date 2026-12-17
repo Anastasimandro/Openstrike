@@ -132,6 +132,7 @@ Openstrike/
 | `app/src/ui/state.rs` (global `AppState` Menu ↔ Game, `StateEvent`, transitions) | ✅ created | `12a` |
 | `app/src/ui/menu_scene.rs` (`MenuScene` orbital camera, deterministic trig, no-tick update) | ✅ created | `12a` |
 | `app/src/ui/menu.rs` (main-menu side panel: `MenuAction`, `MenuLayout`, `MainMenu`, fixed credits overlay) | ✅ created | `12b` |
+| `app/src/ui/multiplayer_screen.rs` (multiplayer menu: Choose/Create/Join pages, `ConnectionState`, host/client session glue, loopback tests) | ✅ created | `12c` |
 | `assets/maps/menu_scene.json` (light menu scene in the map format), `app/tests/gl_smoke.rs` menu block, `core/tests/map_validation.rs` embedded entry | ✅ created / edited | `12a` |
 | `assets/fonts/{Rajdhani-Regular.ttf,OFL.txt,CREDITS.md}` (OFL 1.1 font, credited and hash-pinned) | ✅ created | `7a-1` |
 | `app/src/main.rs` (64 Hz loop, input, logger, `--version`, `--selftest`) | ✅ | `M-9` |
@@ -572,6 +573,20 @@ Openstrike/
 | `main.rs` | `mod menu`, `MainMenu` in `Menu`; `handle_menu_key` (arrows/WASD move the focus, Enter/Space activate, auto-repeat ignored); mouse motion → `hover`, left click → `click`; `Play` calls `load_simulation(TEST_ROOM)` and loads the game map; `Settings` opens `SettingsScreen` over the menu (Escape closes and saves); `Credits` logs the overlay toggle; `Quit` sets `running = false`; `main_menu.reset()` on `Game -> Menu`; Escape closes the credits overlay |
 | Tests | 4 unit tests in `menu.rs` (layout fits at both resolutions without overlap; focus wrap, activation and credits overlay; mouse hover/click; licences in the credits); `main.rs` test `menu_keys_move_the_focus_and_activate_without_repeat`; `gl_smoke` 12b block at 1280×720 and 1024×768 (panel and buttons painted on the layout pixels, scene outside untouched, focus highlight changes, credits overlay paints and hides the panel, draw calls within `DRAW_CALL_BUDGET`, 60 steady frames at **0** allocations, focus kept across a resolution change) |
 | Deviations / findings | `crates/openstrike/tests/gl_smoke.rs` is outside §7 of the card but required by §11 (recorded in the card Result); the credits text is fixed, the version and player name are not shown in the panel; the settings screen keeps keyboard-only control (`11`) |
+
+### 12c — multiplayer menu (implemented, repo `0.0.53`, 2026-12-17)
+
+| Item | Real API / value |
+|---|---|
+| `ui::multiplayer_screen::MultiplayerScreen` | `new`, `open(player_name, port, last_ip, map)`, `is_open`, `close`, `escape() -> bool`, `focus_next`, `focus_prev`, `push_char`, `backspace`, `activate`, `service()`, `draw(&mut Renderer) -> u32`, `host_endpoint() -> (&str, u16)`; test accessors `page`, `state`, `focus`, `token_hex`, `invite_code` |
+| `ui::multiplayer_screen::Page` | `Choose` (2 buttons: Create/Join), `Create` (fields Name, Port, Map + button), `Join` (fields Address, Port, Token, Name + button); `field_count`, `item_count`, `button_label`, `field_labels` |
+| `ConnectionState` / `ConnectionError` | `Idle`, `Hosting { port }`, `Connecting`, `Connected { slot }` (slot 0 = host), `Error(ConnectionError)`; errors `PortInUse(u16)`, `BindFailed`, `InvalidPort`, `InvalidName`, `InvalidAddress`, `InvalidToken`, `InvalidMap`, `TokenGeneration`, `VersionIncompatible`, `WrongToken`, `HostFull`, `Timeout`, `HostClosed`, `Transport` with `message()` from `multiplayer/05` §5; `error_for_status(ConnectionStatus)` |
+| Network glue | `HostSession::on_port` with a `getrandom` 128-bit `Token`, shown as 32 hex chars (`token_to_hex`, `parse_token`); invite code is 6 random hex chars from separate randomness (identifies only); `ClientSession::connect(token, name, 0, addr, 0)`; `service()` polls host/client with ENet timeout 0 and drives `ClientState` → `ConnectionState`; release of the client after rejection/timeout/disconnect |
+| `ui::menu::MenuAction` | Now `Play`, `Multiplayer`, `Settings`, `Credits`, `Quit` (`ALL` has 5 buttons; `MULTIPLAYER` opens the screen) |
+| `main.rs` | `mod multiplayer_screen`, `MultiplayerScreen` in `Menu`; `handle_multiplayer_key` (Tab/Down/Up focus, Enter activate, Backspace, letters/digits/`.`/`-` typing, auto-repeat ignored), `screen_text_char`; Escape backs out or closes; `multiplayer.service()` once per frame in `Menu`; `Multiplayer` opens with `player_name`/`port`/`last_ip`/`TEST_ROOM`; `Play` and `Game -> Menu` close it; `log_host_endpoint_once` logs only IP:port, never the token |
+| Constants | `MP_MIN_PORT` 1024, `MP_NAME_MAX` 31, `MP_MAP_MAX` 64, `MP_ADDR_MAX` 64, `MP_PORT_MAX` 5, `MP_TOKEN_HEX_LEN` 32, `MP_INVITE_LEN` 6, `MP_LINE_MAX` 96; panel 540×500, row step 28, palette `MP_*` |
+| Tests | 9 unit tests in `multiplayer_screen.rs` (navigation/validation, field filtering and backspace, token hex round trip, messages and rejection mapping, busy port, loopback host+client with 0 token in both `ConnectionLog`s, wrong token error, non-blocking `service`), updated `menu.rs` tests, `main.rs` `menu_keys_move_the_focus_and_activate_without_repeat` and `multiplayer_keys_type_into_the_focused_field` |
+| Deviations / findings | `app/Cargo.toml` gains `openstrike-net` and `getrandom` (both listed in `05_REFERENCIA_LIBS.md`), `Cargo.lock` updated accordingly — outside §7 (recorded in the card Result); no mouse control on this screen (keyboard only, like `11`); no map selection validation beyond a non-empty path; the `last_ip`/`player_name` settings are read but not written back by this screen |
 
 ### 12a — 3D menu scene (implemented, repo `0.0.48`, 2026-12-16)
 

@@ -194,7 +194,7 @@ Rules:
 | `11` | Complete settings | `M-8`, `7a-1` | ✅ | `tareas/fase2/11_ajustes.md` |
 | `12a` | 3D menu scene | `M-7`, `7a-1` | ✅ | `tareas/fase2/12a_menu_escena.md` |
 | `12b` | Menu UI | `12a`, `11`, `7a-1`, `7a-2` | ✅ | `tareas/fase2/12b_menu_ui.md` |
-| `12c` | Multiplayer menu | `12b`, `13a-3` | ⬜ | `tareas/fase2/12c_menu_multiplayer.md` |
+| `12c` | Multiplayer menu | `12b`, `13a-3` | ✅ | `tareas/fase2/12c_menu_multiplayer.md` |
 
 > `2b`, `5c` and `6a` (formerly in this table) are now in §3 as legacy
 > completed; their Rust ports are `M-7`, `M-6` and `M-8`.
@@ -697,6 +697,29 @@ Rules:
 > `no-alloc`, `deny`, `fuzz-smoke`, `gl-smoke`, `version-check`, `win7-build`,
 > `wine-smoke`, `Legacy C Build` and the lockfile job). Build downloaded as
 > `v0.0.20_2026-12-08_run-48091783749`.
+
+> **2026-12-17 — `12c` done (guide 3.10.23, repo `0.0.53`, twenty-first unit of `D-49`).**
+> Multiplayer menu. New `app/src/ui/multiplayer_screen.rs`: `MultiplayerScreen` with the
+> Choose / Create / Join pages, single-line fields (name, port, map, address, token) with
+> keyboard editing, and `ConnectionState` (`Idle`, `Hosting`, `Connecting`, `Connected`,
+> `Error(ConnectionError)`). Create binds `HostSession::on_port` (getrandom 128-bit token,
+> shown as 32 hex characters, plus an independent 6-character invite code that identifies
+> only), shows the LAN IP, port and token to share, and reports a busy port;
+> Join resolves the IPv4 address or hostname, parses the 32-hex token and drives
+> `ClientSession`; every rejection of `13a-2` maps to the message of `multiplayer/05` §5
+> (version, wrong token, host full, timeout, host closed). `service()` is non-blocking and
+> called once per frame in `main.rs`, so the renderer never stalls; manual retry is Enter.
+> `menu.rs` gains the `MenuAction::Multiplayer` button (5 buttons); `main.rs` wires keys,
+> Escape, drawing and the session lifecycle, and logs only the endpoint, never the token.
+> No value of `06`, invariant, tick rate or frequency moved. Tests: 9 unit tests in
+> `multiplayer_screen.rs` (navigation and field validation, filtering and backspace, token
+> hex round trip, error messages and rejection mapping, busy port, loopback host+client
+> reaching `Accepted`/`Connected` with the token absent from both `ConnectionLog`s, wrong
+> token message, non-blocking `service` with a silent host), `menu.rs` and `main.rs` tests
+> updated, workspace green locally (GNU target). Dependency additions in
+> `app/Cargo.toml` (`openstrike-net`, `getrandom`) and the `Cargo.lock` update are recorded
+> in the card Result. CI run PENDING; build PENDING. Next startable unit in board order is
+> `13a-4` (headless network test, needs `13a-3` ✅).
 
 ---
 

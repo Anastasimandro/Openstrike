@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `12c` · Phase 2 · Status: ⬜ pending
+- ID: `12c` · Phase 2 · Status: ✅ done (repo `0.0.53`, 2026-12-17)
 - File: `tareas/fase2/12c_menu_multiplayer.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -93,4 +93,55 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+
+## 16. Result
+
+```text
+RESULT  12c — done
+COMMITS  PENDING (0.0.53)
+CI       PENDING
+FILES    crates/openstrike/src/ui/multiplayer_screen.rs (new)
+         crates/openstrike/src/ui/menu.rs (MenuAction::Multiplayer, 5 buttons)
+         crates/openstrike/src/main.rs (module, keys, Escape, service per frame, draw, logs)
+         crates/openstrike/Cargo.toml (openstrike-net + getrandom — outside §7)
+         Cargo.lock (getrandom edge — outside §7)
+         ../../openstrikeguia v2/PLAN_MAESTRO_ECC/02_TAREAS.md, 03_CODIGO_MAP.md,
+         sistemas/07_HUD_MENUS_AJUSTES.md, CHANGELOG.md, VERSION, this card
+TESTS    local: cargo +nightly-2026-10-14-x86_64-pc-windows-gnu test --workspace --offline
+         (GNU target) — app bin 39 passed (9 new multiplayer_screen tests, updated menu.rs and
+         main.rs tests); whole workspace green
+         clippy -p openstrike --bin openstrike --tests: no warning in the changed files
+           (pre-existing Windows-only sysinfo lints excluded from the local run; CI clippy runs
+           on Linux)
+CRITERIA [x] A match can be created and the IP/port/token are visible — Create page shows
+             IP, PORT, 32-hex TOKEN and INVITE; test loopback_host_and_client_... asserts
+             token length 32 and non-empty invite code
+         [x] A client can join by IP/port/token — ClientSession connect from Join page;
+             loopback test reaches Accepted/Connected { slot 1..=9 } on both screens
+         [x] Errors are shown with a clear message — ConnectionError::message for every
+             rejection/error (test every_rejection_and_error_has_a_clear_message); busy port
+             and wrong token exercised with real sockets
+         [x] The token does not appear in broadcasts or logs — ConnectionLog of host and client
+             checked line by line in the loopback test; main.rs logs only IP:port
+         [x] The UI does not block the render during the connection — service() uses non-blocking
+             ENet polls; test service_does_not_block_when_the_host_is_silent (100 calls < 200 ms)
+         [ ] A local test with 2 instances works — loopback test with two screens passes (host
+             and client on 127.0.0.1); a manual 2-window run was NOT done (no display session)
+         [x] Common Rust gates — local tests green, changed files formatted and clippy clean;
+             Linux/Windows CI, win7-build import gate, no_alloc and no unsafe in core: CI PENDING
+FINDINGS 1. Bookkeeping outside §7: `crates/openstrike/Cargo.toml` adds `openstrike-net` (workspace
+            crate) and `getrandom` (0.2, listed in 05_REFERENCIA_LIBS.md for the app and D-19),
+            and `Cargo.lock` gains getrandom 0.2.17 + wasi 0.11.1.
+         2. The screen is keyboard-only (mouse does not click its buttons); no full text-input
+            widget, only letters/digits/`.`/`-` from KeyDown.
+         3. The map field is validated as non-empty only; loading a hosted map stays with the
+            session tasks (`13b-1`).
+         4. `settings.last_ip` / `player_name` are used as defaults but not written back on join.
+NOT VERIFIED manual 2-instance window run (no display); CI jobs (Linux, Windows, win7-build,
+         Miri, no-alloc, gl-smoke); record the CI run and build below once green.
+VERSIONS guide 3.10.23 · repo 0.0.53+PENDING · builds-layout 1
+BUILD    PENDING
+NEXT     13a-4 (headless network test); do NOT start it.
+```
+
 
