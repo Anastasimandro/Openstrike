@@ -526,6 +526,12 @@ mod tests {
             MenuAction::Quit,
         ] {
             assert_eq!(menu.activate(), Some(expected));
+            // Credits leaves its overlay open, which pauses navigation until
+            // it is closed; close it so the next button is reachable.
+            if expected == MenuAction::Credits {
+                assert!(menu.credits_open());
+                assert!(menu.close_credits());
+            }
             menu.move_focus(1);
         }
         assert_eq!(menu.focus(), 0);

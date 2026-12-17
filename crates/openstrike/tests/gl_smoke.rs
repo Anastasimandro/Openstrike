@@ -872,6 +872,17 @@ fn the_test_room_draws_without_leaks_or_allocations() {
     assert!(!main_menu.credits_open());
     assert_eq!(main_menu.focus(), 2, "the credits overlay keeps the focus");
 
+    // The Escape path closes the overlay directly and keeps the focus too.
+    assert_eq!(main_menu.activate(), Some(menu::MenuAction::Credits));
+    assert!(main_menu.credits_open());
+    assert!(main_menu.close_credits());
+    assert!(!main_menu.credits_open());
+    assert!(
+        !main_menu.close_credits(),
+        "closing a closed overlay is a no-op"
+    );
+    assert_eq!(main_menu.focus(), 2, "Escape keeps the focus on Credits");
+
     // Keep a known focus across the resolution change and release the first
     // window before opening the 1024x768 one (the Xvfb screen is 1280x720).
     main_menu.set_focus(0);
