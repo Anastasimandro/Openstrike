@@ -97,7 +97,8 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 ## 16. Result
 
 **Commit / CI / build**
-- Commit: `13b-2` on `main`; CI run and build recorded here after the green run.
+- Commit: `121faaf` `13b-2: input queue and application (0.0.56)` on `main`; CI run `50159303563` is green in all jobs (fmt, clippy, Tests Linux/Windows, Miri matrix with `input_queue`, ASan, no-alloc, deny, fuzz-smoke with the 60 s `fuzz_decode_input`, gl-smoke, version-check, win7-build with import gate, wine-smoke, net-loopback Linux/Windows, net-interop, legacy C).
+- Build: `C:/Users/A/Proyectos/openstrike-juego/v0.0.56_2026-12-17_run-50159303563`.
 - Files: `crates/openstrike-core/src/net/protocol.rs` (edited: `InputCmd`, `InputError`, `INPUT_FLAG_*`, `INPUT_CMD_LEN`), `crates/openstrike-core/src/net/input_queue.rs` (new), `crates/openstrike-core/tests/input_queue.rs` (new), `fuzz/fuzz_targets/fuzz_decode_input.rs` (new); bookkeeping: `crates/openstrike-core/src/net/mod.rs` (`pub mod input_queue;` + re-exports), `fuzz/Cargo.toml` (`[[bin]] fuzz_decode_input`), `.github/workflows/ci.yml` (60 s fuzz step, `input_queue` in the Miri matrix); repo bookkeeping: `VERSION` `0.0.56`, `Cargo.toml`, `CHANGELOG.md`, `GUIDE_VERSION` `3.10.26`; guide bookkeeping: `VERSION` `3.10.26`, `CHANGELOG.md`, `02_TAREAS.md`, `03_CODIGO_MAP.md`, `docs/guide/*`, this card.
 
 **Implementation**
