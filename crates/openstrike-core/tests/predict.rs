@@ -497,7 +497,6 @@ fn the_128_tick_prediction_hashes_the_same_everywhere() {
 }
 
 /// A prediction entry keeps the exact bits of the tick that made it.
-#[cfg(not(miri))]
 #[test]
 fn entry_bits_are_preserved_by_the_ring() {
     let world = World::load();

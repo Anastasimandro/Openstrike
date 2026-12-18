@@ -134,12 +134,16 @@ CRITERIA
 [x] 7. Common Rust gates
     evidence: local clippy/rustfmt green; CI run (to record) green; no unsafe in core
     (forbid); Windows 7 build job green (to record)
-FINDINGS 1. pub mod predict + re-exports in core/src/net/mod.rs and the predict entry in the
+FINDINGS 1. Red CI run 50251032577 failed only Miri (UB check) (predict): the test imported
+         PredictionEntry only for a test gated with cfg(not(miri)), so Miri compiled the
+         test binary with -D warnings and stopped on unused_imports. The test now runs
+         under Miri too (16 ticks); no assertion changed.
+         2. pub mod predict + re-exports in core/src/net/mod.rs and the predict entry in the
          Miri matrix of ci.yml are one-line bookkeeping outside §7 (same pattern as
          13c-1/13b-3).
-         2. The app loop (main.rs) is outside §7, so the offline demo does not call
+         3. The app loop (main.rs) is outside §7, so the offline demo does not call
          Prediction yet; the core API is ready for 13c-3 and 13e.
-         3. Wish direction convention: InputCmd.wish_x/wish_z are taken as the world-space
+         4. Wish direction convention: InputCmd.wish_x/wish_z are taken as the world-space
          XZ direction and normalised like Look::wish; jump bit 0 is held state and becomes
          the jump edge on the first tick it is set (needed to replay the stored inputs).
 NOT VERIFIED End-to-end client prediction inside the app loop (main.rs outside §7) and
