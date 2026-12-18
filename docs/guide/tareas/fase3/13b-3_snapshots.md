@@ -103,8 +103,8 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 ## 16. Result
 
 **Commit / CI / build**
-- Commit: `13b-3: snapshots and lastInputTick (0.0.57)` on `main`; CI run pending at the time of this commit.
-- Build: pending.
+- Commit: `a1fd98e` `13b-3: snapshots and lastInputTick (0.0.57)` on `main`; CI run `50192498130` is green in all jobs (fmt, clippy, Tests Linux/Windows, Miri matrix with `snapshot`, ASan, no-alloc, deny, fuzz-smoke with the 60 s `fuzz_decode_snapshot`, gl-smoke, version-check, win7-build with import gate, wine-smoke, net-loopback Linux/Windows, net-interop, legacy C).
+- Build: `C:/Users/A/Proyectos/openstrike-juego/v0.0.57_2026-12-18_run-50192498130`.
 - Files: `crates/openstrike-core/src/net/snapshot.rs` (new), `crates/openstrike-core/src/net/protocol.rs` (edited: `SNAPSHOT_*` constants), `crates/openstrike-core/tests/snapshot.rs` (new), `fuzz/fuzz_targets/fuzz_decode_snapshot.rs` (new); bookkeeping: `crates/openstrike-core/src/net/mod.rs` (`pub mod snapshot;` + re-exports), `fuzz/Cargo.toml` (`[[bin]] fuzz_decode_snapshot`), `.github/workflows/ci.yml` (60 s fuzz step, `snapshot` in the Miri matrix); repo bookkeeping: `VERSION` `0.0.57`, `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, `GUIDE_VERSION` `3.10.27`; guide bookkeeping: `VERSION` `3.10.27`, `CHANGELOG.md`, `02_TAREAS.md`, `03_CODIGO_MAP.md`, `multiplayer/04_SNAPSHOTS_PREDICCION.md`, `docs/guide/*`, this card.
 
 **Implementation**
@@ -119,7 +119,7 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 - `cargo test -p openstrike-core --locked --lib net::snapshot`: 3 passed.
 - `cargo test -p openstrike-core --locked --release --test no_alloc`: 7 passed.
 - `cargo clippy -p openstrike-core --all-targets --locked -- -D warnings`: clean (manifest warnings only); `rustfmt --check` on the touched files: clean.
-- Miri, Linux/Windows CI and `fuzz-smoke` (`fuzz_decode_snapshot` 60 s): see the CI run.
+- Miri (including the `snapshot` matrix job), Linux/Windows CI and `fuzz-smoke` (`fuzz_decode_snapshot` 60 s): green in CI run `50192498130`.
 
 **Acceptance criteria**
 - [x] Header exactly 15 B with the 8 fields — `header_is_exactly_15_bytes_with_eight_fields`.
@@ -129,7 +129,7 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 - [x] Each client receives a packet with its own `lastInputTick` — `each_client_receives_packet_with_its_own_last_input_tick`.
 - [x] Truncated, N > 10, duplicated id and NaN discarded without panic — `malformed_snapshots_are_discarded`; fuzz target `fuzz_decode_snapshot` (CI `fuzz-smoke`).
 - [x] No allocation per snapshot — `snapshot_path_allocates_nothing` (counting allocator) and `no_alloc`.
-- [x] Common Rust gates — clippy/rustfmt clean locally; Linux/Windows, win7-build and Miri on CI (pending).
+- [x] Common Rust gates — clippy/rustfmt clean locally; Linux/Windows, win7-build (import gate included) and Miri green in CI run `50192498130` (jobs `Lint (clippy)`, `Format (fmt)`, `Tests (Linux)`, `Tests (Windows)`, `Windows 7 Build`, `Miri (UB check) (snapshot)`).
 
 **Findings**
 - `core/src/net/mod.rs`, `fuzz/Cargo.toml` and `.github/workflows/ci.yml` are outside §7 (one-line module/re-export, bin entry, fuzz step and Miri matrix entry, same practice as earlier tasks).
