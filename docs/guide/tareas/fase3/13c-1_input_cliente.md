@@ -136,6 +136,9 @@ FINDINGS 1. Wiring the send into the app client loop is blocked: main.rs has no 
          call must be wired by a task allowed to touch those files.
          2. pub mod client_input + re-exports in core/src/net/mod.rs is one-line bookkeeping
          outside §7 (same pattern as 7b/13b-2/13b-3).
+         3. Red CI run 50196934174 failed only the Generate lockfile job: Cargo.lock still
+         listed the three workspace packages at 0.0.57 after the 0.0.58 bump. Cargo.lock was
+         updated to 0.0.58 (no dependency change) and the run repeated.
 NOT VERIFIED The end-to-end UDP send of PKT_INPUT from the app client loop (blocked above)
          and the manual 2-player test (belongs to 13e).
 VERSIONS: guide 3.10.28 · repo 0.0.58+<pending> · builds-layout 1
