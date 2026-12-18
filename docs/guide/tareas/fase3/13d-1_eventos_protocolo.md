@@ -100,8 +100,10 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 
 ```text
 RESULT  13d-1 — done
-COMMITS  (to record)
-CI       (to record)
+COMMITS  5befba6
+CI       50318176482 green (all 45 jobs, including fmt, clippy, Tests Linux/Windows,
+         no_alloc, Miri with events, fuzz-smoke with the 60 s fuzz_decode_event run,
+         Windows 7 Build and Wine smoke)
 FILES    crates/openstrike-core/src/net/events.rs (new)
          crates/openstrike-core/tests/events.rs (new)
          crates/openstrike-core/src/net/protocol.rs (EVENT_* constants)
@@ -146,13 +148,15 @@ CRITERIA
     evidence: test events_use_reliable_channel_zero (EVENT_CHANNEL 0,
     PacketType::Event.channel() 0, is_realtime false, Event::channel() 0); the send
     path is openstrike-net `send_reliable` on channel 0 (`PacketType::Event`)
-[ ] 7. The fuzz target runs 60 s without a panic
-    not verified: no CI run yet (fuzz_decode_event with 4 corpus seeds, 60 s step in
-    fuzz-smoke)
-[ ] 8. Common Rust gates
-    local clippy/rustfmt green; no unsafe in core (forbid); no_alloc test green
-    (7 passed); events_allocate_nothing (1,000 cycles, 0 allocations); CI run, Linux
-    and Windows tests, Windows 7 build and Miri not verified yet (no CI run)
+[x] 7. The fuzz target runs 60 s without a panic
+    evidence: CI run 50318176482, fuzz-smoke job, step "Fuzz the event codec and
+    window for 60 s" (cargo fuzz run fuzz_decode_event -- -max_total_time=60) green;
+    4 corpus seeds (valid_fire, valid_reload, truncated_header, unknown_event)
+[x] 8. Common Rust gates
+    evidence: local clippy/rustfmt green; CI run 50318176482 green in all 45 jobs
+    (Tests Linux/Windows, Windows 7 Build and Wine smoke, Miri with events); no
+    unsafe in core (forbid); no_alloc test green (7 passed); events_allocate_nothing
+    (1,000 cycles, 0 allocations)
 FINDINGS 1. `pub mod events;` + re-exports in core/src/net/mod.rs, the [[bin]]
          fuzz_decode_event entry in fuzz/Cargo.toml, its corpus, its 60 s step in
          ci.yml and the `events` entry in the Miri matrix are bookkeeping outside §7
@@ -166,10 +170,10 @@ FINDINGS 1. `pub mod events;` + re-exports in core/src/net/mod.rs, the [[bin]]
          4. The window receiver (EventWindows) is the core API; wiring it into the
          host loop and the app loop (main.rs, ui/multiplayer_screen.rs) is outside
          §7 and stays with 13d-2/13e.
-NOT VERIFIED Local Miri and the 60 s fuzz run (run in CI), the 2-player manual test
-          (belongs to 13e), and the Windows 7 build (CI).
-VERSIONS: guide 3.10.31 · repo 0.0.61 · builds-layout 1
-BUILD    (to record)
+NOT VERIFIED The 2-player manual test (belongs to 13e); local Miri was not run (CI
+          Miri jobs cover the events binary and the lib).
+VERSIONS: guide 3.10.31 · repo 0.0.61+5befba6 · builds-layout 1
+BUILD    C:/Users/A/Proyectos/openstrike-juego/v0.0.61_2026-12-18_run-50318176482
 NEXT     13d-2 (host validation, needs 13d-1 ✅, 13b-2 ✅, 8c ✅, 8d ✅ and 10c ✅) —
          do not start it
 ```
