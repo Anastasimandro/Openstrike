@@ -1,5 +1,28 @@
 # CHANGELOG
 
+## [0.0.60] — 2026-12-18
+- `13c-3`: reconciliation. New `core/src/net/reconcile.rs`: pure `decide(prediction,
+  header, local_state) -> ReconcileDecision` implements the decision table of
+  `multiplayer/04` §6 (`Waiting` for `lastInputTick == 0`, `Discarded` for a future
+  `lastInputTick` or invalid header/local state, `NoHistory`, `Ignore { error }` below
+  `RECONCILE_THRESHOLD` 1.0 u and `Resimulate { error }` at or above it). `Reconciler`
+  wraps the 128-tick `Prediction` ring of `13c-2` and `ReconcileCounters`
+  (`corrections` = re-simulations plus snaps, `snaps`, `ignored`, `discarded`,
+  `errors`, `mean_error`, `max_error`). An error ≥ 1.0 u starts from the host position,
+  velocity and flags at `lastInputTick` (internal timers from the predicted player,
+  since the 31 B snapshot does not carry them) and re-simulates the stored inputs to
+  the current tick (`phys_input_from_cmd` + `PhysPlayer::tick` at `TICK_DT`, wrapping
+  ticks supported); a missing input or failed replay snaps to the host state without
+  smoothing. A successful correction rebuilds the ring (except when a held jump edge
+  cannot be reproduced by a fresh `Prediction`). Tests: 12 in `core/tests/reconcile.rs`
+  (micro-error ignored, threshold, replay convergence, `lastInputTick == 0`,
+  future/invalid discards, no-history and overwritten-history snap, missing-input snap,
+  counter sequence, `u32` wrap across replay, simulated host/client pair with injected
+  loss and reordering converging, 1,000 cycles at 0 allocations) and 3 unit tests in
+  `reconcile.rs`. One-line bookkeeping outside §7: `pub mod reconcile;` + re-exports
+  in `core/src/net/mod.rs` and the `reconcile` entry in the Miri matrix of `ci.yml`.
+  No value of `06`, invariant, tick rate or frequency moved.
+
 ## [0.0.59] — 2026-12-18
 - `13c-2`: local prediction. New `core/src/net/predict.rs`: `Prediction` keeps the local
   `PhysPlayer` and a fixed 128-entry ring of `PredictionEntry { tick, pos, vel, input }`

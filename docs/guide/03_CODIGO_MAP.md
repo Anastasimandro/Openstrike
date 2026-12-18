@@ -149,6 +149,7 @@ Openstrike/
 | `core/src/net/snapshot.rs` (`SnapshotHeader`, `PlayerState`, `Snapshot`, `SnapshotHistory`, `build_snapshot`, `SnapshotScheduler`, `SnapshotError`, `SnapshotPhase`), `core/src/net/protocol.rs` (`SNAPSHOT_*` constants), `core/tests/snapshot.rs`, `fuzz/fuzz_targets/fuzz_decode_snapshot.rs` | ✅ created / edited | `13b-3` |
 | `core/src/net/client_input.rs` (`InputClock`, `ClientInput`, `LocalInput`, `ClientInputError`, 128-entry prediction ring, 30 Hz send schedule), `core/src/net/protocol.rs` (`INPUT_RATE_HZ`, `INPUT_ANGLE_SCALE`, `encode_yaw_x100`, `encode_pitch_x100`), `core/tests/client_input.rs` | ✅ created / edited | `13c-1` |
 | `core/src/net/predict.rs` (`Prediction`, `PredictionEntry`, `PredictionError`, `phys_input_from_cmd`, 128-entry `{ tick, pos, vel, input }` ring), `core/tests/predict.rs` | ✅ created | `13c-2` |
+| `core/src/net/reconcile.rs` (`Reconciler`, `decide`, `ReconcileDecision`, `ReconcileAction`, `ReconcileOutcome`, `ReconcileCounters`, 1.0 u threshold, replay/snap), `core/tests/reconcile.rs` | ✅ created | `13c-3` |
 
 ### M-3 — core foundations (implemented, repo `0.0.5`, 2026-12-04)
 
@@ -570,6 +571,23 @@ Openstrike/
 | Not covered | Snapshots (`13b-3`), client input and prediction (`13c-*`), events (`13d-*`), lag compensation, host local input (does not use the network queue) |
 | Deviations / findings | `pub mod input_queue;` + re-exports in `core/src/net/mod.rs`, the `[[bin]] fuzz_decode_input` entry in `fuzz/Cargo.toml`, its 60 s step in `ci.yml` and the `input_queue` entry in the Miri matrix are bookkeeping outside §7; the `session` integration test binary of `13b-1` is still missing from that matrix (finding of `13b-1`) |
 | Tests | 11 in `core/tests/input_queue.rs` (18 B packet layout/round trip and short/trailing/wrong-type rejection; NaN/Inf/wish > 1/reserved bits; ordered application on the next tick; duplicate, late, `FarAhead` and the `u32` wrap; 8-entry bound; 60/s rate limit and reset; 4-tick repeat, starvation and restart; no-wait host; malformed packets; slot reset; 1,000 cycles at 0 allocations), 3 unit tests in `input_queue.rs`; fuzz target `fuzz_decode_input` |
+
+### 13c-3 — Reconciliation (implemented, repo `0.0.60`, 2026-12-18)
+
+| Item | Real API / value |
+|---|---|
+| `core::net::reconcile` constant | `RECONCILE_THRESHOLD` 1.0 (`06_REFERENCIA_GAME.md`: error below 1.0 u ignored, at or above corrected) |
+| `ReconcileAction` | `Waiting` (`lastInputTick == 0`), `Discarded` (future `lastInputTick` or invalid header/state), `Ignored` (error < 1.0 u), `Corrected` (re-simulated from the host checkpoint), `Snapped` (no history or failed replay) |
+| `ReconcileDecision` | `Waiting`, `Discarded`, `NoHistory`, `Ignore { error: f32 }`, `Resimulate { error: f32 }`; returned by the pure decision table |
+| `decide` | `decide(prediction: &Prediction, header: &SnapshotHeader, local_state: &PlayerState) -> ReconcileDecision`: validates header and state, `lastInputTick == 0` waits, future relative to `server_tick` or to `prediction.last_tick()` is discarded, missing ring entry is `NoHistory`, otherwise `distance(predicted_entry.pos, local_state.pos)` picks `Ignore` (< 1.0) or `Resimulate` (>= 1.0); no map needed and no side effects |
+| `ReconcileCounters` | `Copy` struct `{ corrections, snaps, ignored, discarded, errors: u32, mean_error, max_error: f32 }`: `corrections` counts re-simulations plus snaps; `snaps` is the subset that snapped; `errors` counts measured errors (a snap without history has none); `mean_error` is the running `f32` mean and `max_error` the maximum |
+| `ReconcileOutcome` | `Copy` struct `{ action: ReconcileAction, tick: u32, error: Option<f32>, replayed: u32, player: PhysPlayer }` |
+| `Reconciler` | `new(Prediction)` / `at(Vec3)` / `default()`, `prediction()`, `player()`, `pos()`, `vel()`, `last_tick()`, `counters()`, `predict(cmd, &Map, &Broadphase) -> Result<PredictionEntry, PredictionError>` (delegates to `Prediction`), `reconcile(&SnapshotHeader, &PlayerState, &Map, &Broadphase) -> ReconcileOutcome` |
+| Replay and snap | Error >= 1.0 u replays stored inputs `lastInputTick + 1 ..= last_tick` with `phys_input_from_cmd` + `PhysPlayer::tick` at `TICK_DT` from the host position/velocity/flags (internal timers copied from the predicted template because the 31 B state does not carry them); a missing/invalid input or non-finite state snaps. Snap sets the host position and velocity without smoothing and resets the ring. A successful correction rebuilds the ring unless a held jump edge cannot be reproduced by a fresh `Prediction` (then the accurate state is kept in a fresh ring) |
+| Behaviour | Reconciliation runs when a snapshot is received (20 Hz), not every frame; only the local player is corrected, no world rewind, no interpolation, no gameplay value changed; no allocation (0 over 1,000 cycles), no `unsafe` |
+| Not covered | App loop/socket wiring (`main.rs`, `openstrike-net` and `ui/multiplayer_screen.rs` outside §7; belongs to `13e`), interpolation (`14b-1`), lag compensation, changing the 31 B snapshot format |
+| Deviations / findings | `pub mod reconcile;` + re-exports in `core/src/net/mod.rs` and the `reconcile` entry in the Miri matrix of `ci.yml` are one-line bookkeeping outside §7; `Prediction` has no setter for the corrected player, so a correction creates a rebuilt ring (or a fresh ring when the jump edge cannot be reproduced) and a snap resets it; the 31 B snapshot does not carry `ticks_on_ground`, `coyote_ticks`, `jump_buffer_ticks` or `crouch_transition`, so replay starts from the predicted player's timers |
+| Tests | 12 in `core/tests/reconcile.rs` (error < 1.0 u ignored with bits unchanged; error >= 1.0 u corrects; replay 6 ticks from the checkpoint matching the host bit for bit and next snapshot ignored; `lastInputTick == 0` waits; future/invalid state discarded; no-history and overwritten-history snap; missing-input replay snap; counter sequence; `u32` wrap across replay; simulated host/client pair with injected loss and reordering converges; 0 allocations), 3 unit tests in `reconcile.rs` |
 
 ### 13c-2 — Local prediction (implemented, repo `0.0.59`, 2026-12-18)
 

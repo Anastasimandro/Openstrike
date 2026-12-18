@@ -164,6 +164,16 @@ When a snapshot is received:
 - Reconciliation happens when a snapshot is received, not every frame.
 - The world is not rewound: only the local player.
 
+Implementation (`13c-3`, `core/src/net/reconcile.rs`): the pure `decide`
+function is this table; `Reconciler` wraps the 128-tick `Prediction` ring and
+the counters (`corrections` = re-simulations plus snaps, `snaps`, `ignored`,
+`discarded`, `errors`, `mean_error`, `max_error`; a snap without history has no
+error sample). A future `lastInputTick` (relative to `server_tick` or to the
+last predicted tick) and an invalid header/local state are discarded. The 31 B
+state carries position, velocity and flags only, so replay starts from the
+predicted player's internal timers with the host position, velocity and flags.
+A correction rebuilds the ring; a snap resets it without smoothing.
+
 ## 7. Remote interpolation
 
 - The client keeps **2–3 snapshots** per remote player in a fixed array.

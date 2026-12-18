@@ -25,6 +25,7 @@ pub mod client_input;
 pub mod input_queue;
 pub mod predict;
 pub mod protocol;
+pub mod reconcile;
 pub mod session;
 pub mod snapshot;
 pub mod wire;
@@ -36,6 +37,10 @@ pub use input_queue::{
 };
 pub use predict::{
     phys_input_from_cmd, Prediction, PredictionEntry, PredictionError, PREDICTION_HISTORY_LEN,
+};
+pub use reconcile::{
+    decide, ReconcileAction, ReconcileCounters, ReconcileDecision, ReconcileOutcome, Reconciler,
+    RECONCILE_THRESHOLD,
 };
 pub use session::{
     Session, SessionError, SessionEvent, SessionEventKind, SessionPlayer, HOST_SLOT, MAX_PLAYERS,

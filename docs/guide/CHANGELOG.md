@@ -2,6 +2,15 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.30] — 2026-12-18
+- `13c-3` recorded as done (repo `0.0.60`): board row ✅ with its note
+  (reconciliation: pure `decide` table, `Reconciler` with the 128-tick prediction ring
+  and counters, 1.0 u threshold, replay from the host checkpoint, snap without history
+  or failed replay, future/invalid discarded, simulated loss and reordering converges;
+  the `13c-3` table in `03_CODIGO_MAP.md`, the implementation note in `multiplayer/04`
+  and the Result of the card). No value of `06`, invariant, tick rate or frequency
+  moved.
+
 ## [3.10.29] — 2026-12-18
 - `13c-2` recorded as done (repo `0.0.59`): board row ✅ with its note (local prediction:
   `Prediction` runs the 64 Hz `pmove::tick` with the `InputCmd` of `13c-1`, fixed 128-entry

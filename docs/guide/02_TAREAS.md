@@ -762,7 +762,7 @@ Rules:
 | `13b-3` | Snapshots and `lastInputTick` | `13b-2`, `D-15` | ✅ | `tareas/fase3/13b-3_snapshots.md` |
 | `13c-1` | Client input | `13a-3` | ✅ | `tareas/fase3/13c-1_input_cliente.md` |
 | `13c-2` | Local prediction | `13c-1`, `13b-2`, `M-6` | ✅ | `tareas/fase3/13c-2_prediccion.md` |
-| `13c-3` | Reconciliation | `13c-2`, `13b-3` | ⬜ | `tareas/fase3/13c-3_reconciliacion.md` |
+| `13c-3` | Reconciliation | `13c-2`, `13b-3` | ✅ | `tareas/fase3/13c-3_reconciliacion.md` |
 | `13d-1` | Event protocol | `13a-3`, `13b-1` | ⬜ | `tareas/fase3/13d-1_eventos_protocolo.md` |
 | `13d-2` | Host validation | `13d-1`, `13b-2`, `8c`, `8d`, `10c` | ⬜ | `tareas/fase3/13d-2_validacion_host.md` |
 | `13e` | LAN vertical slice, 2 players | `13c-3`, `13d-2`, `14a` | ⬜ | `tareas/fase3/13e_vertical_lan.md` |
@@ -772,6 +772,29 @@ Rules:
 | `14b-2` | MD2 models | `14b-1` | ⬜ | `tareas/fase3/14b-2_modelos_md2.md` |
 | `15` | Spectator | `13e`, `10a`, `8e` | ⬜ | `tareas/fase3/15_espectador.md` |
 
+> **2026-12-18 — `13c-3` done (guide 3.10.30, repo `0.0.60`, twenty-eighth unit of `D-49`).**
+> Reconciliation. New `core/src/net/reconcile.rs`: pure `decide(prediction, header,
+> local_state) -> ReconcileDecision` implements the decision table of `multiplayer/04` §6
+> (`Waiting` for `lastInputTick == 0`, `Discarded` for a future `lastInputTick` or invalid
+> header/local state, `NoHistory`, `Ignore { error }` below `RECONCILE_THRESHOLD` 1.0 u
+> and `Resimulate { error }` at or above it). `Reconciler` wraps the 128-tick
+> `Prediction` ring of `13c-2` and `ReconcileCounters` (`corrections` = re-simulations
+> plus snaps, `snaps`, `ignored`, `discarded`, `errors`, `mean_error`, `max_error`); an
+> error ≥ 1.0 u starts from the host position, velocity and flags at `lastInputTick`
+> (internal timers from the predicted player, because the 31 B snapshot does not carry
+> them) and re-simulates the stored inputs to the current tick with wrapping tick
+> arithmetic; a missing input or failed replay snaps to the host state without
+> smoothing. A successful correction rebuilds the ring; the `u32` wrap is covered.
+> Tests: 12 in `core/tests/reconcile.rs` (micro-error ignored, threshold, replay
+> convergence, `lastInputTick == 0`, future/invalid discards, no-history and
+> overwritten-history snap, missing-input snap, counters sequence, `u32` wrap, simulated
+> host/client pair with injected loss and reordering converges, 0 allocations) and 3
+> unit tests in `reconcile.rs`. One-line bookkeeping outside §7: `pub mod reconcile;` +
+> re-exports in `core/src/net/mod.rs` and the `reconcile` entry in the Miri matrix of
+> `ci.yml`, recorded in the card Result. No value of `06`, invariant, tick rate or
+> frequency moved. Next startable unit in board order is `13d-1` (event protocol, needs
+> `13a-3` ✅ and `13b-1` ✅).
+>
 > **2026-12-18 — `13c-2` done (guide 3.10.29, repo `0.0.59`, twenty-seventh unit of `D-49`).**
 > Local prediction. New `core/src/net/predict.rs`: `Prediction` keeps the local `PhysPlayer`
 > and a fixed 128-entry ring of `PredictionEntry { tick, pos, vel, input }`; `predict(cmd, map,
