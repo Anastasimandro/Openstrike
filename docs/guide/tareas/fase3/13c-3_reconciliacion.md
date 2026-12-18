@@ -97,8 +97,9 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 
 ```text
 RESULT  13c-3 — done
-COMMITS  (to record)
-CI       (to record)
+COMMITS  683b754
+CI       50261962969 green (all 44 jobs, including fmt, clippy, Tests Linux/Windows,
+         no_alloc, Miri with reconcile, Windows 7 Build and Wine smoke)
 FILES    crates/openstrike-core/src/net/reconcile.rs (new)
          crates/openstrike-core/tests/reconcile.rs (new)
          crates/openstrike-core/src/net/mod.rs (module + re-exports, bookkeeping outside §7)
@@ -132,8 +133,9 @@ CRITERIA
     evidence: test counters_match_the_exercised_branches (ignored 2, corrections 2,
     snaps 1, discarded 1, errors 3, mean 1.0, max 2.0) and the other tests
 [x] 7. Common Rust gates
-    evidence: local clippy/rustfmt green; CI run (to record) green; no unsafe in core
-    (forbid); no_alloc test green (7 passed); simulated loss/reordering test
+    evidence: local clippy/rustfmt green; CI run 50261962969 green in all 44 jobs, Windows 7
+    Build and Wine smoke included; no unsafe in core (forbid); no_alloc test green
+    (7 passed); simulated loss/reordering test
     host_client_pair_with_loss_and_reordering_converges; reconciliation_allocates_nothing
     (1,000 cycles, 0 allocations)
 FINDINGS 1. pub mod reconcile + re-exports in core/src/net/mod.rs and the reconcile entry in
@@ -156,8 +158,8 @@ FINDINGS 1. pub mod reconcile + re-exports in core/src/net/mod.rs and the reconc
          offline demo does not reconcile yet.
 NOT VERIFIED End-to-end reconciliation inside the app loop (main.rs outside §7), the
          2-player manual test (belongs to 13e), and local Miri (runs in CI).
-VERSIONS: guide 3.10.30 · repo 0.0.60 · builds-layout 1
-BUILD    (to record)
+VERSIONS: guide 3.10.30 · repo 0.0.60+683b754 · builds-layout 1
+BUILD    C:/Users/A/Proyectos/openstrike-juego/v0.0.60_2026-12-18_run-50261962969
 NEXT     13d-1 (event protocol, needs 13a-3 ✅ and 13b-1 ✅) — do not start it
 ```
 
