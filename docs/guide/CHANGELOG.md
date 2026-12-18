@@ -2,6 +2,13 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.28] — 2026-12-18
+- `13c-1` recorded as done (repo `0.0.58`): board row ✅ with its note (client input:
+  `InputClock` 30 Hz accumulator, `ClientInput` with connected gate, `LocalInput` and
+  18 B `PKT_INPUT` encoding, 128-entry prediction ring, `u32` wrapping tick, angle
+  ×100 helpers; the `13c-1` table in `03_CODIGO_MAP.md` and the Result of the card).
+  No value of `06`, invariant, tick rate or frequency moved.
+
 ## [3.10.27] — 2026-12-18
 - `13b-3` recorded as done (repo `0.0.57`): board row ✅ with its note (snapshots and
   `lastInputTick`: 15 B feedback header, 31 B player state, `15 + N * 31` payload, 128-tick

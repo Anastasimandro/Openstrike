@@ -103,6 +103,11 @@ pub const INPUT_FLAG_RELOAD: u8 = 1 << 4;
 pub const INPUT_FLAG_USE: u8 = 1 << 5;
 /// Reserved bits 6 and 7 of `InputCmd::flags`; must be 0.
 pub const INPUT_FLAG_RESERVED_MASK: u8 = 0b1100_0000;
+/// Send rate of `PKT_INPUT` in hertz (`06_REFERENCIA_GAME.md`: 30 Hz).
+pub const INPUT_RATE_HZ: u32 = 30;
+/// Scale of `yaw` and `pitch` on the wire: degrees ×100
+/// (`06_REFERENCIA_GAME.md`).
+pub const INPUT_ANGLE_SCALE: f32 = 100.0;
 /// Minimum wire length of `PKT_EVENTO`: the 8 B header (`03_INPUT_Y_EVENTOS.md` §6).
 pub const EVENT_MIN_LEN: usize = 8;
 
@@ -459,6 +464,52 @@ impl ConnectionReply {
             status,
             assigned_slot,
         })
+    }
+}
+
+/// Encodes a yaw angle in degrees as the `i16` ×100 of `InputCmd`.
+///
+/// The angle wraps into [-180, 180) so every direction fits in `i16`; a
+/// non-finite value becomes 0.
+#[inline]
+#[must_use]
+// Do not fuse the multiply-add: FMA rounds differently between targets and
+// the wire encoding must be bit-identical (`12_TRAMPAS_CONOCIDAS` §4).
+#[allow(clippy::suboptimal_flops)]
+pub fn encode_yaw_x100(degrees: f32) -> i16 {
+    if !degrees.is_finite() {
+        return 0;
+    }
+    let turns = libm::floorf((degrees + 180.0) / 360.0);
+    let wrapped = degrees - 360.0 * turns;
+    encode_scaled_x100(wrapped)
+}
+
+/// Encodes a pitch angle in degrees as the `i16` ×100 of `InputCmd`.
+///
+/// The value is clamped to the `i16` range; a non-finite value becomes 0.
+#[inline]
+#[must_use]
+pub fn encode_pitch_x100(degrees: f32) -> i16 {
+    if !degrees.is_finite() {
+        return 0;
+    }
+    encode_scaled_x100(degrees)
+}
+
+#[inline]
+fn encode_scaled_x100(degrees: f32) -> i16 {
+    let scaled = libm::roundf(degrees * INPUT_ANGLE_SCALE);
+    if scaled >= f32::from(i16::MAX) {
+        i16::MAX
+    } else if scaled <= f32::from(i16::MIN) {
+        i16::MIN
+    } else {
+        // Bounds checked above: the value fits in `i16` and `roundf` left no
+        // fraction.
+        #[allow(clippy::cast_possible_truncation)]
+        let value = scaled as i16;
+        value
     }
 }
 

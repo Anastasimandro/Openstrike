@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## [0.0.58] — 2026-12-18
+- `13c-1`: client input. `core/src/net/protocol.rs` adds `INPUT_RATE_HZ` 30,
+  `INPUT_ANGLE_SCALE` 100 and the ×100 helpers `encode_yaw_x100` (wraps into [-180, 180))
+  and `encode_pitch_x100` (clamps to `i16`). New `core/src/net/client_input.rs`: `InputClock`
+  (exact 30 Hz accumulator driven by injected microseconds: 300 sends over 10 s, no drift,
+  no `f64`), `LocalInput`, `ClientInput` (connected gate, monotonic `u32` local tick with
+  wrap, 128-entry prediction ring, `poll` builds `InputCmd` / encodes 18 B `PKT_INPUT` with
+  type `0x02` / stores the copy / counts the send, `history_at`, `last_sent`,
+  `sent_commands`, `pending_sends`) and `ClientInputError`. Channel 1 stays sequenced
+  unreliable through `Transport::send_realtime`. Finding: the app client loop cannot reach
+  the private `ClientSession` of `ui/multiplayer_screen.rs` (not in §7), so the socket send
+  stays for a task allowed to touch that file. One-line bookkeeping outside §7:
+  `pub mod client_input;` + re-exports in `core/src/net/mod.rs`. Tests: 10 in
+  `core/tests/client_input.rs` (including 300 sends over 10 s, 18 B round trip, stored copy
+  equals sent, tick wrap, ring eviction, invalid input, angles, 0 allocations) and 4 unit
+  tests in `client_input.rs`. No value of `06`, invariant, tick rate or frequency moved.
+
 ## [0.0.57] — 2026-12-18
 - `13b-3`: snapshots and `lastInputTick`. `core/src/net/protocol.rs` adds the snapshot
   constants (`SNAPSHOT_HEADER_LEN` 15, `SNAPSHOT_PLAYER_LEN` 31, `SNAPSHOT_MAX_PLAYERS` 10,

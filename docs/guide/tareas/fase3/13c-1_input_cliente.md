@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `13c-1` · Phase 3 · Status: ⬜ pending
+- ID: `13c-1` · Phase 3 · Status: ✅ implemented (2026-12-18, repo `0.0.58`)
 - File: `tareas/fase3/13c-1_input_cliente.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -91,4 +91,55 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+
+## 16. Result
+
+```text
+RESULT  13c-1 — done in core; app send wiring blocked (finding)
+COMMITS  <pending>
+CI       <pending>
+FILES    crates/openstrike-core/src/net/client_input.rs (new)
+         crates/openstrike-core/src/net/protocol.rs (INPUT_RATE_HZ, INPUT_ANGLE_SCALE,
+         encode_yaw_x100, encode_pitch_x100)
+         crates/openstrike-core/src/net/mod.rs (module + re-exports, bookkeeping outside §7)
+         crates/openstrike-core/tests/client_input.rs (new)
+         VERSION, Cargo.toml, CHANGELOG.md, GUIDE_VERSION, VERSION (guide), CHANGELOG.md (guide)
+         02_TAREAS.md, 03_CODIGO_MAP.md, tareas/fase3/13c-1_input_cliente.md and docs/guide copies
+TESTS    cargo clippy -p openstrike-core --all-targets --locked -- -D warnings (local:
+         green on x86_64-pc-windows-gnu nightly-2026-10-14)
+         cargo test -p openstrike-core --locked --test client_input (10 passed)
+         cargo test -p openstrike-core --locked --test input_queue --test no_alloc (11 + 7 passed)
+         cargo test -p openstrike-core --locked --lib (144 passed, 4 new client_input unit tests)
+CRITERIA
+[x] 1. About 30 commands per second are sent, not one per frame
+    evidence: tests thirty_hertz_over_ten_seconds_is_three_hundred_commands
+    (300 sends over 10 s in 1 ms steps and at 16 ms frames) and 4 InputClock unit tests
+[x] 2. The packet measures 18 B (1 + 17)
+    evidence: test packet_is_eighteen_bytes_round_trips_and_matches_the_stored_copy
+[x] 3. Channel 1, sequenced unreliable
+    evidence: PacketType::Input.channel() == CHANNEL_REALTIME == 1 in the same test;
+    the transport API send_realtime already sends channel 1 sequenced unreliable
+[x] 4. The local tick advances and supports the wrap
+    evidence: test local_tick_advances_and_wraps_with_u32 (u32::MAX -> 0 with history on both sides)
+[x] 5. No input is sent without a connection
+    evidence: test no_input_is_sent_without_a_connection and unit test disconnected_sender_ignores_poll
+[x] 6. The stored copy equals what was sent
+    evidence: test packet_is_eighteen_bytes_round_trips_and_matches_the_stored_copy
+    (history_at == last_sent == decode_packet, byte-for-byte re-encode)
+[x] 7. Common Rust gates
+    evidence: local clippy/rustfmt green; CI run <pending>; no unsafe in core (forbid);
+    no_alloc test green
+FINDINGS 1. Wiring the send into the app client loop is blocked: main.rs has no access to
+         the private ClientSession owned by ui/multiplayer_screen.rs, and neither that file
+         nor openstrike-net (ClientSession has no send API) is in §7. The core module
+         enforces the connected gate and produces the 18 B packet; the Transport::send_realtime
+         call must be wired by a task allowed to touch those files.
+         2. pub mod client_input + re-exports in core/src/net/mod.rs is one-line bookkeeping
+         outside §7 (same pattern as 7b/13b-2/13b-3).
+NOT VERIFIED The end-to-end UDP send of PKT_INPUT from the app client loop (blocked above)
+         and the manual 2-player test (belongs to 13e).
+VERSIONS: guide 3.10.28 · repo 0.0.58+<pending> · builds-layout 1
+BUILD    <pending>
+NEXT     13c-2 (local prediction, needs 13c-1, 13b-2 and M-6, all ✅) — do not start it
+```
 

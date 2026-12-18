@@ -21,12 +21,14 @@
 //! [`wire`](crate::net::wire) holds the bounds-checked `Reader`/`Writer` pair
 //! and [`WireError`](crate::net::wire::WireError).
 
+pub mod client_input;
 pub mod input_queue;
 pub mod protocol;
 pub mod session;
 pub mod snapshot;
 pub mod wire;
 
+pub use client_input::{ClientInput, ClientInputError, InputClock, LocalInput, INPUT_HISTORY_LEN};
 pub use input_queue::{
     AppliedInput, InputCounters, InputQueues, InputReject, INPUT_MAX_AHEAD, INPUT_QUEUE_CAPACITY,
     INPUT_RATE_MAX, INPUT_RATE_WINDOW_TICKS, INPUT_REPEAT_TICKS,

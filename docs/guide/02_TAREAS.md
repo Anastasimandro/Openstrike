@@ -760,7 +760,7 @@ Rules:
 | `13b-1` | Session, slots and join/leave | `13a-2`, `M-4` | ✅ | `tareas/fase3/13b-1_sesion_slots.md` |
 | `13b-2` | Input queue and application | `13a-3`, `13b-1` | ✅ | `tareas/fase3/13b-2_cola_input.md` |
 | `13b-3` | Snapshots and `lastInputTick` | `13b-2`, `D-15` | ✅ | `tareas/fase3/13b-3_snapshots.md` |
-| `13c-1` | Client input | `13a-3` | ⬜ | `tareas/fase3/13c-1_input_cliente.md` |
+| `13c-1` | Client input | `13a-3` | ✅ | `tareas/fase3/13c-1_input_cliente.md` |
 | `13c-2` | Local prediction | `13c-1`, `13b-2`, `M-6` | ⬜ | `tareas/fase3/13c-2_prediccion.md` |
 | `13c-3` | Reconciliation | `13c-2`, `13b-3` | ⬜ | `tareas/fase3/13c-3_reconciliacion.md` |
 | `13d-1` | Event protocol | `13a-3`, `13b-1` | ⬜ | `tareas/fase3/13d-1_eventos_protocolo.md` |
@@ -817,6 +817,28 @@ Rules:
 > stays with `openstrike-net` (`send_realtime`) and the host loop. No value of `06`,
 > invariant, tick rate or frequency moved. Next startable unit in board order is `13c-1`
 > (client input, needs `13a-3` ✅).
+>
+> **2026-12-18 — `13c-1` done (guide 3.10.28, repo `0.0.58`, twenty-sixth unit of `D-49`).**
+> Client input. New `core/src/net/client_input.rs`: `InputClock` exact 30 Hz accumulator
+> driven by injected microseconds (300 commands over 10 s, no drift, no `f64`),
+> `LocalInput` (wish, angles in degrees, flags), `ClientInput` with `connected` gate
+> (nothing sent or buffered while disconnected), monotonic `u32` local tick with wrap,
+> `poll(dt_us, sample, &mut [u8; 18])` that builds the `InputCmd`, encodes the 18 B
+> `PKT_INPUT` (type `0x02`), stores the copy in the 128-entry prediction ring and
+> counts the send, `history_at`, `last_sent`, `sent_commands`, `pending_sends`, and
+> `ClientInputError` (`Invalid(InputError)`, `Wire(WireError)`). `core/src/net/protocol.rs`
+> adds `INPUT_RATE_HZ` 30, `INPUT_ANGLE_SCALE` 100 and the ×100 helpers
+> `encode_yaw_x100` (wraps into [-180, 180)) and `encode_pitch_x100` (clamps to `i16`).
+> Channel 1 stays `CHANNEL_REALTIME` (sequenced unreliable via `Transport::send_realtime`).
+> **Finding:** wiring the send into the app client loop is blocked: `main.rs` cannot reach
+> the private `ClientSession` inside `ui/multiplayer_screen.rs`, and neither that file nor
+> `openstrike-net` is in §7; the core API is ready for the 13c-2/13e wiring. Tests: 10 in
+> `core/tests/client_input.rs` (including 300 sends over 10 s, 18 B round trip, stored copy
+> equals sent, tick wrap, 128-entry ring, invalid input, angles, 0 allocations) and 4 unit
+> tests in `client_input.rs`. One-line bookkeeping outside §7: `pub mod client_input;` +
+> re-exports in `core/src/net/mod.rs`. No value of `06`, invariant, tick rate or frequency
+> moved. Next startable unit in board order is `13c-2` (local prediction, needs `13c-1` ✅,
+> `13b-2` ✅ and `M-6` ✅).
 >
 > **2026-12-17 — `13b-1` done (guide 3.10.25, repo `0.0.55`, twenty-third unit of `D-49`).**
 > Session, slots and join/leave. New `core/src/net/session.rs`: `SessionPlayer` (id, name,

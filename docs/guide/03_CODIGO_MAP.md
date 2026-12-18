@@ -46,7 +46,7 @@ Openstrike/
 │   │       ├── physics/{mod,pmove,collision,broadphase,log}.rs
 │   │       ├── weapons/{table,raycast,damage,recoil,reload,inventory}.rs   (phase 2)
 │   │       ├── game/{health,rounds,economy,bomb,grenades}.rs               (phase 2)
-│   │       ├── net/{protocol,session,input_queue,snapshot,events,predict,reconcile}.rs (phase 3)
+│   │       ├── net/{protocol,session,input_queue,snapshot,client_input,events,predict,reconcile}.rs (phase 3)
 │   │       ├── bots/…                                                       (phase 4)
 │   │       └── settings.rs, stats.rs
 │   ├── openstrike-net/         ← transport over `rusty_enet` (no SDL); created by 13a-1
@@ -147,6 +147,7 @@ Openstrike/
 | `core/src/net/session.rs` (`Session`, `SessionPlayer`, `SessionEvent`, slots 0–9, balanced teams, team spawns, fixed 16-event queue), `net/src/session_glue.rs` (`SessionGlue` host handshake ↔ session), `core/tests/session.rs` | ✅ created | `13b-1` |
 | `core/src/net/input_queue.rs` (`InputQueues`, `InputReject`, `InputCounters`, `AppliedInput`, 8-command queues, application and starvation), `core/src/net/protocol.rs` (`InputCmd` codec, `InputError`, `INPUT_FLAG_*`), `core/tests/input_queue.rs`, `fuzz/fuzz_targets/fuzz_decode_input.rs` | ✅ created / edited | `13b-2` |
 | `core/src/net/snapshot.rs` (`SnapshotHeader`, `PlayerState`, `Snapshot`, `SnapshotHistory`, `build_snapshot`, `SnapshotScheduler`, `SnapshotError`, `SnapshotPhase`), `core/src/net/protocol.rs` (`SNAPSHOT_*` constants), `core/tests/snapshot.rs`, `fuzz/fuzz_targets/fuzz_decode_snapshot.rs` | ✅ created / edited | `13b-3` |
+| `core/src/net/client_input.rs` (`InputClock`, `ClientInput`, `LocalInput`, `ClientInputError`, 128-entry prediction ring, 30 Hz send schedule), `core/src/net/protocol.rs` (`INPUT_RATE_HZ`, `INPUT_ANGLE_SCALE`, `encode_yaw_x100`, `encode_pitch_x100`), `core/tests/client_input.rs` | ✅ created / edited | `13c-1` |
 
 ### M-3 — core foundations (implemented, repo `0.0.5`, 2026-12-04)
 
@@ -568,6 +569,21 @@ Openstrike/
 | Not covered | Snapshots (`13b-3`), client input and prediction (`13c-*`), events (`13d-*`), lag compensation, host local input (does not use the network queue) |
 | Deviations / findings | `pub mod input_queue;` + re-exports in `core/src/net/mod.rs`, the `[[bin]] fuzz_decode_input` entry in `fuzz/Cargo.toml`, its 60 s step in `ci.yml` and the `input_queue` entry in the Miri matrix are bookkeeping outside §7; the `session` integration test binary of `13b-1` is still missing from that matrix (finding of `13b-1`) |
 | Tests | 11 in `core/tests/input_queue.rs` (18 B packet layout/round trip and short/trailing/wrong-type rejection; NaN/Inf/wish > 1/reserved bits; ordered application on the next tick; duplicate, late, `FarAhead` and the `u32` wrap; 8-entry bound; 60/s rate limit and reset; 4-tick repeat, starvation and restart; no-wait host; malformed packets; slot reset; 1,000 cycles at 0 allocations), 3 unit tests in `input_queue.rs`; fuzz target `fuzz_decode_input` |
+
+### 13c-1 — Client input (implemented, repo `0.0.58`, 2026-12-18)
+
+| Item | Real API / value |
+|---|---|
+| `core::net::protocol` input send helpers | `INPUT_RATE_HZ` 30, `INPUT_ANGLE_SCALE` 100.0; `encode_yaw_x100(f32) -> i16` (degrees ×100, wraps into [-180, 180), non-finite → 0), `encode_pitch_x100(f32) -> i16` (degrees ×100, clamps to `i16`, non-finite → 0) |
+| `core::net::client_input` constants | `INPUT_HISTORY_LEN` 128 (2 s at 64 Hz) |
+| `InputClock` | `new()`/`default()`, `reset()`, `advance_micros(dt_us: u64) -> u32` (exact rational 30 Hz accumulator: 300 sends over 10 s with no drift); phase kept internally |
+| `LocalInput` | `Copy` struct `{ wish_x: f32, wish_z: f32, yaw_degrees: f32, pitch_degrees: f32, flags: u8 }` |
+| `ClientInput` | `new()`/`default()`, `starting_at(tick)`, `local_tick()`, `advance_local_tick() -> u32` (wrapping), `set_connected(bool)` (clears clock/pending when leaving), `is_connected()`, `sent_commands()`, `pending_sends()`, `last_sent()`, `history_len()`, `history_at(tick) -> Option<InputCmd>`, `poll(dt_us, sample, &mut [u8; 18]) -> Result<Option<InputCmd>, ClientInputError>` (connected gate; advances 30 Hz clock; validates; encodes 18 B `PKT_INPUT` with type `0x02`; stores the exact sent command in the ring; at most one packet per call, owed sends drain on later calls with `dt_us == 0`) |
+| `ClientInputError` | `Invalid(InputError)`, `Wire(WireError)`; `Display`, `Error`, `From<InputError>`, `From<WireError>` |
+| Transport | `PKT_INPUT` channel 1 (`CHANNEL_REALTIME`, sequenced unreliable via `Transport::send_realtime`), 18 B = 1 + 17 B; no send without connection |
+| Not covered | Socket send wiring in the app client loop (`main.rs` / `ui/multiplayer_screen.rs` / `openstrike-net` are not in §7; finding), prediction (`13c-2`), reconciliation (`13c-3`), discrete events (`13d-1`) |
+| Deviations / findings | `pub mod client_input;` + re-exports in `core/src/net/mod.rs` are one-line bookkeeping outside §7; the app client loop cannot reach the private `ClientSession` of `MultiplayerScreen` (no send API), so the actual `Transport::send_realtime` call stays for a task allowed to touch those files (the server side already accepts 18 B `PKT_INPUT` on channel 1) |
+| Tests | 10 in `core/tests/client_input.rs` (18 B packet, type 0x02, round trip and stored copy equals sent; 30 Hz over 10 s = 300 sends at two frame rates; no send without connection and no reconnect burst; local tick advance and `u32` wrap; 128-entry ring eviction; invalid input not sent or stored; all six flag bits; angle wrap/clamp; long-frame drain; 0 allocations over 1,000 cycles), 4 unit tests in `client_input.rs` |
 
 ### 13b-3 — Snapshots and `lastInputTick` (implemented, repo `0.0.57`, 2026-12-18)
 
