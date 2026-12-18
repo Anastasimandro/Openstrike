@@ -98,8 +98,9 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 
 ```text
 RESULT  13c-2 — done
-COMMITS  (to record)
-CI       (to record)
+COMMITS  47b5e84, 5262a28
+CI       50253131194 green (all 43 jobs, including fmt, clippy, Tests Linux/Windows,
+         no_alloc, Miri, Windows 7 Build and Wine smoke); red run 50251032577 recorded below
 FILES    crates/openstrike-core/src/net/predict.rs (new)
          crates/openstrike-core/tests/predict.rs (new)
          crates/openstrike-core/src/net/mod.rs (module + re-exports, bookkeeping outside §7)
@@ -132,8 +133,8 @@ CRITERIA
     evidence: test host_tick_over_the_same_inputs_is_bit_identical (128 ticks, pos/vel
     bits, on_ground and crouch_height equal every tick) and H-19 hash 0xAAC8_B3A8_9597_99F8
 [x] 7. Common Rust gates
-    evidence: local clippy/rustfmt green; CI run (to record) green; no unsafe in core
-    (forbid); Windows 7 build job green (to record)
+    evidence: local clippy/rustfmt green; CI run 50253131194 green in all 43 jobs, Windows 7
+    Build and Wine smoke included; no unsafe in core (forbid); no_alloc test green
 FINDINGS 1. Red CI run 50251032577 failed only Miri (UB check) (predict): the test imported
          PredictionEntry only for a test gated with cfg(not(miri)), so Miri compiled the
          test binary with -D warnings and stopped on unused_imports. The test now runs
@@ -148,8 +149,8 @@ FINDINGS 1. Red CI run 50251032577 failed only Miri (UB check) (predict): the te
          the jump edge on the first tick it is set (needed to replay the stored inputs).
 NOT VERIFIED End-to-end client prediction inside the app loop (main.rs outside §7) and
          the 2-player manual test (belongs to 13e).
-VERSIONS: guide 3.10.29 · repo 0.0.59 · builds-layout 1
-BUILD    (to record)
+VERSIONS: guide 3.10.29 · repo 0.0.59+5262a28 · builds-layout 1
+BUILD    C:/Users/A/Proyectos/openstrike-juego/v0.0.59_2026-12-18_run-50253131194
 NEXT     13c-3 (reconciliation, needs 13c-2 ✅ and 13b-3 ✅) — do not start it
 ```
 
