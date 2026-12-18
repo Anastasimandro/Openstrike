@@ -23,6 +23,7 @@
 
 pub mod client_input;
 pub mod input_queue;
+pub mod predict;
 pub mod protocol;
 pub mod session;
 pub mod snapshot;
@@ -32,6 +33,9 @@ pub use client_input::{ClientInput, ClientInputError, InputClock, LocalInput, IN
 pub use input_queue::{
     AppliedInput, InputCounters, InputQueues, InputReject, INPUT_MAX_AHEAD, INPUT_QUEUE_CAPACITY,
     INPUT_RATE_MAX, INPUT_RATE_WINDOW_TICKS, INPUT_REPEAT_TICKS,
+};
+pub use predict::{
+    phys_input_from_cmd, Prediction, PredictionEntry, PredictionError, PREDICTION_HISTORY_LEN,
 };
 pub use session::{
     Session, SessionError, SessionEvent, SessionEventKind, SessionPlayer, HOST_SLOT, MAX_PLAYERS,

@@ -761,7 +761,7 @@ Rules:
 | `13b-2` | Input queue and application | `13a-3`, `13b-1` | ✅ | `tareas/fase3/13b-2_cola_input.md` |
 | `13b-3` | Snapshots and `lastInputTick` | `13b-2`, `D-15` | ✅ | `tareas/fase3/13b-3_snapshots.md` |
 | `13c-1` | Client input | `13a-3` | ✅ | `tareas/fase3/13c-1_input_cliente.md` |
-| `13c-2` | Local prediction | `13c-1`, `13b-2`, `M-6` | ⬜ | `tareas/fase3/13c-2_prediccion.md` |
+| `13c-2` | Local prediction | `13c-1`, `13b-2`, `M-6` | ✅ | `tareas/fase3/13c-2_prediccion.md` |
 | `13c-3` | Reconciliation | `13c-2`, `13b-3` | ⬜ | `tareas/fase3/13c-3_reconciliacion.md` |
 | `13d-1` | Event protocol | `13a-3`, `13b-1` | ⬜ | `tareas/fase3/13d-1_eventos_protocolo.md` |
 | `13d-2` | Host validation | `13d-1`, `13b-2`, `8c`, `8d`, `10c` | ⬜ | `tareas/fase3/13d-2_validacion_host.md` |
@@ -772,6 +772,29 @@ Rules:
 | `14b-2` | MD2 models | `14b-1` | ⬜ | `tareas/fase3/14b-2_modelos_md2.md` |
 | `15` | Spectator | `13e`, `10a`, `8e` | ⬜ | `tareas/fase3/15_espectador.md` |
 
+> **2026-12-18 — `13c-2` done (guide 3.10.29, repo `0.0.59`, twenty-seventh unit of `D-49`).**
+> Local prediction. New `core/src/net/predict.rs`: `Prediction` keeps the local `PhysPlayer`
+> and a fixed 128-entry ring of `PredictionEntry { tick, pos, vel, input }`; `predict(cmd, map,
+> broadphase)` validates the command, refuses a tick that is equal to or older than the last
+> one with a wrapping signed difference (counted in `rejected`), runs the same 64 Hz
+> `PhysPlayer::tick` as the host at `TICK_DT` and stores the entry, overwriting the oldest
+> slot on wrap and counting it in `overwritten`. `state_at(tick)` and `input_at(tick)` return
+> the entry only when the stored tick matches, so an old or never written slot is `None`.
+> `phys_input_from_cmd(cmd, jump_held_before)` maps the 17 B `InputCmd` of `13c-1` to
+> `PhysInput` (world-space wish normalised like `Look::wish`, bit 0 `saltar_held` as the rising
+> edge, crouch and walk held, fire/reload/use ignored). The local render reads `player()`/
+> `pos()`/`vel()` at once with no host, snapshot or wait; damage, death, economy and rounds
+> are not predicted. Tests: 12 in `core/tests/predict.rs` (movement without host, 128-tick
+> ring and overwrite counter, lookup gaps, `u32` wrap with order check across it, bit-identical
+> host `tick` over the same inputs, invalid and out-of-order commands leaving state and ring
+> untouched, fire/reload/use flags ignored, held jump as one edge, `ClientInput` commands
+> driving the prediction and matching `history_at`, 0 allocations, `H-19` hash
+> `0xAAC8_B3A8_9597_99F8`) and 4 unit tests in `predict.rs`. One-line bookkeeping outside §7:
+> `pub mod predict;` + re-exports in `core/src/net/mod.rs` and the `predict` entry in the Miri
+> matrix of `ci.yml`, recorded in the card Result. No value of `06`, invariant, tick rate or
+> frequency moved. Next startable unit in board order is `13c-3` (reconciliation, needs `13c-2`
+> ✅ and `13b-3` ✅).
+>
 > **2026-12-17 — `13b-2` done (guide 3.10.26, repo `0.0.56`, twenty-fourth unit of `D-49`).**
 > Input queue and application. `core/src/net/protocol.rs` adds `InputCmd` (17 B: `tick`,
 > `wish_x`, `wish_z`, `yaw`, `pitch`, `flags`), the 18 B `PKT_INPUT` codec (`encode_into`/

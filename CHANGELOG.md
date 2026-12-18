@@ -1,5 +1,27 @@
 # CHANGELOG
 
+## [0.0.59] — 2026-12-18
+- `13c-2`: local prediction. New `core/src/net/predict.rs`: `Prediction` keeps the local
+  `PhysPlayer` and a fixed 128-entry ring of `PredictionEntry { tick, pos, vel, input }`
+  (`PREDICTION_HISTORY_LEN` 128). `predict(cmd, &Map, &Broadphase)` validates the 17 B
+  `InputCmd` of `13c-1`, rejects a tick that is equal to or older than the last one with a
+  wrapping signed difference, runs the same 64 Hz `PhysPlayer::tick` as the host at
+  `TICK_DT` and stores the result, overwriting the oldest slot on wrap and counting it in
+  `overwritten`; invalid or out-of-order commands are counted in `rejected` and leave the
+  player and the ring untouched. `state_at(tick)` and `input_at(tick)` return the entry
+  only when the stored tick matches. `phys_input_from_cmd(cmd, jump_held_before)` maps the
+  command to `PhysInput`: world-space wish normalised like `Look::wish`, bit 0 as the jump
+  edge (held state), bits 1–2 crouch and walk, fire/reload/use ignored. The local render
+  reads `player()`/`pos()`/`vel()` at once with no host, snapshot or wait; damage, death,
+  economy and rounds are not predicted. Tests: 12 in `core/tests/predict.rs` (movement
+  without host, 128-tick ring and overwrite counter, lookup gaps, `u32` wrap with order
+  check, bit-identical host `tick`, invalid/out-of-order commands, fire/reload/use flags
+  ignored, held jump as one edge, `ClientInput` commands driving the prediction, 0
+  allocations, `H-19` hash `0xAAC8_B3A8_9597_99F8`, stored entry bits) and 4 unit tests in
+  `predict.rs`. One-line bookkeeping outside §7: `pub mod predict;` + re-exports in
+  `core/src/net/mod.rs` and the `predict` entry in the Miri matrix of `ci.yml`. No value of
+  `06`, invariant, tick rate or frequency moved.
+
 ## [0.0.58] — 2026-12-18
 - `13c-1`: client input. `core/src/net/protocol.rs` adds `INPUT_RATE_HZ` 30,
   `INPUT_ANGLE_SCALE` 100 and the ×100 helpers `encode_yaw_x100` (wraps into [-180, 180))

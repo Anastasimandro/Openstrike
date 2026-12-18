@@ -148,6 +148,7 @@ Openstrike/
 | `core/src/net/input_queue.rs` (`InputQueues`, `InputReject`, `InputCounters`, `AppliedInput`, 8-command queues, application and starvation), `core/src/net/protocol.rs` (`InputCmd` codec, `InputError`, `INPUT_FLAG_*`), `core/tests/input_queue.rs`, `fuzz/fuzz_targets/fuzz_decode_input.rs` | ✅ created / edited | `13b-2` |
 | `core/src/net/snapshot.rs` (`SnapshotHeader`, `PlayerState`, `Snapshot`, `SnapshotHistory`, `build_snapshot`, `SnapshotScheduler`, `SnapshotError`, `SnapshotPhase`), `core/src/net/protocol.rs` (`SNAPSHOT_*` constants), `core/tests/snapshot.rs`, `fuzz/fuzz_targets/fuzz_decode_snapshot.rs` | ✅ created / edited | `13b-3` |
 | `core/src/net/client_input.rs` (`InputClock`, `ClientInput`, `LocalInput`, `ClientInputError`, 128-entry prediction ring, 30 Hz send schedule), `core/src/net/protocol.rs` (`INPUT_RATE_HZ`, `INPUT_ANGLE_SCALE`, `encode_yaw_x100`, `encode_pitch_x100`), `core/tests/client_input.rs` | ✅ created / edited | `13c-1` |
+| `core/src/net/predict.rs` (`Prediction`, `PredictionEntry`, `PredictionError`, `phys_input_from_cmd`, 128-entry `{ tick, pos, vel, input }` ring), `core/tests/predict.rs` | ✅ created | `13c-2` |
 
 ### M-3 — core foundations (implemented, repo `0.0.5`, 2026-12-04)
 
@@ -569,6 +570,20 @@ Openstrike/
 | Not covered | Snapshots (`13b-3`), client input and prediction (`13c-*`), events (`13d-*`), lag compensation, host local input (does not use the network queue) |
 | Deviations / findings | `pub mod input_queue;` + re-exports in `core/src/net/mod.rs`, the `[[bin]] fuzz_decode_input` entry in `fuzz/Cargo.toml`, its 60 s step in `ci.yml` and the `input_queue` entry in the Miri matrix are bookkeeping outside §7; the `session` integration test binary of `13b-1` is still missing from that matrix (finding of `13b-1`) |
 | Tests | 11 in `core/tests/input_queue.rs` (18 B packet layout/round trip and short/trailing/wrong-type rejection; NaN/Inf/wish > 1/reserved bits; ordered application on the next tick; duplicate, late, `FarAhead` and the `u32` wrap; 8-entry bound; 60/s rate limit and reset; 4-tick repeat, starvation and restart; no-wait host; malformed packets; slot reset; 1,000 cycles at 0 allocations), 3 unit tests in `input_queue.rs`; fuzz target `fuzz_decode_input` |
+
+### 13c-2 — Local prediction (implemented, repo `0.0.59`, 2026-12-18)
+
+| Item | Real API / value |
+|---|---|
+| `core::net::predict` constants | `PREDICTION_HISTORY_LEN` 128 (2 s at 64 Hz, same depth as `INPUT_HISTORY_LEN`) |
+| `PredictionEntry` | `Copy` struct `{ tick: u32, pos: Vec3, vel: Vec3, input: InputCmd }`, `Default` zero |
+| `PredictionError` | `Invalid(InputError)` (NaN, wish > 1, reserved bits), `TickOrder` (tick equal to or older than the last one); `Display`, `Error`, `From<InputError>` |
+| `phys_input_from_cmd` | `phys_input_from_cmd(cmd: InputCmd, jump_held_before: bool) -> PhysInput`: world-space `wish_x`/`wish_z` normalised like `Look::wish` (zero below 0.001); `flags` bit 0 as jump held and rising edge (`jump = held && !jump_held_before`); bits 1–2 crouch and walk; fire/reload/use ignored |
+| `Prediction` | `new(player: PhysPlayer)` / `at(spawn: Vec3)` / `default()`, `player()`, `pos()`, `vel()`, `last_tick() -> Option<u32>`, `len()`, `is_empty()`, `overwritten()`, `rejected()`, `state_at(tick) -> Option<PredictionEntry>`, `input_at(tick) -> Option<InputCmd>`, `predict(cmd, &Map, &Broadphase) -> Result<PredictionEntry, PredictionError>` (64 Hz `PhysPlayer::tick` at `TICK_DT`; ring index `tick % 128`; rejects invalid/non-increasing tick without moving or storing; overwrites the oldest entry on wrap and counts it) |
+| Behaviour | Local player moves immediately with no host, snapshot or wait; only movement is predicted (no damage, death, economy, rounds, weapon or grenade prediction); lookup checks the stored tick, so overwritten or never written slots are `None`; no allocation per tick, no `unsafe` |
+| Not covered | Reconciliation (`13c-3`), remote interpolation (`14b-1`), app loop wiring (`main.rs` is outside §7), change of `tick` or its constants |
+| Deviations / findings | `pub mod predict;` + re-exports in `core/src/net/mod.rs` and the `predict` entry in the Miri matrix of `ci.yml` are bookkeeping outside §7; the app loop cannot call the prediction yet (`main.rs` outside §7) |
+| Tests | 12 in `core/tests/predict.rs` (movement without host; 128-tick ring and overwrite counter; lookup gaps; `u32` wrap and order across it; bit-identical host `tick`; invalid/out-of-order commands leave state untouched; fire/reload/use ignored; held jump is one edge; `ClientInput` commands drive the prediction and match `history_at`; 1,000 cycles at 0 allocations; `H-19` hash `0xAAC8_B3A8_9597_99F8`; stored entry bits), 4 unit tests in `predict.rs` |
 
 ### 13c-1 — Client input (implemented, repo `0.0.58`, 2026-12-18)
 

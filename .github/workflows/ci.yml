@@ -236,6 +236,7 @@ jobs:
           - no_alloc
           - penetration
           - physics
+          - predict
           - raycast
           - recoil
           - reload

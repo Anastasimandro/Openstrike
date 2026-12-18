@@ -2,6 +2,14 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.29] — 2026-12-18
+- `13c-2` recorded as done (repo `0.0.59`): board row ✅ with its note (local prediction:
+  `Prediction` runs the 64 Hz `pmove::tick` with the `InputCmd` of `13c-1`, fixed 128-entry
+  ring of `{ tick, pos, vel, input }`, `state_at`/`input_at`, wrapping tick order,
+  overflow and reject counters, `phys_input_from_cmd`, H-19 hash of 128 ticks; the
+  `13c-2` table in `03_CODIGO_MAP.md` and the Result of the card). No value of `06`,
+  invariant, tick rate or frequency moved.
+
 ## [3.10.28] — 2026-12-18
 - `13c-1` recorded as done (repo `0.0.58`): board row ✅ with its note (client input:
   `InputClock` 30 Hz accumulator, `ClientInput` with connected gate, `LocalInput` and

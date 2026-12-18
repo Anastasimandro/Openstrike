@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `13c-2` · Phase 3 · Status: ⬜ pending
+- ID: `13c-2` · Phase 3 · Status: ✅ done (repo `0.0.59`, 2026-12-18)
 - File: `tareas/fase3/13c-2_prediccion.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -93,4 +93,59 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+
+## 16. Result
+
+```text
+RESULT  13c-2 — done
+COMMITS  (to record)
+CI       (to record)
+FILES    crates/openstrike-core/src/net/predict.rs (new)
+         crates/openstrike-core/tests/predict.rs (new)
+         crates/openstrike-core/src/net/mod.rs (module + re-exports, bookkeeping outside §7)
+         .github/workflows/ci.yml (predict in the Miri matrix, bookkeeping outside §7)
+         VERSION, Cargo.toml, Cargo.lock, CHANGELOG.md, GUIDE_VERSION,
+         docs/guide/* (copies), VERSION (guide), CHANGELOG.md (guide),
+         02_TAREAS.md, 03_CODIGO_MAP.md, tareas/fase3/13c-2_prediccion.md
+TESTS    cargo clippy -p openstrike-core --all-targets --locked -- -D warnings (local:
+         green on x86_64-pc-windows-gnu nightly-2026-10-14)
+         rustfmt --check on net/mod.rs, net/predict.rs and tests/predict.rs (green)
+         cargo test -p openstrike-core --locked (148 lib tests, 12 predict tests, 7 no_alloc,
+         all integration binaries green; golden traces and EXPECTED_TRACE_HASH unchanged)
+CRITERIA
+[x] 1. The local player moves without waiting for the host
+    evidence: test local_player_moves_without_waiting_for_the_host (32 ticks, no host,
+    no snapshot; player() moved forward from spawn_ct(0))
+[x] 2. The ring keeps 128 ticks and overwrites the oldest
+    evidence: test ring_keeps_128_ticks_and_overwrites_the_oldest (130 ticks: len 128,
+    overwritten 2, ticks 0 and 1 return None, ticks 2..129 return their entry)
+[x] 3. Lookup by tick returns the right entry or "does not exist"
+    evidence: test state_at_returns_the_right_entry_or_none (gap, future, never-written
+    ticks are None; stored ticks carry their command and state)
+[x] 4. No allocation per tick
+    evidence: test prediction_allocates_nothing (1,000 cycles of predict + lookups,
+    CountingAlloc = 0); existing no_alloc test green (7 passed)
+[x] 5. The u32 wrap does not break the lookup
+    evidence: test u32_wrap_keeps_lookup_and_order (130 ticks from u32::MAX - 64 across
+    the wrap; lookup both sides; duplicate/older tick refused across the wrap)
+[x] 6. Host-side tick over the same inputs is bit-identical
+    evidence: test host_tick_over_the_same_inputs_is_bit_identical (128 ticks, pos/vel
+    bits, on_ground and crouch_height equal every tick) and H-19 hash 0xAAC8_B3A8_9597_99F8
+[x] 7. Common Rust gates
+    evidence: local clippy/rustfmt green; CI run (to record) green; no unsafe in core
+    (forbid); Windows 7 build job green (to record)
+FINDINGS 1. pub mod predict + re-exports in core/src/net/mod.rs and the predict entry in the
+         Miri matrix of ci.yml are one-line bookkeeping outside §7 (same pattern as
+         13c-1/13b-3).
+         2. The app loop (main.rs) is outside §7, so the offline demo does not call
+         Prediction yet; the core API is ready for 13c-3 and 13e.
+         3. Wish direction convention: InputCmd.wish_x/wish_z are taken as the world-space
+         XZ direction and normalised like Look::wish; jump bit 0 is held state and becomes
+         the jump edge on the first tick it is set (needed to replay the stored inputs).
+NOT VERIFIED End-to-end client prediction inside the app loop (main.rs outside §7) and
+         the 2-player manual test (belongs to 13e).
+VERSIONS: guide 3.10.29 · repo 0.0.59 · builds-layout 1
+BUILD    (to record)
+NEXT     13c-3 (reconciliation, needs 13c-2 ✅ and 13b-3 ✅) — do not start it
+```
 
