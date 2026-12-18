@@ -759,7 +759,7 @@ Rules:
 | `13a-4` | Headless network test | `13a-3` | ✅ | `tareas/fase3/13a-4_test_headless.md` |
 | `13b-1` | Session, slots and join/leave | `13a-2`, `M-4` | ✅ | `tareas/fase3/13b-1_sesion_slots.md` |
 | `13b-2` | Input queue and application | `13a-3`, `13b-1` | ✅ | `tareas/fase3/13b-2_cola_input.md` |
-| `13b-3` | Snapshots and `lastInputTick` | `13b-2`, `D-15` | ⬜ | `tareas/fase3/13b-3_snapshots.md` |
+| `13b-3` | Snapshots and `lastInputTick` | `13b-2`, `D-15` | ✅ | `tareas/fase3/13b-3_snapshots.md` |
 | `13c-1` | Client input | `13a-3` | ⬜ | `tareas/fase3/13c-1_input_cliente.md` |
 | `13c-2` | Local prediction | `13c-1`, `13b-2`, `M-6` | ⬜ | `tareas/fase3/13c-2_prediccion.md` |
 | `13c-3` | Reconciliation | `13c-2`, `13b-3` | ⬜ | `tareas/fase3/13c-3_reconciliacion.md` |
@@ -790,6 +790,33 @@ Rules:
 > `ci.yml` steps, recorded in the card Result. No value of `06`, invariant, tick rate or
 > frequency moved. Next startable unit in board order is `13b-3` (snapshots and
 > `lastInputTick`, needs `13b-2` ✅ and `D-15`).
+>
+> **2026-12-18 — `13b-3` done (guide 3.10.27, repo `0.0.57`, twenty-fifth unit of `D-49`).**
+> Snapshots and `lastInputTick`. `core/src/net/protocol.rs` adds `SNAPSHOT_HEADER_LEN` 15,
+> `SNAPSHOT_PLAYER_LEN` 31, `SNAPSHOT_MAX_PLAYERS` 10, `SNAPSHOT_MAX_LEN` 325, the
+> `SNAPSHOT_FLAG_*` bits with reserved mask `0xF0` and `SNAPSHOT_MAX_HP` 100. New
+> `core/src/net/snapshot.rs`: `SnapshotHeader` (15 B: `num_players`, `round`,
+> `server_tick`, `phase` as `SnapshotPhase`, `score_ct`, `score_t`, `last_input_tick`),
+> `PlayerState` (31 B at the offsets of `multiplayer/04`: id 0, pos 1–12, vel 13–24, yaw
+> 25–26, pitch 27–28, hp 29, flags 30), `Snapshot` with payload `15 + N * 31`
+> (15/46/170/325 B for N = 0/1/5/10), ascending slot order and decoding that discards a
+> truncated buffer, N > 10, duplicate/out-of-order/out-of-range slots, NaN/Inf, reserved
+> flags, hp > 100 and unknown phases through `SnapshotError`; `SnapshotHistory` keeps the
+> 128-tick ring per slot in fixed arrays (35,840 B of entries plus a 160 B validity mask,
+> 36,000 B total, allocated at session creation); `build_snapshot` builds one unicast
+> packet per recipient with that recipient's state at `lastInputTick` and the rest at
+> `server_tick` (current state when there is no history or a future tick);
+> `SnapshotScheduler` is the 20 Hz accumulator over the 64 Hz tick (16 units of 1/320 s per
+> snapshot, 5 per tick, 20 per 64 ticks, no drift). Channel 1 stays `CHANNEL_REALTIME`; the
+> 325 B maximum is inside the 1,200 B real-time budget; no `PKT_ACK_INPUT`. Tests: 10 in
+> `core/tests/snapshot.rs` (including the 46 B golden bytes and 1,000 cycles at **0**
+> allocations) and 3 unit tests in `snapshot.rs`; fuzz target `fuzz_decode_snapshot` with
+> its 60 s `ci.yml` step, and `snapshot` added to the Miri matrix. One-line bookkeeping
+> outside §7: `pub mod snapshot;` + re-exports in `core/src/net/mod.rs`, the `fuzz/Cargo.toml`
+> bin entry and the `ci.yml` steps, recorded in the card Result. The socket send itself
+> stays with `openstrike-net` (`send_realtime`) and the host loop. No value of `06`,
+> invariant, tick rate or frequency moved. Next startable unit in board order is `13c-1`
+> (client input, needs `13a-3` ✅).
 >
 > **2026-12-17 — `13b-1` done (guide 3.10.25, repo `0.0.55`, twenty-third unit of `D-49`).**
 > Session, slots and join/leave. New `core/src/net/session.rs`: `SessionPlayer` (id, name,

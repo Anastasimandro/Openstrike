@@ -240,6 +240,7 @@ jobs:
           - recoil
           - reload
           - rounds
+          - snapshot
           - weapons_table
     steps:
       - uses: actions/checkout@v4
@@ -590,6 +591,8 @@ jobs:
         run: cargo fuzz run fuzz_decode_connection -- -max_total_time=60 -rss_limit_mb=2048
       - name: Fuzz the input codec and queue for 60 s
         run: cargo fuzz run fuzz_decode_input -- -max_total_time=60 -rss_limit_mb=2048
+      - name: Fuzz the snapshot codec for 60 s
+        run: cargo fuzz run fuzz_decode_snapshot -- -max_total_time=60 -rss_limit_mb=2048
 
   # ------------------------------------------------------------
   # Headless GL smoke test (M-7): renders the test room with Mesa

@@ -24,6 +24,7 @@
 pub mod input_queue;
 pub mod protocol;
 pub mod session;
+pub mod snapshot;
 pub mod wire;
 
 pub use input_queue::{
@@ -33,4 +34,9 @@ pub use input_queue::{
 pub use session::{
     Session, SessionError, SessionEvent, SessionEventKind, SessionPlayer, HOST_SLOT, MAX_PLAYERS,
     REMOTE_PLAYER_SLOTS, SESSION_EVENT_CAPACITY,
+};
+pub use snapshot::{
+    build_snapshot, HistoryEntry, PlayerState, Snapshot, SnapshotError, SnapshotHeader,
+    SnapshotHistory, SnapshotPhase, SnapshotScheduler, SNAPSHOT_HISTORY_TICKS,
+    SNAPSHOT_PERIOD_UNITS, SNAPSHOT_RATE_HZ, SNAPSHOT_TICK_UNITS,
 };

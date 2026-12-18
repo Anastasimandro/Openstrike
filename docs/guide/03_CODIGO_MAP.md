@@ -146,6 +146,7 @@ Openstrike/
 | `net/tests/loopback.rs` (headless loopback: both channels, 8,000 B reassembly, 1,201 B reject, disconnect, timeout, invalid packets), `net/tests/decoder_smoke.rs` (deterministic decoder fuzz smoke), `net/tests/interop.rs` + `ci/interop/enet_client.c` (H-16 against C ENet 1.3.18), `ci/pins.env` (`ENET_SRC_TARBALL_URL`), `.github/workflows/ci.yml` (`net-loopback`, `net-interop`) | ✅ created / edited | `13a-4` |
 | `core/src/net/session.rs` (`Session`, `SessionPlayer`, `SessionEvent`, slots 0–9, balanced teams, team spawns, fixed 16-event queue), `net/src/session_glue.rs` (`SessionGlue` host handshake ↔ session), `core/tests/session.rs` | ✅ created | `13b-1` |
 | `core/src/net/input_queue.rs` (`InputQueues`, `InputReject`, `InputCounters`, `AppliedInput`, 8-command queues, application and starvation), `core/src/net/protocol.rs` (`InputCmd` codec, `InputError`, `INPUT_FLAG_*`), `core/tests/input_queue.rs`, `fuzz/fuzz_targets/fuzz_decode_input.rs` | ✅ created / edited | `13b-2` |
+| `core/src/net/snapshot.rs` (`SnapshotHeader`, `PlayerState`, `Snapshot`, `SnapshotHistory`, `build_snapshot`, `SnapshotScheduler`, `SnapshotError`, `SnapshotPhase`), `core/src/net/protocol.rs` (`SNAPSHOT_*` constants), `core/tests/snapshot.rs`, `fuzz/fuzz_targets/fuzz_decode_snapshot.rs` | ✅ created / edited | `13b-3` |
 
 ### M-3 — core foundations (implemented, repo `0.0.5`, 2026-12-04)
 
@@ -567,6 +568,25 @@ Openstrike/
 | Not covered | Snapshots (`13b-3`), client input and prediction (`13c-*`), events (`13d-*`), lag compensation, host local input (does not use the network queue) |
 | Deviations / findings | `pub mod input_queue;` + re-exports in `core/src/net/mod.rs`, the `[[bin]] fuzz_decode_input` entry in `fuzz/Cargo.toml`, its 60 s step in `ci.yml` and the `input_queue` entry in the Miri matrix are bookkeeping outside §7; the `session` integration test binary of `13b-1` is still missing from that matrix (finding of `13b-1`) |
 | Tests | 11 in `core/tests/input_queue.rs` (18 B packet layout/round trip and short/trailing/wrong-type rejection; NaN/Inf/wish > 1/reserved bits; ordered application on the next tick; duplicate, late, `FarAhead` and the `u32` wrap; 8-entry bound; 60/s rate limit and reset; 4-tick repeat, starvation and restart; no-wait host; malformed packets; slot reset; 1,000 cycles at 0 allocations), 3 unit tests in `input_queue.rs`; fuzz target `fuzz_decode_input` |
+
+### 13b-3 — Snapshots and `lastInputTick` (implemented, repo `0.0.57`, 2026-12-18)
+
+| Item | Real API / value |
+|---|---|
+| `core::net::protocol` snapshot constants | `SNAPSHOT_HEADER_LEN` 15, `SNAPSHOT_MIN_LEN` 15, `SNAPSHOT_PLAYER_LEN` 31, `SNAPSHOT_MAX_PLAYERS` 10, `SNAPSHOT_MAX_LEN` 325, `SNAPSHOT_FLAG_CROUCHED` 0x01, `SNAPSHOT_FLAG_ON_GROUND` 0x02, `SNAPSHOT_FLAG_WALKING` 0x04, `SNAPSHOT_FLAG_SHOOTING` 0x08, `SNAPSHOT_FLAG_RESERVED_MASK` 0xF0, `SNAPSHOT_MAX_HP` 100 |
+| `core::net::snapshot` constants | `SNAPSHOT_HISTORY_TICKS` 128, `SNAPSHOT_RATE_HZ` 20, `SNAPSHOT_TICK_UNITS` 5, `SNAPSHOT_PERIOD_UNITS` 16 |
+| `SnapshotHeader` | `Copy` struct `{ num_players: u8, round: u16, server_tick: u32, phase: SnapshotPhase, score_ct: u8, score_t: u8, last_input_tick: u32 }`; `WIRE_SIZE` 15, `validate`, `encode_into`/`decode` (exactly 15 B, type 0x01) |
+| `SnapshotPhase` | `#[repr(u8)]` `Freeze` 0, `Buy` 1, `Active` 2, `Post` 3; `as_u8`, `from_u8`, `from_round_phase(RoundPhase)` |
+| `PlayerState` | `Copy` struct `{ id: u8, pos: Vec3, vel: Vec3, yaw: i16, pitch: i16, hp: u8, flags: u8 }`; `WIRE_SIZE` 31 (offsets: id 0, pos 1–12, vel 13–24, yaw 25–26, pitch 27–28, hp 29, flags 30), `ZERO`, `validate` (slot 0–9, finite pos/vel, hp ≤ 100, reserved bits 0), `encode_into`/`decode` (31 B) |
+| `Snapshot` | `{ header: SnapshotHeader, players: [PlayerState; 10] }`; `encoded_len(n) = 15 + n * 31`, `payload_len`, `player(index)`, `validate`, `encode_into`/`decode` (complete packet; N from header; ascending slots) |
+| `SnapshotError` | `Wire(WireError)`, `TooManyPlayers`, `SlotOutOfRange`, `DuplicateSlot`, `OutOfOrder`, `NonFinite`, `ReservedBits`, `InvalidHp`, `UnknownPhase`; `From<WireError>`, `Display`, `Error` |
+| `SnapshotHistory` · `HistoryEntry` | `HistoryEntry { tick: u32, pos: Vec3, vel: Vec3 }` `SIZE` 28; `SnapshotHistory` `BYTES` 35,840 (10 × 128 × 28 B) plus a 10 × 128-bit validity mask (160 B) = 36,000 B struct; `new()`/`default()`, `record(slot, tick, pos, vel) -> bool`, `lookup(slot, tick) -> Option<HistoryEntry>`, `clear_slot(slot)` |
+| `build_snapshot` | `build_snapshot(header, &[PlayerState], &SnapshotHistory, recipient_slot) -> Result<Snapshot, SnapshotError>`: validates, sorts up to 10 states by slot, sets `num_players`, replaces the recipient's pos/vel with the history entry at `lastInputTick` (when not 0 and not a future tick; stays current when missing) |
+| `SnapshotScheduler` | `new()`/`default()`, `reset()`, `tick() -> bool`, `accumulator()`; 64 Hz tick = 5 units of 1/320 s, snapshot every 16 units = 20 Hz (20 per 64 ticks) |
+| Transport | Unicast per recipient, channel 1 (`CHANNEL_REALTIME`, unreliable sequenced via `Transport::send_realtime`), max payload 325 B ≤ 1,200 B; no `PKT_ACK_INPUT` |
+| Not covered | Client input and prediction (`13c-*`), reconciliation (`13c-3`), interpolation (`14b-1`), host loop wiring (`main.rs` and `openstrike-net` send loop), lag compensation |
+| Deviations / findings | `pub mod snapshot;` + re-exports in `core/src/net/mod.rs`, the `[[bin]] fuzz_decode_snapshot` entry in `fuzz/Cargo.toml`, its 60 s step in `ci.yml` and the `snapshot` entry in the Miri matrix are bookkeeping outside §7; the `session` integration test binary of `13b-1` is still missing from that matrix |
+| Tests | 10 in `core/tests/snapshot.rs` (15 B header fields and offsets; 31 B state offsets; 15/46/170/325 B payloads and round trips; 46 B golden bytes; recipient checkpoint at `lastInputTick` with missing/0/future fallbacks and slot sorting; per-client unicast packets; truncated prefixes, N > 10, duplicate/out-of-order/out-of-range slot, NaN/Inf, reserved bits, hp > 100, unknown phase, wrong type, trailing bytes; 128-tick ring and `u32` wrap; 20 Hz scheduler; 1,000 cycles at 0 allocations), 3 unit tests in `snapshot.rs`; fuzz target `fuzz_decode_snapshot` |
 
 ### 13b-1 — Session, slots and join/leave (implemented, repo `0.0.55`, 2026-12-17)
 

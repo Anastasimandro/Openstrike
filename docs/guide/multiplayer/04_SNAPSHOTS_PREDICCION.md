@@ -68,7 +68,8 @@ offset  0        1..12      13..24     25..26   27..28   29     30
   of tail). The network layout is the one in the table, not the one the compiler
   chooses. In Rust there is no `memcpy` of the struct at all: `Writer`/`Reader`
   write the fields at these offsets, and `const WIRE_SIZE: usize = 31` is asserted
-  by a test.
+  by a test. `13b-3` confirms the 15 B header and the 31 B state with
+  `WIRE_SIZE` constants and a 46 B golden-bytes test.
 - Serialized **field by field** at the indicated offsets.
 - `f32` is IEEE-754 binary32; `i16` and integers are explicit little-endian.
 - `yaw`/`pitch` in degrees ×100; `flags`: bit0 crouched, bit1 on_ground, bit2
@@ -123,8 +124,9 @@ For that the host keeps a 128-tick authoritative history per player:
 ```
 
 It is a fixed array allocated once at session creation (no per-frame
-reservations). The history is implemented in `13b-3`; the exact size is confirmed
-with the final struct.
+reservations). The history is implemented in `13b-3`: `HistoryEntry` is 28 B in
+memory and `SnapshotHistory` keeps the 35,840 B entry table plus a 10 × 128-bit
+validity mask (160 B), 36,000 B in total (asserted by the tests).
 
 ## 5. Local prediction
 

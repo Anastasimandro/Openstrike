@@ -62,3 +62,10 @@ path = "fuzz_targets/fuzz_decode_input.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "fuzz_decode_snapshot"
+path = "fuzz_targets/fuzz_decode_snapshot.rs"
+test = false
+doc = false
+bench = false

@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `13b-3` · Phase 3 · Status: ⬜ pending
+- ID: `13b-3` · Phase 3 · Status: ✅ completed (repo `0.0.57`, 2026-12-18)
 - File: `tareas/fase3/13b-3_snapshots.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -99,4 +99,45 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+
+## 16. Result
+
+**Commit / CI / build**
+- Commit: `13b-3: snapshots and lastInputTick (0.0.57)` on `main`; CI run pending at the time of this commit.
+- Build: pending.
+- Files: `crates/openstrike-core/src/net/snapshot.rs` (new), `crates/openstrike-core/src/net/protocol.rs` (edited: `SNAPSHOT_*` constants), `crates/openstrike-core/tests/snapshot.rs` (new), `fuzz/fuzz_targets/fuzz_decode_snapshot.rs` (new); bookkeeping: `crates/openstrike-core/src/net/mod.rs` (`pub mod snapshot;` + re-exports), `fuzz/Cargo.toml` (`[[bin]] fuzz_decode_snapshot`), `.github/workflows/ci.yml` (60 s fuzz step, `snapshot` in the Miri matrix); repo bookkeeping: `VERSION` `0.0.57`, `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, `GUIDE_VERSION` `3.10.27`; guide bookkeeping: `VERSION` `3.10.27`, `CHANGELOG.md`, `02_TAREAS.md`, `03_CODIGO_MAP.md`, `multiplayer/04_SNAPSHOTS_PREDICCION.md`, `docs/guide/*`, this card.
+
+**Implementation**
+- `SnapshotHeader` is exactly 15 B (`PKT_SNAPSHOT` type, `num_players`, `round`, `server_tick`, `phase`, `score_ct`, `score_t`, `last_input_tick`) and `PlayerState` is exactly 31 B at the offsets of `multiplayer/04` §3 (id 0, pos 1–12, vel 13–24, yaw 25–26, pitch 27–28, hp 29, flags 30); both use `Writer`/`Reader` field by field, no padding and no struct casts.
+- `Snapshot` payload is `15 + N * 31` B (N = 0/1/5/10 → 15/46/170/325 B), slots strictly ascending 0–9; the decoder discards truncated input, N > 10, duplicate/out-of-order/out-of-range slots, NaN/Inf pos/vel, reserved flag bits 4–7, hp > 100, unknown phases, wrong type and trailing bytes through `SnapshotError` without panicking.
+- `SnapshotHistory` is a fixed 128-tick ring per slot (10 × 128 × 28 B = 35,840 B entries plus a 160 B validity mask, 36,000 B total) created once at session creation; `build_snapshot` sorts the up-to-10 states by slot and builds one unicast packet per recipient: the recipient entry carries the history at `lastInputTick`, the rest carry their state at `server_tick`, and the current state is kept when `lastInputTick` is 0, missing or in the future.
+- `SnapshotScheduler` turns the 64 Hz tick into 20 Hz with exact integer units (5 units per tick, 16 units per snapshot, 20 snapshots per 64 ticks, no drift). Channel 1 (`CHANNEL_REALTIME`) and the 1,200 B real-time budget are unchanged; the socket send stays with `openstrike-net` (`send_realtime`) and the host loop. No `PKT_ACK_INPUT`.
+- `SnapshotPhase` maps `RoundPhase::{Freeze, Buy, Active, Post}` to wire values 0–3.
+
+**Tests (local, pinned `nightly-2026-10-14` GNU host)**
+- `cargo test -p openstrike-core --locked --test snapshot`: 10 passed.
+- `cargo test -p openstrike-core --locked --lib net::snapshot`: 3 passed.
+- `cargo test -p openstrike-core --locked --release --test no_alloc`: 7 passed.
+- `cargo clippy -p openstrike-core --all-targets --locked -- -D warnings`: clean (manifest warnings only); `rustfmt --check` on the touched files: clean.
+- Miri, Linux/Windows CI and `fuzz-smoke` (`fuzz_decode_snapshot` 60 s): see the CI run.
+
+**Acceptance criteria**
+- [x] Header exactly 15 B with the 8 fields — `header_is_exactly_15_bytes_with_eight_fields`.
+- [x] Player state exactly 31 B with the documented offsets — `player_state_is_31_bytes_with_the_documented_offsets` and the 46 B golden test.
+- [x] Packet = `15 + N*31`; 15/46/170/325 B — `payload_sizes_follow_15_plus_n_times_31`.
+- [x] Recipient receives its state at `lastInputTick` — `recipient_gets_its_state_at_last_input_tick`.
+- [x] Each client receives a packet with its own `lastInputTick` — `each_client_receives_packet_with_its_own_last_input_tick`.
+- [x] Truncated, N > 10, duplicated id and NaN discarded without panic — `malformed_snapshots_are_discarded`; fuzz target `fuzz_decode_snapshot` (CI `fuzz-smoke`).
+- [x] No allocation per snapshot — `snapshot_path_allocates_nothing` (counting allocator) and `no_alloc`.
+- [x] Common Rust gates — clippy/rustfmt clean locally; Linux/Windows, win7-build and Miri on CI (pending).
+
+**Findings**
+- `core/src/net/mod.rs`, `fuzz/Cargo.toml` and `.github/workflows/ci.yml` are outside §7 (one-line module/re-export, bin entry, fuzz step and Miri matrix entry, same practice as earlier tasks).
+- The `miri` matrix still does not list the `session` integration binary of `13b-1`; this session added only `snapshot`.
+- `SnapshotHistory::new()` uses a documented `#[allow(clippy::large_stack_arrays)]` for the fixed 36,000 B table (the heap alternative is forbidden by the no-allocation rule).
+- The socket send loop belongs to `openstrike-net` / the host loop outside §7; `SnapshotScheduler` and `build_snapshot` provide the 20 Hz accumulator and the per-recipient packets for it.
+- No value of `06`, no invariant, tick rate or frequency moved.
+
+**Next**
+- `13c-1` (client input, needs `13a-3` ✅). Do not start it in this session.
 

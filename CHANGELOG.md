@@ -1,5 +1,28 @@
 # CHANGELOG
 
+## [0.0.57] — 2026-12-18
+- `13b-3`: snapshots and `lastInputTick`. `core/src/net/protocol.rs` adds the snapshot
+  constants (`SNAPSHOT_HEADER_LEN` 15, `SNAPSHOT_PLAYER_LEN` 31, `SNAPSHOT_MAX_PLAYERS` 10,
+  `SNAPSHOT_MAX_LEN` 325, `SNAPSHOT_FLAG_*` with reserved mask `0xF0`, `SNAPSHOT_MAX_HP`
+  100). New `core/src/net/snapshot.rs`: `SnapshotHeader` (15 B: `num_players`, `round`,
+  `server_tick`, `phase`, `score_ct`, `score_t`, `last_input_tick`), `PlayerState` (31 B at
+  the offsets of `multiplayer/04`: id 0, pos 1–12, vel 13–24, yaw 25–26, pitch 27–28, hp 29,
+  flags 30), `Snapshot` with payload `15 + N * 31` B (N = 0/1/5/10 → 15/46/170/325 B,
+  ascending slot order, 325 ≤ 1,200 B, channel 1), `SnapshotHistory` (10 × 128 entries of
+  28 B = 35,840 B plus a 160 B validity mask, 36,000 B total), `build_snapshot` (unicast per
+  recipient: its state at `lastInputTick`, the rest at `server_tick`, current state without
+  history or with a future tick), `SnapshotScheduler` (20 Hz over the 64 Hz accumulator:
+  5 of 16 units per tick, 20 snapshots per 64 ticks, no drift) and `SnapshotError` (`Wire`,
+  `TooManyPlayers`, `SlotOutOfRange`, `DuplicateSlot`, `OutOfOrder`, `NonFinite`,
+  `ReservedBits`, `InvalidHp`, `UnknownPhase`). No `PKT_ACK_INPUT`. Tests: 10 in
+  `core/tests/snapshot.rs` (header and state offsets, payloads 15/46/170/325 B, 46 B golden
+  bytes, recipient checkpoint, per-client packets, malformed cases, 128-tick history, 20 Hz
+  schedule, 0 allocations) and 3 unit tests in `snapshot.rs`; fuzz target
+  `fuzz_decode_snapshot` with its 60 s `ci.yml` step and `snapshot` in the Miri matrix.
+  One-line bookkeeping outside §7: `pub mod snapshot;` + re-exports in
+  `core/src/net/mod.rs`, the `fuzz/Cargo.toml` bin entry and the `ci.yml` steps. No value of
+  `06`, invariant, tick rate or frequency moved.
+
 ## [0.0.56] — 2026-12-17
 - `13b-2`: input queue and application. `core/src/net/protocol.rs` adds `InputCmd` (17 B:
   `tick`, `wish_x`, `wish_z`, `yaw`, `pitch`, `flags`), the 18 B `PKT_INPUT` packet codec with

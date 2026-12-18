@@ -58,9 +58,31 @@ pub const CHANNEL_EVENTS: u8 = 0;
 /// Channel 1: unreliable sequenced (`PKT_INPUT` and `PKT_SNAPSHOT`).
 pub const CHANNEL_REALTIME: u8 = 1;
 
+/// Wire length of the `PKT_SNAPSHOT` feedback header
+/// (`multiplayer/04_SNAPSHOTS_PREDICCION.md` §2).
+pub const SNAPSHOT_HEADER_LEN: usize = 15;
 /// Minimum wire length of `PKT_SNAPSHOT`: the 15 B header
 /// (`multiplayer/02_TRANSPORTE_ENET.md` §5.2).
-pub const SNAPSHOT_MIN_LEN: usize = 15;
+pub const SNAPSHOT_MIN_LEN: usize = SNAPSHOT_HEADER_LEN;
+/// Serialized size of one player state in `PKT_SNAPSHOT` (D-15).
+pub const SNAPSHOT_PLAYER_LEN: usize = 31;
+/// Maximum number of player states in one snapshot (10 player slots).
+pub const SNAPSHOT_MAX_PLAYERS: usize = 10;
+/// Largest `PKT_SNAPSHOT` application payload: 15 + 10 × 31 = 325 B.
+pub const SNAPSHOT_MAX_LEN: usize =
+    SNAPSHOT_HEADER_LEN + SNAPSHOT_MAX_PLAYERS * SNAPSHOT_PLAYER_LEN;
+/// `flags` bit 0 of a snapshot player state: crouched.
+pub const SNAPSHOT_FLAG_CROUCHED: u8 = 1 << 0;
+/// `flags` bit 1: on ground.
+pub const SNAPSHOT_FLAG_ON_GROUND: u8 = 1 << 1;
+/// `flags` bit 2: walking.
+pub const SNAPSHOT_FLAG_WALKING: u8 = 1 << 2;
+/// `flags` bit 3: shooting.
+pub const SNAPSHOT_FLAG_SHOOTING: u8 = 1 << 3;
+/// Reserved bits 4–7 of the snapshot `flags`; a decoder rejects them set.
+pub const SNAPSHOT_FLAG_RESERVED_MASK: u8 = 0b1111_0000;
+/// Highest valid `hp` of a snapshot player state (`multiplayer/04` §3).
+pub const SNAPSHOT_MAX_HP: u8 = 100;
 /// Size of `InputCmd` on the wire in bytes (`multiplayer/03_INPUT_Y_EVENTOS.md`
 /// §2).
 pub const INPUT_CMD_LEN: usize = 17;
