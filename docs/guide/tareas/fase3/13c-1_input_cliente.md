@@ -96,8 +96,9 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 
 ```text
 RESULT  13c-1 — done in core; app send wiring blocked (finding)
-COMMITS  <pending>
-CI       <pending>
+COMMITS  d48f205, bc77e3d
+CI       50197167004 green (all jobs, including Windows 7 Build, Wine smoke, fmt, clippy,
+         Tests Linux/Windows, no_alloc, Miri and net jobs); red run 50196934174 recorded below
 FILES    crates/openstrike-core/src/net/client_input.rs (new)
          crates/openstrike-core/src/net/protocol.rs (INPUT_RATE_HZ, INPUT_ANGLE_SCALE,
          encode_yaw_x100, encode_pitch_x100)
@@ -127,8 +128,8 @@ CRITERIA
     evidence: test packet_is_eighteen_bytes_round_trips_and_matches_the_stored_copy
     (history_at == last_sent == decode_packet, byte-for-byte re-encode)
 [x] 7. Common Rust gates
-    evidence: local clippy/rustfmt green; CI run <pending>; no unsafe in core (forbid);
-    no_alloc test green
+    evidence: local clippy/rustfmt green; CI run 50197167004 green in all jobs; no unsafe
+    in core (forbid); no_alloc test green
 FINDINGS 1. Wiring the send into the app client loop is blocked: main.rs has no access to
          the private ClientSession owned by ui/multiplayer_screen.rs, and neither that file
          nor openstrike-net (ClientSession has no send API) is in §7. The core module
@@ -141,8 +142,8 @@ FINDINGS 1. Wiring the send into the app client loop is blocked: main.rs has no 
          updated to 0.0.58 (no dependency change) and the run repeated.
 NOT VERIFIED The end-to-end UDP send of PKT_INPUT from the app client loop (blocked above)
          and the manual 2-player test (belongs to 13e).
-VERSIONS: guide 3.10.28 · repo 0.0.58+<pending> · builds-layout 1
-BUILD    <pending>
+VERSIONS: guide 3.10.28 · repo 0.0.58+bc77e3d · builds-layout 1
+BUILD    C:/Users/A/Proyectos/openstrike-juego/v0.0.58_2026-12-18_run-50197167004
 NEXT     13c-2 (local prediction, needs 13c-1, 13b-2 and M-6, all ✅) — do not start it
 ```
 

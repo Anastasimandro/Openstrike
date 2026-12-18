@@ -836,7 +836,10 @@ Rules:
 > `core/tests/client_input.rs` (including 300 sends over 10 s, 18 B round trip, stored copy
 > equals sent, tick wrap, 128-entry ring, invalid input, angles, 0 allocations) and 4 unit
 > tests in `client_input.rs`. One-line bookkeeping outside §7: `pub mod client_input;` +
-> re-exports in `core/src/net/mod.rs`. No value of `06`, invariant, tick rate or frequency
+> re-exports in `core/src/net/mod.rs`. CI run `50197167004` on `bc77e3d` is green in all
+> jobs (the first run `50196934174` failed only the lockfile gate because `Cargo.lock`
+> still listed 0.0.57; fixed in `bc77e3d`); build
+> `v0.0.58_2026-12-18_run-50197167004`. No value of `06`, invariant, tick rate or frequency
 > moved. Next startable unit in board order is `13c-2` (local prediction, needs `13c-1` ✅,
 > `13b-2` ✅ and `M-6` ✅).
 >
