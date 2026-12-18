@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `13d-1` · Phase 3 · Status: ⬜ pending
+- ID: `13d-1` · Phase 3 · Status: ✅ done (repo `0.0.61`, 2026-12-18)
 - File: `tareas/fase3/13d-1_eventos_protocolo.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -95,4 +95,82 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+
+## 16. Result
+
+```text
+RESULT  13d-1 — done
+COMMITS  (to record)
+CI       (to record)
+FILES    crates/openstrike-core/src/net/events.rs (new)
+         crates/openstrike-core/tests/events.rs (new)
+         crates/openstrike-core/src/net/protocol.rs (EVENT_* constants)
+         crates/openstrike-core/src/net/mod.rs (module + re-exports, bookkeeping outside §7)
+         fuzz/fuzz_targets/fuzz_decode_event.rs + fuzz/corpus/fuzz_decode_event/* (new)
+         fuzz/Cargo.toml, .github/workflows/ci.yml (fuzz bin, smoke step and Miri
+         entry, bookkeeping outside §7)
+         VERSION, Cargo.toml, Cargo.lock, CHANGELOG.md, GUIDE_VERSION,
+         docs/guide/* (copies), VERSION (guide), CHANGELOG.md (guide),
+         02_TAREAS.md, 03_CODIGO_MAP.md, tareas/fase3/13d-1_eventos_protocolo.md
+TESTS    cargo clippy -p openstrike-core --all-targets --locked -- -D warnings (local:
+         green on x86_64-pc-windows-gnu nightly-2026-10-14)
+         rustfmt --check on net/events.rs, tests/events.rs, net/mod.rs and
+         net/protocol.rs (green)
+         cargo test -p openstrike-core --locked --test events --test no_alloc --lib
+         (local: 13 events tests, 155 lib tests including the 4 events unit tests,
+         7 no_alloc tests, all green)
+CRITERIA
+[x] 1. The header is exactly 8 B
+    evidence: test header_is_eight_bytes_and_every_event_round_trips (EVENT_HEADER_LEN
+    and Event::HEADER_SIZE 8; byte 0 type 0x07, 1–2 seq LE, 3–6 tick LE, 7 evento)
+[x] 2. Each event respects its payload and length
+    evidence: test header_is_eight_bytes_and_every_event_round_trips and
+    test payload_bytes_are_exact (1 Fire 2 B, 2 Reload 0 B, 3 Switch 1 B, 4 Grenade
+    5 B, 5 Plant 0 B, 6 Defuse 1 B, 7 Buy 2 B, 8 Radio 1 B; 13 B maximum)
+[x] 3. A duplicate inside the window → discarded
+    evidence: test duplicate_inside_the_window_is_discarded,
+    test sequence_window_handles_the_u16_wrap and unit test
+    window_shifts_and_marks_out_of_order_sequences (Duplicate counted, accepted not
+    raised); unseen out-of-order seqs inside the window are accepted once
+[x] 4. An old one outside the window → discarded
+    evidence: test old_sequence_outside_the_window_is_discarded (63 behind duplicate,
+    64 behind Late), test a_large_jump_clears_the_bitmap,
+    test sequence_window_handles_the_u16_wrap; tick_cliente outside 128 ticks →
+    TickOutOfWindow without moving the seq window
+    (test tick_outside_the_window_is_discarded_without_replay)
+[x] 5. An event with the wrong length → discarded
+    evidence: test malformed_packets_are_refused (short payload, extra byte, reload
+    with a byte) and test malformed_packets_and_bad_slots_are_counted (wrong_length
+    counted); unknown evento → UnknownEvent
+[x] 6. Everything travels on reliable channel 0
+    evidence: test events_use_reliable_channel_zero (EVENT_CHANNEL 0,
+    PacketType::Event.channel() 0, is_realtime false, Event::channel() 0); the send
+    path is openstrike-net `send_reliable` on channel 0 (`PacketType::Event`)
+[ ] 7. The fuzz target runs 60 s without a panic
+    not verified: no CI run yet (fuzz_decode_event with 4 corpus seeds, 60 s step in
+    fuzz-smoke)
+[ ] 8. Common Rust gates
+    local clippy/rustfmt green; no unsafe in core (forbid); no_alloc test green
+    (7 passed); events_allocate_nothing (1,000 cycles, 0 allocations); CI run, Linux
+    and Windows tests, Windows 7 build and Miri not verified yet (no CI run)
+FINDINGS 1. `pub mod events;` + re-exports in core/src/net/mod.rs, the [[bin]]
+         fuzz_decode_event entry in fuzz/Cargo.toml, its corpus, its 60 s step in
+         ci.yml and the `events` entry in the Miri matrix are bookkeeping outside §7
+         (same pattern as 13b-2/13b-3/13c-3).
+         2. The 128-tick window is symmetric with a wrapping signed difference
+         (|tick_cliente - host_tick| <= 128), like the window of 13b-2; the card does
+         not fix the sign, so a tick up to 128 behind or ahead is accepted and
+         anything further is TickOutOfWindow without replay.
+         3. The deduplication window is per remote slot 1–9: host slot 0 and slots
+         >= 10 are refused and counted (same rule as InputQueues of 13b-2).
+         4. The window receiver (EventWindows) is the core API; wiring it into the
+         host loop and the app loop (main.rs, ui/multiplayer_screen.rs) is outside
+         §7 and stays with 13d-2/13e.
+NOT VERIFIED Local Miri and the 60 s fuzz run (run in CI), the 2-player manual test
+          (belongs to 13e), and the Windows 7 build (CI).
+VERSIONS: guide 3.10.31 · repo 0.0.61 · builds-layout 1
+BUILD    (to record)
+NEXT     13d-2 (host validation, needs 13d-1 ✅, 13b-2 ✅, 8c ✅, 8d ✅ and 10c ✅) —
+         do not start it
+```
 

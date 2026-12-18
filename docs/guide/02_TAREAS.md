@@ -763,7 +763,7 @@ Rules:
 | `13c-1` | Client input | `13a-3` | ✅ | `tareas/fase3/13c-1_input_cliente.md` |
 | `13c-2` | Local prediction | `13c-1`, `13b-2`, `M-6` | ✅ | `tareas/fase3/13c-2_prediccion.md` |
 | `13c-3` | Reconciliation | `13c-2`, `13b-3` | ✅ | `tareas/fase3/13c-3_reconciliacion.md` |
-| `13d-1` | Event protocol | `13a-3`, `13b-1` | ⬜ | `tareas/fase3/13d-1_eventos_protocolo.md` |
+| `13d-1` | Event protocol | `13a-3`, `13b-1` | ✅ | `tareas/fase3/13d-1_eventos_protocolo.md` |
 | `13d-2` | Host validation | `13d-1`, `13b-2`, `8c`, `8d`, `10c` | ⬜ | `tareas/fase3/13d-2_validacion_host.md` |
 | `13e` | LAN vertical slice, 2 players | `13c-3`, `13d-2`, `14a` | ⬜ | `tareas/fase3/13e_vertical_lan.md` |
 | `13g` | Basic reconnection | `13e`, `13b-1` | ⬜ | `tareas/fase3/13g_reconexion.md` |
@@ -771,6 +771,27 @@ Rules:
 | `14b-1` | Remote interpolation | `14a` | ⬜ | `tareas/fase3/14b-1_interpolacion.md` |
 | `14b-2` | MD2 models | `14b-1` | ⬜ | `tareas/fase3/14b-2_modelos_md2.md` |
 | `15` | Spectator | `13e`, `10a`, `8e` | ⬜ | `tareas/fase3/15_espectador.md` |
+
+> **2026-12-18 — `13d-1` done (guide 3.10.31, repo `0.0.61`, twenty-ninth unit of `D-49`).**
+> Event protocol. New `core/src/net/events.rs`: `Event` with the 8 B `PKT_EVENTO`
+> header (`tipo`, `seq`, `tick_cliente`, `evento`) and the eight payloads of
+> `multiplayer/03` §6 (1 `DISPARO` 2 B, 2 `RECARGA` 0 B, 3 `CAMBIO_ARMA` 1 B,
+> 4 `GRANADA` 5 B, 5 `PLANTA` 0 B, 6 `DEFUSE` 1 B, 7 `COMPRA` 2 B, 8 `RADIO` 1 B;
+> 13 B maximum), little-endian codec with `EventError` (`Wire`, `UnknownEvent`,
+> `WrongLength`), `EventSeq` per-player per-session counter from 0 with `u16` wrap,
+> and `EventWindows` with one fixed 64-bit bitmap per player slot (bit 0 = highest
+> accepted seq): duplicates inside the window discarded, old seqs outside it late,
+> unseen out-of-order seqs inside the window accepted once, `tick_cliente` outside
+> the 128-tick window discarded without replay (`D-24`), wrong length/unknown
+> event/malformed bytes discarded and counted. Channel 0 reliable (`EVENT_CHANNEL`,
+> `PacketType::Event.channel()`); the payload table has no position and no
+> client-computed damage. `core/src/net/protocol.rs` adds `EVENT_HEADER_LEN` 8,
+> `EVENT_MAX_LEN` 13, `EVENT_CHANNEL`, the `EVENT_*` ids and payload lengths. Tests:
+> 13 in `core/tests/events.rs` and 4 unit tests in `events.rs`; new fuzz target
+> `fuzz_decode_event` with 4 corpus seeds and its 60 s `ci.yml` step; `events` in
+> the Miri matrix. No value of `06`, invariant, tick rate or frequency moved. Next
+> startable unit in board order is `13d-2` (host validation, needs `13d-1` ✅,
+> `13b-2` ✅, `8c` ✅, `8d` ✅ and `10c` ✅).
 
 > **2026-12-18 — `13c-3` done (guide 3.10.30, repo `0.0.60`, twenty-eighth unit of `D-49`).**
 > Reconciliation. New `core/src/net/reconcile.rs`: pure `decide(prediction, header,

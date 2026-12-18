@@ -1,5 +1,30 @@
 # CHANGELOG
 
+## [0.0.61] — 2026-12-18
+- `13d-1`: event protocol. New `core/src/net/events.rs`: `Event` with the 8 B
+  `PKT_EVENTO` header (`tipo`, `seq`, `tick_cliente`, `evento`) and the eight payloads
+  of `multiplayer/03` §6 (`Fire` 2 B, `Reload` 0 B, `Switch` 1 B, `Grenade` 5 B,
+  `Plant` 0 B, `Defuse` 1 B, `Buy` 2 B, `Radio` 1 B; 13 B maximum), little-endian
+  `encode_into`/`decode`, `EventError` (`Wire`, `UnknownEvent`, `WrongLength`),
+  `EventSeq` (per-player, per-session counter from 0, wrapping `u16`) and
+  `EventWindows` (fixed 64-event bitmap window per remote slot: duplicates inside the
+  window discarded, old seqs outside it late, unseen out-of-order seqs inside the
+  window accepted once, `tick_cliente` outside the 128-tick window discarded without
+  replay, wrong length/unknown event/malformed bytes discarded and counted). All
+  events travel on reliable channel 0 (`EVENT_CHANNEL`, `PacketType::Event.channel()`);
+  the payload table carries no position and no client-computed damage.
+  `core/src/net/protocol.rs` adds `EVENT_HEADER_LEN` 8, `EVENT_MAX_LEN` 13,
+  `EVENT_CHANNEL`, the `EVENT_*` ids and payload lengths. Tests: 13 in
+  `core/tests/events.rs` (golden bytes of all eight events, round trip, wrong lengths,
+  unknown event, channel 0, sequence counter and wrap, duplicate/late/out-of-order
+  window, large jump, `u16` wrap, tick window with `u32` wrap, malformed and slot
+  rejects, `remove_player`, 1,000 cycles at 0 allocations) and 4 unit tests in
+  `events.rs`. New fuzz target `fuzz_decode_event` with 4 corpus seeds and its 60 s
+  `ci.yml` step; `events` added to the Miri matrix. One-line bookkeeping outside §7:
+  `pub mod events;` + re-exports in `core/src/net/mod.rs`, the `fuzz_decode_event` bin
+  in `fuzz/Cargo.toml` and the `ci.yml` Miri/fuzz entries. No value of `06`,
+  invariant, tick rate or frequency moved.
+
 ## [0.0.60] — 2026-12-18
 - `13c-3`: reconciliation. New `core/src/net/reconcile.rs`: pure `decide(prediction,
   header, local_state) -> ReconcileDecision` implements the decision table of

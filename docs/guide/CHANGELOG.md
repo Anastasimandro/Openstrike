@@ -2,6 +2,13 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.31] — 2026-12-18
+- `13d-1` recorded as done (repo `0.0.61`): board row ✅ with its note (event protocol:
+  8 B `PKT_EVENTO` header, the eight payloads of `multiplayer/03` §6, `EventSeq`
+  sender counter, 64-event bitmap window, 128-tick discard without replay, reliable
+  channel 0, `fuzz_decode_event`; the `13d-1` table in `03_CODIGO_MAP.md` and the
+  Result of the card). No value of `06`, invariant, tick rate or frequency moved.
+
 ## [3.10.30] — 2026-12-18
 - `13c-3` recorded as done (repo `0.0.60`): board row ✅ with its note
   (reconciliation: pure `decide` table, `Reconciler` with the 128-tick prediction ring

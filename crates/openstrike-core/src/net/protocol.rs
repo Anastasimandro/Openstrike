@@ -108,8 +108,48 @@ pub const INPUT_RATE_HZ: u32 = 30;
 /// Scale of `yaw` and `pitch` on the wire: degrees ×100
 /// (`06_REFERENCIA_GAME.md`).
 pub const INPUT_ANGLE_SCALE: f32 = 100.0;
+/// Wire length of the `PKT_EVENTO` header: 1 B type + 2 B `seq` +
+/// 4 B `tick_cliente` + 1 B `evento` = 8 bytes
+/// (`multiplayer/03_INPUT_Y_EVENTOS.md` §6).
+pub const EVENT_HEADER_LEN: usize = 8;
 /// Minimum wire length of `PKT_EVENTO`: the 8 B header (`03_INPUT_Y_EVENTOS.md` §6).
-pub const EVENT_MIN_LEN: usize = 8;
+pub const EVENT_MIN_LEN: usize = EVENT_HEADER_LEN;
+/// `evento` value of `DISPARO` (fire): `u8 weapon` + `u8 mode`.
+pub const EVENT_FIRE: u8 = 1;
+/// `evento` value of `RECARGA` (reload): no payload.
+pub const EVENT_RELOAD: u8 = 2;
+/// `evento` value of `CAMBIO_ARMA` (switch): `u8 slot`.
+pub const EVENT_SWITCH: u8 = 3;
+/// `evento` value of `GRANADA` (grenade): `u8 type` + `i16 yaw` + `i16 pitch`.
+pub const EVENT_GRENADE: u8 = 4;
+/// `evento` value of `PLANTA` (plant): no payload.
+pub const EVENT_PLANT: u8 = 5;
+/// `evento` value of `DEFUSE`: `u8 start`.
+pub const EVENT_DEFUSE: u8 = 6;
+/// `evento` value of `COMPRA` (buy): `u8 item` + `u8 quantity`.
+pub const EVENT_BUY: u8 = 7;
+/// `evento` value of `RADIO`: `u8 message`.
+pub const EVENT_RADIO: u8 = 8;
+/// Payload length of `DISPARO`: 2 bytes.
+pub const EVENT_FIRE_LEN: usize = 2;
+/// Payload length of `RECARGA`: 0 bytes.
+pub const EVENT_RELOAD_LEN: usize = 0;
+/// Payload length of `CAMBIO_ARMA`: 1 byte.
+pub const EVENT_SWITCH_LEN: usize = 1;
+/// Payload length of `GRANADA`: 5 bytes.
+pub const EVENT_GRENADE_LEN: usize = 5;
+/// Payload length of `PLANTA`: 0 bytes.
+pub const EVENT_PLANT_LEN: usize = 0;
+/// Payload length of `DEFUSE`: 1 byte.
+pub const EVENT_DEFUSE_LEN: usize = 1;
+/// Payload length of `COMPRA`: 2 bytes.
+pub const EVENT_BUY_LEN: usize = 2;
+/// Payload length of `RADIO`: 1 byte.
+pub const EVENT_RADIO_LEN: usize = 1;
+/// Largest `PKT_EVENTO` packet: 8 B header + 5 B `GRANADA` payload = 13 bytes.
+pub const EVENT_MAX_LEN: usize = EVENT_HEADER_LEN + EVENT_GRENADE_LEN;
+/// Channel of `PKT_EVENTO`: channel 0, reliable ordered (`multiplayer/03` §6).
+pub const EVENT_CHANNEL: u8 = CHANNEL_EVENTS;
 
 /// Length of the session token in bytes (128 bits, `D-19`).
 pub const TOKEN_LEN: usize = 16;

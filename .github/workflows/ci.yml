@@ -224,6 +224,7 @@ jobs:
           - damage
           - determinism
           - economy
+          - events
           - grenade_effects
           - grenades_physics
           - health
@@ -595,6 +596,8 @@ jobs:
         run: cargo fuzz run fuzz_decode_input -- -max_total_time=60 -rss_limit_mb=2048
       - name: Fuzz the snapshot codec for 60 s
         run: cargo fuzz run fuzz_decode_snapshot -- -max_total_time=60 -rss_limit_mb=2048
+      - name: Fuzz the event codec and window for 60 s
+        run: cargo fuzz run fuzz_decode_event -- -max_total_time=60 -rss_limit_mb=2048
 
   # ------------------------------------------------------------
   # Headless GL smoke test (M-7): renders the test room with Mesa
