@@ -203,6 +203,7 @@ impl Window {
     }
 
     /// Replaces the system clipboard; returns whether the system accepted it.
+    #[must_use]
     pub fn set_clipboard_text(&self, text: &str) -> bool {
         self.video.clipboard().set_clipboard_text(text).is_ok()
     }

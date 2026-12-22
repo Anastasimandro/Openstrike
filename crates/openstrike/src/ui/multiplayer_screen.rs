@@ -875,6 +875,7 @@ impl MultiplayerScreen {
         }
     }
 
+    #[allow(clippy::too_many_lines)] // one linear pass over the page
     fn draw_body(&self, renderer: &mut Renderer) {
         let (width, height) = renderer.size();
         let (left, top, _, _) = bounds(theme::window_rect(width, height));

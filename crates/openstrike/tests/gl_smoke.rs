@@ -42,6 +42,8 @@ mod menu_scene;
 #[path = "../src/ui/state.rs"]
 mod state;
 #[path = "../src/ui/theme.rs"]
+// Only the main menu is drawn here; the other screens use the rest.
+#[allow(dead_code)]
 mod theme;
 
 use std::path::PathBuf;

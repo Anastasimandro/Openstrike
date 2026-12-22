@@ -539,7 +539,7 @@ impl SettingsScreen {
     }
 
     /// Moves the slider being dragged to the pointer; returns whether one is.
-    pub fn drag(&mut self, width: u32, height: u32, x: i32, settings: &mut Settings) -> bool {
+    pub fn drag(&self, width: u32, height: u32, x: i32, settings: &mut Settings) -> bool {
         let Some(row) = self.dragging else {
             return false;
         };
@@ -627,6 +627,7 @@ impl SettingsScreen {
     /// Draws one frame of the screen over the game; returns the draw calls.
     ///
     /// A closed screen draws nothing and costs nothing.
+    #[allow(clippy::too_many_lines)] // one linear pass: shapes, then text
     pub fn draw(&mut self, renderer: &mut Renderer, settings: &Settings) -> u32 {
         if !self.open {
             return 0;

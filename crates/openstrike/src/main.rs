@@ -444,12 +444,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 } => {
                     let (width, height) = renderer.size();
                     if settings_screen.is_open() {
-                        let click = settings_screen.click(width, height, x, y, &mut settings);
+                        let outcome = settings_screen.click(width, height, x, y, &mut settings);
                         apply_audio_volume(&audio, &settings);
-                        if click != settings_screen::SettingsClick::Handled {
+                        if outcome != settings_screen::SettingsClick::Handled {
                             settings_screen.close();
                             save_settings(&settings);
-                            leave_match = click == settings_screen::SettingsClick::MainMenu;
+                            leave_match = outcome == settings_screen::SettingsClick::MainMenu;
                             window.set_relative_mouse(app_state.is_game() && !leave_match);
                         }
                     } else if app_state.is_menu() && multiplayer.is_open() {
