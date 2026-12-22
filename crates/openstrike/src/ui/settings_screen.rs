@@ -30,6 +30,8 @@
 // Whether an accessor is `const` is not part of the `11` contract and the
 // answer differs between nightlies, as in `renderer/mod.rs`.
 #![allow(clippy::missing_const_for_fn)]
+// Like `menu.rs`, no `f32::mul_add`; `x y w h` and `r g b` are the usual names.
+#![allow(clippy::suboptimal_flops, clippy::many_single_char_names)]
 
 use openstrike_core::fixed::FixedStr;
 use openstrike_core::settings::{
@@ -37,44 +39,42 @@ use openstrike_core::settings::{
     MIN_CROSSHAIR_SIZE, MIN_PORT, MIN_SENSITIVITY, RESOLUTIONS,
 };
 
-use openstrike::renderer::draw2d::{rect_quad, Quad};
+use openstrike::renderer::draw2d::{rect_quad, Draw2d, Quad};
 use openstrike::renderer::Renderer;
 
-/// Width of the settings panel, in pixels.
-pub const SETTINGS_PANEL_WIDTH: f32 = 420.0;
-
-/// Outer padding of the panel, in pixels.
-pub const SETTINGS_PADDING: f32 = 12.0;
-
-/// Height of the title line, in pixels.
-pub const SETTINGS_TITLE_HEIGHT: f32 = 34.0;
+use super::theme::{self, bounds, contains, px};
 
 /// Height of the tab row, in pixels.
-pub const SETTINGS_TABS_HEIGHT: f32 = 26.0;
+pub const SETTINGS_TABS_HEIGHT: f32 = 36.0;
 
 /// Height of one row, in pixels.
-pub const SETTINGS_ROW_HEIGHT: f32 = 22.0;
+pub const SETTINGS_ROW_HEIGHT: f32 = 29.0;
 
-/// Horizontal padding of a text line inside the panel, in pixels.
-pub const SETTINGS_TEXT_PADDING: f32 = 10.0;
+/// Left edge of the value column, measured from the window's left edge.
+pub const SETTINGS_VALUE_X: f32 = 420.0;
 
-/// Left margin of the panel, in pixels.
-pub const SETTINGS_MARGIN: f32 = 24.0;
+/// Width of the value column; its halves decrease and increase on click.
+pub const SETTINGS_VALUE_WIDTH: f32 = 316.0;
 
-/// Top margin when the panel does not fit, in pixels.
-pub const SETTINGS_TOP_MARGIN: f32 = 16.0;
+/// Left edge of a slider bar inside the value column, in pixels.
+pub const SETTINGS_SLIDER_X: f32 = 36.0;
 
-/// Width of one tab, in pixels.
-pub const SETTINGS_TAB_WIDTH: f32 = 62.0;
+/// Width of a slider bar, in pixels.
+pub const SETTINGS_SLIDER_WIDTH: f32 = 150.0;
 
-/// Capacity of one row line (`"label  value"`).
-pub const SETTINGS_LINE_MAX: usize = 64;
+/// What a left click asks the caller to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsClick {
+    /// Nothing left to do.
+    Handled,
+    /// Close the screen and save.
+    Close,
+    /// Leave the match for the main menu.
+    MainMenu,
+}
 
 /// Capacity of a formatted value.
 pub const SETTINGS_VALUE_MAX: usize = 32;
-
-/// Capacity of the screen title.
-pub const SETTINGS_TITLE_MAX: usize = 16;
 
 /// Colours the crosshair setting cycles through.
 pub const CROSSHAIR_COLORS: [[u8; 3]; 4] = [
@@ -83,21 +83,6 @@ pub const CROSSHAIR_COLORS: [[u8; 3]; 4] = [
     [255, 220, 64],
     [255, 80, 64],
 ];
-
-/// Background of the panel.
-pub const SETTINGS_BG: [f32; 4] = [0.04, 0.05, 0.07, 0.90];
-
-/// One-pixel frame of the panel.
-pub const SETTINGS_BORDER: [f32; 4] = [1.0, 1.0, 1.0, 0.22];
-
-/// Highlight of the active tab and of the selected row.
-pub const SETTINGS_HIGHLIGHT: [f32; 4] = [1.0, 1.0, 1.0, 0.12];
-
-/// Title, tabs and text of the rows.
-pub const SETTINGS_TEXT: [f32; 4] = [0.96, 0.96, 0.93, 1.0];
-
-/// Tab that is not active.
-pub const SETTINGS_DIM: [f32; 4] = [0.60, 0.62, 0.66, 1.0];
 
 /// Tabs of the settings screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,12 +116,12 @@ impl SettingsTab {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Video => "Video",
-            Self::Audio => "Audio",
-            Self::Mouse => "Mouse",
-            Self::Keys => "Keys",
-            Self::Crosshair => "Cross",
-            Self::Network => "Net",
+            Self::Video => "VIDEO",
+            Self::Audio => "AUDIO",
+            Self::Mouse => "MOUSE",
+            Self::Keys => "CONTROLS",
+            Self::Crosshair => "CROSSHAIR",
+            Self::Network => "NETWORK",
         }
     }
 
@@ -287,19 +272,6 @@ pub fn value_text<'out>(
     out.as_str()
 }
 
-/// Builds `"label  value"` into `out` on the stack.
-pub fn line<'out>(
-    label: &str,
-    value: &str,
-    out: &'out mut FixedStr<SETTINGS_LINE_MAX>,
-) -> &'out str {
-    out.clear();
-    let _ = out.push_str(label);
-    let _ = out.push_str("  ");
-    let _ = out.push_str(value);
-    out.as_str()
-}
-
 /// `"on"` or `"off"`.
 #[inline]
 fn on_off(value: bool) -> &'static str {
@@ -330,66 +302,53 @@ fn format_sensitivity(sensitivity: f32, out: &mut FixedStr<SETTINGS_VALUE_MAX>) 
     push_u32(out, fraction);
 }
 
-/// Geometry of the settings panel for a drawable size, row count and tab.
+/// Geometry of the settings window for a drawable size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SettingsLayout {
-    /// Drawable size the layout was built for, in pixels.
-    pub size: (u32, u32),
-    /// Panel rectangle.
+    /// Window rectangle.
     pub panel: Quad,
-    /// Highlight of the active tab.
-    pub active_tab: Quad,
-    /// Highlight of the selected row.
-    pub selected_row: Quad,
-    /// Top-left corner of the title text.
-    pub title_text: (f32, f32),
-    /// Top-left corner of the first tab.
-    pub tabs_origin: (f32, f32),
-    /// Top-left corner of the first row.
-    pub rows_origin: (f32, f32),
-    /// Rows the panel has room for this frame.
-    pub rows: usize,
+    /// One rectangle per tab, in [`SettingsTab::ALL`] order.
+    pub tabs: [Quad; SettingsTab::ALL.len()],
+    /// Rectangle of the first row.
+    pub first_row: Quad,
 }
 
 impl SettingsLayout {
-    /// Builds the layout of a drawable of `width`×`height` pixels with `rows`
-    /// rows and the active tab `tab`.
+    /// Builds the layout of a drawable of `width`×`height` pixels.
     #[must_use]
-    pub fn new(width: u32, height: u32, rows: usize, tab: SettingsTab) -> Self {
-        let size = (width.max(1), height.max(1));
-        let width_f = size.0 as f32;
-        let height_f = size.1 as f32;
-        let left = SETTINGS_MARGIN.min((width_f - SETTINGS_PANEL_WIDTH).max(0.0));
-        let rows = rows.min(Action::COUNT);
-        let header = SETTINGS_PADDING.mul_add(2.0, SETTINGS_TITLE_HEIGHT) + SETTINGS_TABS_HEIGHT;
-        let panel_height = (rows as f32).mul_add(SETTINGS_ROW_HEIGHT, header);
-        let top = ((height_f - panel_height) / 2.0).max(SETTINGS_TOP_MARGIN);
-        let tabs_x = left + SETTINGS_PADDING;
-        let tabs_y = top + SETTINGS_PADDING + SETTINGS_TITLE_HEIGHT;
-        let rows_y = tabs_y + SETTINGS_TABS_HEIGHT;
-        Self {
-            size,
-            panel: rect_quad(left, top, SETTINGS_PANEL_WIDTH, panel_height),
-            active_tab: rect_quad(
-                (tab.index() as f32).mul_add(SETTINGS_TAB_WIDTH, tabs_x),
+    pub fn new(width: u32, height: u32) -> Self {
+        let panel = theme::window_rect(width, height);
+        let (x, y, w, _) = bounds(panel);
+        let inner = w - theme::PADDING * 2.0;
+        let tab_width = (inner / SettingsTab::ALL.len() as f32).floor();
+        let tabs_y = y + theme::HEADER_HEIGHT + 10.0;
+        let mut tabs = [rect_quad(0.0, 0.0, 0.0, 0.0); SettingsTab::ALL.len()];
+        for (index, tab) in tabs.iter_mut().enumerate() {
+            *tab = rect_quad(
+                x + theme::PADDING + index as f32 * tab_width,
                 tabs_y,
-                SETTINGS_TAB_WIDTH,
-                20.0,
-            ),
-            selected_row: rect_quad(
-                left + SETTINGS_PADDING,
-                rows_y,
-                SETTINGS_PANEL_WIDTH - (SETTINGS_PADDING + SETTINGS_PADDING),
-                SETTINGS_ROW_HEIGHT,
-            ),
-            title_text: (left + SETTINGS_PADDING, top + SETTINGS_PADDING),
-            tabs_origin: (tabs_x, tabs_y),
-            rows_origin: (
-                left + SETTINGS_PADDING + SETTINGS_TEXT_PADDING,
-                rows_y + 3.0,
-            ),
-            rows,
+                tab_width,
+                SETTINGS_TABS_HEIGHT,
+            );
         }
+        let first_row = rect_quad(
+            x + theme::PADDING,
+            tabs_y + SETTINGS_TABS_HEIGHT + 12.0,
+            inner,
+            SETTINGS_ROW_HEIGHT,
+        );
+        Self {
+            panel,
+            tabs,
+            first_row,
+        }
+    }
+
+    /// Rectangle of row `index`.
+    #[must_use]
+    pub fn row(&self, index: usize) -> Quad {
+        let (x, y, w, h) = bounds(self.first_row);
+        rect_quad(x, y + index as f32 * SETTINGS_ROW_HEIGHT, w, h)
     }
 }
 
@@ -400,6 +359,8 @@ pub struct SettingsScreen {
     tab: SettingsTab,
     selection: usize,
     rebinding: Option<Action>,
+    in_game: bool,
+    dragging: Option<usize>,
 }
 
 impl SettingsScreen {
@@ -411,6 +372,8 @@ impl SettingsScreen {
             tab: SettingsTab::Video,
             selection: 0,
             rebinding: None,
+            in_game: false,
+            dragging: None,
         }
     }
 
@@ -419,6 +382,11 @@ impl SettingsScreen {
     #[must_use]
     pub const fn is_open(&self) -> bool {
         self.open
+    }
+
+    /// Whether the screen sits over a match, which adds the MAIN MENU button.
+    pub fn set_in_game(&mut self, in_game: bool) {
+        self.in_game = in_game;
     }
 
     /// Opens the screen on its current tab.
@@ -433,6 +401,8 @@ impl SettingsScreen {
         self.tab = SettingsTab::Video;
         self.selection = 0;
         self.rebinding = None;
+        self.in_game = false;
+        self.dragging = None;
     }
 
     /// Active tab.
@@ -501,6 +471,82 @@ impl SettingsScreen {
             return false;
         };
         settings.rebind(action, key);
+        true
+    }
+
+    /// Selects the row under the pointer, if any. A pending rebind freezes it.
+    pub fn hover(&mut self, width: u32, height: u32, x: i32, y: i32) {
+        if !self.open || self.rebinding.is_some() {
+            return;
+        }
+        let layout = SettingsLayout::new(width, height);
+        if let Some(row) = (0..self.tab.rows()).find(|row| contains(layout.row(*row), x, y)) {
+            self.selection = row;
+        }
+    }
+
+    /// Handles a left click. Closing is left to the caller, which saves
+    /// exactly as with Escape.
+    pub fn click(
+        &mut self,
+        width: u32,
+        height: u32,
+        x: i32,
+        y: i32,
+        settings: &mut Settings,
+    ) -> SettingsClick {
+        if !self.open {
+            return SettingsClick::Handled;
+        }
+        if self.rebinding.is_some() {
+            self.rebinding = None;
+            return SettingsClick::Handled;
+        }
+        if contains(theme::back_rect(width, height), x, y) {
+            return SettingsClick::Close;
+        }
+        if self.in_game && contains(main_menu_rect(width, height), x, y) {
+            return SettingsClick::MainMenu;
+        }
+        let layout = SettingsLayout::new(width, height);
+        if let Some(index) = layout.tabs.iter().position(|tab| contains(*tab, x, y)) {
+            self.set_tab(SettingsTab::ALL[index]);
+            return SettingsClick::Handled;
+        }
+        let Some(row) = (0..self.tab.rows()).find(|row| contains(layout.row(*row), x, y)) else {
+            return SettingsClick::Handled;
+        };
+        self.selection = row;
+        let (panel_x, _, _, _) = bounds(layout.panel);
+        let value_x = panel_x + SETTINGS_VALUE_X;
+        let bar_x = value_x + SETTINGS_SLIDER_X;
+        let on_bar = (x as f32) >= bar_x - 8.0 && (x as f32) <= bar_x + SETTINGS_SLIDER_WIDTH + 8.0;
+        if self.tab == SettingsTab::Keys {
+            self.begin_rebind();
+        } else if on_bar && slider(settings, self.tab, row).is_some() {
+            self.dragging = Some(row);
+            self.drag(width, height, x, settings);
+        } else if (x as f32) >= value_x {
+            let forward = (x as f32) >= value_x + SETTINGS_VALUE_WIDTH * 0.5;
+            self.adjust(settings, if forward { 1 } else { -1 });
+        }
+        SettingsClick::Handled
+    }
+
+    /// Ends a slider drag when the left button is released.
+    pub fn release(&mut self) {
+        self.dragging = None;
+    }
+
+    /// Moves the slider being dragged to the pointer; returns whether one is.
+    pub fn drag(&mut self, width: u32, height: u32, x: i32, settings: &mut Settings) -> bool {
+        let Some(row) = self.dragging else {
+            return false;
+        };
+        let (panel_x, _, _, _) = bounds(SettingsLayout::new(width, height).panel);
+        let bar_x = panel_x + SETTINGS_VALUE_X + SETTINGS_SLIDER_X;
+        let fraction = ((x as f32 - bar_x) / SETTINGS_SLIDER_WIDTH).clamp(0.0, 1.0);
+        set_slider(settings, self.tab, row, fraction);
         true
     }
 
@@ -581,7 +627,6 @@ impl SettingsScreen {
     /// Draws one frame of the screen over the game; returns the draw calls.
     ///
     /// A closed screen draws nothing and costs nothing.
-    #[allow(clippy::too_many_lines)] // the draw order is the layout contract
     pub fn draw(&mut self, renderer: &mut Renderer, settings: &Settings) -> u32 {
         if !self.open {
             return 0;
@@ -591,70 +636,199 @@ impl SettingsScreen {
 
         let rows = self.tab.rows();
         self.selection = self.selection.min(rows.saturating_sub(1));
-        let layout = SettingsLayout::new(width, height, rows, self.tab);
+        let layout = SettingsLayout::new(width, height);
+        let (panel_x, _, _, _) = bounds(layout.panel);
+        let value_x = panel_x + SETTINGS_VALUE_X;
 
-        let mut title = FixedStr::<SETTINGS_TITLE_MAX>::new();
-        let _ = title.push_str("SETTINGS");
-        let mut value = FixedStr::<SETTINGS_VALUE_MAX>::new();
-        let mut lines = [FixedStr::<SETTINGS_LINE_MAX>::new(); Action::COUNT];
-        for (index, line_buf) in lines.iter_mut().enumerate().take(rows) {
-            let label = row_label(self.tab, index);
-            let rebinding_here =
-                self.tab == SettingsTab::Keys && self.rebinding == Action::ALL.get(index).copied();
-            if rebinding_here {
-                let _ = line(label, "press a key", line_buf);
-            } else {
-                let text = value_text(settings, self.tab, index, &mut value);
-                let _ = line(label, text, line_buf);
-            }
-        }
-
-        let (panel_x, panel_y, panel_w, panel_h) = bounds(layout.panel);
-        let (tab_x, tab_y, tab_w, tab_h) = bounds(layout.active_tab);
-        let (sel_x, sel_y, sel_w, sel_h) = bounds(layout.selected_row);
         {
             let shapes = renderer.begin_2d();
-            shapes.rect(panel_x, panel_y, panel_w, panel_h, SETTINGS_BG);
-            shapes.border(panel_x, panel_y, panel_w, panel_h, 1.0, SETTINGS_BORDER);
-            shapes.rect(tab_x, tab_y, tab_w, tab_h, SETTINGS_HIGHLIGHT);
-            if rows > 0 {
-                shapes.rect(
-                    sel_x,
-                    (self.selection as f32).mul_add(SETTINGS_ROW_HEIGHT, sel_y),
-                    sel_w,
-                    sel_h,
-                    SETTINGS_HIGHLIGHT,
-                );
+            theme::window_shapes(shapes, width, height);
+            for (index, tab) in layout.tabs.iter().enumerate() {
+                let (x, y, w, h) = bounds(*tab);
+                let active = index == self.tab.index();
+                if active {
+                    shapes.rect(x, y, w, h, theme::SURFACE_FOCUS);
+                }
+                let color = if active { theme::ACCENT } else { theme::LINE };
+                shapes.rect(x, y + h - 2.0, w, 2.0, color);
+            }
+            for index in 0..rows {
+                let (x, y, w, h) = bounds(layout.row(index));
+                let selected = index == self.selection;
+                let fill = if selected {
+                    theme::SURFACE_FOCUS
+                } else {
+                    theme::SURFACE
+                };
+                shapes.rect(x, y + 1.0, w, h - 2.0, fill);
+                if selected {
+                    shapes.rect(x, y + 1.0, 3.0, h - 2.0, theme::ACCENT);
+                }
+                if let Some(fraction) = slider(settings, self.tab, index) {
+                    let bar_x = value_x + SETTINGS_SLIDER_X;
+                    shapes.bar(
+                        bar_x,
+                        y + h * 0.5 - 3.0,
+                        SETTINGS_SLIDER_WIDTH,
+                        6.0,
+                        fraction,
+                        theme::BG_BAR,
+                        theme::ACCENT,
+                    );
+                }
+            }
+            if self.in_game {
+                let (x, y, w, h) = bounds(main_menu_rect(width, height));
+                shapes.rect(x, y, w, h, theme::SURFACE);
+                shapes.border(x, y, w, h, 1.0, theme::ACCENT);
+            }
+            if self.tab == SettingsTab::Crosshair {
+                crosshair_preview(shapes, settings, &layout);
             }
         }
         renderer.end_2d();
 
-        let _ = renderer.draw_text(
-            title.as_str(),
-            px(layout.title_text.0),
-            px(layout.title_text.1),
-            SETTINGS_TEXT,
-        );
+        let hint = if self.rebinding.is_some() {
+            "Press the new key  -  Esc cancels"
+        } else {
+            "Arrows change  -  Q/E tabs  -  Esc saves"
+        };
+        theme::window_text(renderer, "SETTINGS", hint);
+        if self.in_game {
+            let button = main_menu_rect(width, height);
+            theme::centered(renderer, button, "MAIN MENU", theme::TEXT);
+        }
         for (index, entry) in SettingsTab::ALL.iter().enumerate() {
             let color = if *entry == self.tab {
-                SETTINGS_TEXT
+                theme::TEXT
             } else {
-                SETTINGS_DIM
+                theme::DIM
             };
-            let x = (index as f32).mul_add(SETTINGS_TAB_WIDTH, layout.tabs_origin.0 + 4.0);
-            let _ = renderer.draw_text(entry.label(), px(x), px(layout.tabs_origin.1), color);
+            theme::centered(renderer, layout.tabs[index], entry.label(), color);
         }
-        for (index, line_buf) in lines.iter().enumerate().take(rows) {
-            let y = (index as f32).mul_add(SETTINGS_ROW_HEIGHT, layout.rows_origin.1);
-            let color = if index == self.selection {
-                SETTINGS_TEXT
+        let mut value = FixedStr::<SETTINGS_VALUE_MAX>::new();
+        for index in 0..rows {
+            let (x, y, _, h) = bounds(layout.row(index));
+            let selected = index == self.selection;
+            let color = if selected { theme::TEXT } else { theme::DIM };
+            let label = row_label(self.tab, index);
+            let (_, text_h) = renderer.measure_text(label);
+            let text_y = px(y + (h - text_h as f32) * 0.5);
+            let _ = renderer.draw_text(label, px(x + 14.0), text_y, color);
+
+            let waiting =
+                self.tab == SettingsTab::Keys && self.rebinding == Action::ALL.get(index).copied();
+            let text = if waiting {
+                "PRESS A KEY"
             } else {
-                SETTINGS_DIM
+                value_text(settings, self.tab, index, &mut value)
             };
-            let _ = renderer.draw_text(line_buf.as_str(), px(layout.rows_origin.0), px(y), color);
+            let has_slider = slider(settings, self.tab, index).is_some();
+            let (text_w, _) = renderer.measure_text(text);
+            let center = if has_slider {
+                value_x + 236.0
+            } else {
+                value_x + SETTINGS_VALUE_WIDTH * 0.5
+            };
+            let value_color = if waiting { theme::ACCENT } else { color };
+            let _ = renderer.draw_text(text, px(center - text_w as f32 * 0.5), text_y, value_color);
+            // Name and last IP are read-only, so they offer no arrows.
+            let fixed =
+                self.tab == SettingsTab::Keys || (self.tab == SettingsTab::Network && index != 1);
+            if selected && !fixed {
+                let _ = renderer.draw_text("<", px(value_x + 8.0), text_y, theme::ACCENT);
+                let right = value_x + SETTINGS_VALUE_WIDTH - 20.0;
+                let _ = renderer.draw_text(">", px(right), text_y, theme::ACCENT);
+            }
         }
 
         renderer.draw_calls().saturating_sub(calls_before)
+    }
+}
+
+/// MAIN MENU button of the in-game screen, left of BACK.
+fn main_menu_rect(width: u32, height: u32) -> Quad {
+    let (x, y, w, h) = bounds(theme::back_rect(width, height));
+    rect_quad(x - w - 34.0, y, w + 20.0, h)
+}
+
+/// Sets a slider row from a fraction of its bar, in the same steps of 5 as
+/// the keyboard.
+#[allow(clippy::cast_sign_loss)] // the fraction is clamped to 0..=1
+fn set_slider(settings: &mut Settings, tab: SettingsTab, index: usize, fraction: f32) {
+    let volume = ((fraction * f32::from(MAX_VOLUME) / 5.0).round() * 5.0) as u8;
+    match (tab, index) {
+        (SettingsTab::Audio, 0) => settings.master_volume = volume,
+        (SettingsTab::Audio, 1) => settings.effects_volume = volume,
+        (SettingsTab::Mouse, 0) => {
+            let value = MIN_SENSITIVITY + fraction * (MAX_SENSITIVITY - MIN_SENSITIVITY);
+            settings.sensitivity =
+                ((value * 20.0).round() / 20.0).clamp(MIN_SENSITIVITY, MAX_SENSITIVITY);
+        }
+        _ => {}
+    }
+}
+
+/// Filled fraction of the rows that are shown as a slider.
+fn slider(settings: &Settings, tab: SettingsTab, index: usize) -> Option<f32> {
+    match (tab, index) {
+        (SettingsTab::Audio, 0) => Some(f32::from(settings.master_volume) / f32::from(MAX_VOLUME)),
+        (SettingsTab::Audio, 1) => Some(f32::from(settings.effects_volume) / f32::from(MAX_VOLUME)),
+        (SettingsTab::Mouse, 0) => {
+            Some((settings.sensitivity - MIN_SENSITIVITY) / (MAX_SENSITIVITY - MIN_SENSITIVITY))
+        }
+        _ => None,
+    }
+}
+
+/// Live preview of the crosshair below the rows of its tab.
+fn crosshair_preview(shapes: &mut Draw2d, settings: &Settings, layout: &SettingsLayout) {
+    let (x, y, w, _) = bounds(layout.row(SettingsTab::Crosshair.rows()));
+    let (top, height) = (y + 16.0, 200.0);
+    shapes.rect(x, top, w, height, [0.30, 0.27, 0.21, 1.0]);
+    shapes.border(x, top, w, height, 1.0, theme::LINE);
+    let (cx, cy) = ((x + w * 0.5).round(), (top + height * 0.5).round());
+    let [r, g, b] = settings.crosshair_color;
+    let color = [
+        f32::from(r) / 255.0,
+        f32::from(g) / 255.0,
+        f32::from(b) / 255.0,
+        1.0,
+    ];
+    let size = f32::from(settings.crosshair_size);
+    match settings.crosshair_style {
+        CrosshairStyle::Dot => shapes.rect(cx - size * 0.5, cy - size * 0.5, size, size, color),
+        CrosshairStyle::Cross => {
+            shapes.rect(cx - 3.0 - size, cy - 1.0, size, 2.0, color);
+            shapes.rect(cx + 3.0, cy - 1.0, size, 2.0, color);
+            shapes.rect(cx - 1.0, cy - 3.0 - size, 2.0, size, color);
+            shapes.rect(cx - 1.0, cy + 3.0, 2.0, size, color);
+        }
+        CrosshairStyle::Circle => {
+            let radius = size + 3.0;
+            let points: [(f32, f32); 8] = [
+                (1.0, 0.0),
+                (0.707, 0.707),
+                (0.0, 1.0),
+                (-0.707, 0.707),
+                (-1.0, 0.0),
+                (-0.707, -0.707),
+                (0.0, -1.0),
+                (0.707, -0.707),
+            ];
+            for index in 0..points.len() {
+                let (ax, ay) = points[index];
+                let (bx, by) = points[(index + 1) % points.len()];
+                shapes.line(
+                    cx + ax * radius,
+                    cy + ay * radius,
+                    cx + bx * radius,
+                    cy + by * radius,
+                    2.0,
+                    color,
+                );
+            }
+        }
     }
 }
 
@@ -683,29 +857,6 @@ fn step_volume(volume: u8, forward: bool) -> u8 {
     let step = if forward { 5 } else { -5 };
     let next = (current + step).clamp(0, i32::from(MAX_VOLUME));
     u8::try_from(next).unwrap_or(0)
-}
-
-/// Position and size of an axis-aligned rectangle quad.
-#[inline]
-fn bounds(quad: Quad) -> (f32, f32, f32, f32) {
-    let left = quad.corners[0][0];
-    let top = quad.corners[0][1];
-    (
-        left,
-        top,
-        quad.corners[2][0] - left,
-        quad.corners[2][1] - top,
-    )
-}
-
-/// Pixel index of a coordinate, rounded to the nearest pixel.
-#[inline]
-fn px(value: f32) -> i32 {
-    if value.is_finite() {
-        value.round() as i32
-    } else {
-        0
-    }
 }
 
 #[cfg(test)]
@@ -772,35 +923,71 @@ mod tests {
             value_text(&settings, SettingsTab::Network, 1, &mut value),
             "27015"
         );
-        // A row line is "label  value" and fits the fixed buffer.
-        let mut line_buf = FixedStr::<SETTINGS_LINE_MAX>::new();
-        assert_eq!(line("Port", "27015", &mut line_buf), "Port  27015");
     }
 
     #[test]
-    fn the_panel_fits_at_both_resolutions() {
-        for (width, height) in [(1280_u32, 720_u32), (1024, 768)] {
-            let layout = SettingsLayout::new(width, height, Action::COUNT, SettingsTab::Keys);
+    fn the_window_fits_every_resolution_with_the_tallest_tab() {
+        for (width, height) in RESOLUTIONS {
+            let layout = SettingsLayout::new(width, height);
             let (x, y, w, h) = bounds(layout.panel);
-            // 12 rows: the tallest tab must fit the screen.
-            assert_eq!(layout.rows, Action::COUNT);
-            assert_eq!(w, SETTINGS_PANEL_WIDTH);
             assert!(x >= 0.0 && x + w <= width as f32);
-            assert!(
-                y >= 0.0 && y + h <= height as f32,
-                "panel out of screen at {width}x{height}"
-            );
-            let (_, _, tab_w, _) = bounds(layout.active_tab);
-            assert_eq!(tab_w, SETTINGS_TAB_WIDTH);
-            assert_eq!(
-                layout.rows_origin.1 - layout.tabs_origin.1,
-                SETTINGS_TABS_HEIGHT + 3.0
-            );
-            // All six tabs fit inside the panel width.
-            let tabs_right =
-                (SettingsTab::ALL.len() as f32).mul_add(SETTINGS_TAB_WIDTH, layout.tabs_origin.0);
-            assert!(tabs_right <= x + w);
+            assert!(y >= 0.0 && y + h <= height as f32);
+            let (_, row_y, _, row_h) = bounds(layout.row(Action::COUNT - 1));
+            assert!(row_y + row_h <= y + h - theme::FOOTER_HEIGHT);
+            for tab in layout.tabs {
+                let (tab_x, _, tab_w, _) = bounds(tab);
+                assert!(tab_x >= x && tab_x + tab_w <= x + w);
+            }
         }
+    }
+
+    #[test]
+    fn the_mouse_picks_tabs_values_and_back() {
+        let mut settings = Settings::default();
+        let mut screen = SettingsScreen::new();
+        screen.open();
+        let layout = SettingsLayout::new(1280, 720);
+        let centre = |quad: Quad| {
+            let (x, y, w, h) = bounds(quad);
+            (px(x + w * 0.5), px(y + h * 0.5))
+        };
+        let (x, y) = centre(layout.tabs[1]);
+        assert_eq!(
+            screen.click(1280, 720, x, y, &mut settings),
+            SettingsClick::Handled
+        );
+        assert_eq!(screen.tab(), SettingsTab::Audio);
+        let (panel_x, _, _, _) = bounds(layout.panel);
+        let (_, row_y) = centre(layout.row(0));
+        let left = px(panel_x + SETTINGS_VALUE_X + 10.0);
+        screen.click(1280, 720, left, row_y, &mut settings);
+        assert_eq!(settings.master_volume, 95);
+        let (x, y) = centre(theme::back_rect(1280, 720));
+        assert_eq!(
+            screen.click(1280, 720, x, y, &mut settings),
+            SettingsClick::Close
+        );
+
+        // The bar sets the value directly and follows the drag.
+        let bar = panel_x + SETTINGS_VALUE_X + SETTINGS_SLIDER_X;
+        screen.click(1280, 720, px(bar + 75.0), row_y, &mut settings);
+        assert_eq!(settings.master_volume, 50);
+        assert!(screen.drag(1280, 720, px(bar + 400.0), &mut settings));
+        assert_eq!(settings.master_volume, MAX_VOLUME);
+        screen.release();
+        assert!(!screen.drag(1280, 720, px(bar), &mut settings));
+
+        // MAIN MENU exists only over a match.
+        let (x, y) = centre(main_menu_rect(1280, 720));
+        assert_eq!(
+            screen.click(1280, 720, x, y, &mut settings),
+            SettingsClick::Handled
+        );
+        screen.set_in_game(true);
+        assert_eq!(
+            screen.click(1280, 720, x, y, &mut settings),
+            SettingsClick::MainMenu
+        );
     }
 
     #[test]

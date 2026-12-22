@@ -56,7 +56,7 @@ use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use sdl2::event::{Event, WindowEvent};
-use sdl2::keyboard::Keycode;
+use sdl2::keyboard::{Keycode, Mod};
 use sdl2::mouse::MouseButton;
 use sdl2::video::SwapInterval;
 
@@ -90,6 +90,8 @@ mod multiplayer_screen;
 mod settings_screen;
 #[path = "ui/state.rs"]
 mod state;
+#[path = "ui/theme.rs"]
+mod theme;
 
 /// Map of the offline match, loaded only when `Menu` transitions to `Game`.
 const TEST_ROOM: &str = "assets/maps/sala_prueba.json";
@@ -331,6 +333,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut running = true;
     while running {
         let mut menu_command: Option<menu::MenuAction> = None;
+        let mut leave_match = false;
         for event in pump.poll_iter() {
             match event {
                 Event::Quit { .. } => running = false,
@@ -349,6 +352,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     } else if app_state.is_game() {
                         input.release_all();
                         settings_screen.open();
+                        settings_screen.set_in_game(true);
                         window.set_relative_mouse(false);
                     } else if app_state.is_menu() && multiplayer.is_open() {
                         if multiplayer.escape() {
@@ -362,19 +366,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     keycode: Some(Keycode::Backspace),
                     repeat: false,
                     ..
-                } if app_state.is_game() && !settings_screen.is_open() => {
-                    // `12a`: Backspace returns to the menu, dropping the game
-                    // world and putting the light scene back in the renderer.
-                    let _ = app_state.apply(state::StateEvent::ReturnToMenu);
-                    game = None;
-                    renderer.load_map(&menu_map)?;
-                    input.release_all();
-                    look = Look::default();
-                    clock = Clock::new();
-                    main_menu.reset();
-                    multiplayer.close();
-                    window.set_relative_mouse(false);
-                    log::info!("state game -> menu");
+                } if app_state.is_game() && !settings_screen.is_open() => leave_match = true,
+                // Ctrl+V pastes into the focused multiplayer field.
+                Event::KeyDown {
+                    keycode: Some(Keycode::V),
+                    keymod,
+                    repeat: false,
+                    ..
+                } if app_state.is_menu()
+                    && multiplayer.is_open()
+                    && !settings_screen.is_open()
+                    && keymod.intersects(Mod::LCTRLMOD | Mod::RCTRLMOD) =>
+                {
+                    if let Some(text) = window.clipboard_text() {
+                        multiplayer.paste(&text);
+                    }
                 }
                 Event::KeyDown {
                     keycode: Some(Keycode::F3),
@@ -413,12 +419,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     x, y, xrel, yrel, ..
                 } => {
                     if settings_screen.is_open() {
-                        // The open settings screen owns the pointer.
+                        let (width, height) = renderer.size();
+                        if settings_screen.drag(width, height, x, &mut settings) {
+                            apply_audio_volume(&audio, &settings);
+                        } else {
+                            settings_screen.hover(width, height, x, y);
+                        }
                     } else if app_state.is_game() {
                         input.add_mouse(xrel, yrel);
-                    } else if app_state.is_menu() && !multiplayer.is_open() {
+                    } else if app_state.is_menu() {
                         let (width, height) = renderer.size();
-                        let _ = main_menu.hover(width, height, x, y);
+                        if multiplayer.is_open() {
+                            multiplayer.hover(width, height, x, y);
+                        } else {
+                            let _ = main_menu.hover(width, height, x, y);
+                        }
                     }
                 }
                 Event::MouseButtonDown {
@@ -426,13 +441,42 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     x,
                     y,
                     ..
-                } if app_state.is_menu()
-                    && !settings_screen.is_open()
-                    && !multiplayer.is_open() =>
-                {
+                } => {
                     let (width, height) = renderer.size();
-                    menu_command = main_menu.click(width, height, x, y);
+                    if settings_screen.is_open() {
+                        let click = settings_screen.click(width, height, x, y, &mut settings);
+                        apply_audio_volume(&audio, &settings);
+                        if click != settings_screen::SettingsClick::Handled {
+                            settings_screen.close();
+                            save_settings(&settings);
+                            leave_match = click == settings_screen::SettingsClick::MainMenu;
+                            window.set_relative_mouse(app_state.is_game() && !leave_match);
+                        }
+                    } else if app_state.is_menu() && multiplayer.is_open() {
+                        match multiplayer.click(width, height, x, y) {
+                            multiplayer_screen::MultiplayerClick::Paste => {
+                                if let Some(text) = window.clipboard_text() {
+                                    multiplayer.paste(&text);
+                                }
+                            }
+                            multiplayer_screen::MultiplayerClick::CopyToken => {
+                                if !window.set_clipboard_text(multiplayer.copy_token()) {
+                                    log::warn!("menu: the clipboard refused the token");
+                                }
+                            }
+                            multiplayer_screen::MultiplayerClick::Closed => {
+                                log::info!("menu: multiplayer screen closed");
+                            }
+                            multiplayer_screen::MultiplayerClick::Handled => {}
+                        }
+                    } else if app_state.is_menu() {
+                        menu_command = main_menu.click(width, height, x, y);
+                    }
                 }
+                Event::MouseButtonUp {
+                    mouse_btn: MouseButton::Left,
+                    ..
+                } => settings_screen.release(),
                 Event::MouseWheel { y, .. } => {
                     if !settings_screen.is_open() && app_state.is_game() {
                         input.add_wheel(y);
@@ -454,6 +498,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 } => renderer.resize(screen_dimension(width), screen_dimension(height)),
                 _ => {}
             }
+        }
+
+        if leave_match {
+            // `12a`: back to the menu (Backspace or MAIN MENU), dropping the
+            // game world and putting the light scene back in the renderer.
+            let _ = app_state.apply(state::StateEvent::ReturnToMenu);
+            game = None;
+            renderer.load_map(&menu_map)?;
+            input.release_all();
+            look = Look::default();
+            clock = Clock::new();
+            main_menu.reset();
+            multiplayer.close();
+            window.set_relative_mouse(false);
+            log::info!("state game -> menu");
         }
 
         // `12b`: the menu buttons act after the event batch, so Play can load

@@ -47,6 +47,8 @@ use std::time::Instant;
 
 use openstrike::renderer::draw2d::{rect_quad, Quad};
 use openstrike::renderer::Renderer;
+
+use super::theme::{self, bounds, contains, px};
 use openstrike_core::fixed::FixedStr;
 use openstrike_core::net::protocol::{ConnectionStatus, Token, TOKEN_LEN};
 use openstrike_net::{
@@ -77,59 +79,20 @@ pub const MP_INVITE_LEN: usize = 6;
 /// Capacity of one text line of the panel.
 pub const MP_LINE_MAX: usize = 96;
 
-/// Border colour of the panel.
-pub const MP_BG: [f32; 4] = [0.03, 0.04, 0.06, 0.90];
-
-/// Border colour of the panel.
-pub const MP_BORDER: [f32; 4] = [0.95, 0.55, 0.18, 0.95];
-
-/// Colour of the title.
-pub const MP_TITLE: [f32; 4] = [1.0, 0.72, 0.32, 1.0];
-
-/// Main text colour.
-pub const MP_TEXT: [f32; 4] = [0.96, 0.96, 0.93, 1.0];
-
-/// Secondary text colour.
-pub const MP_DIM: [f32; 4] = [0.62, 0.64, 0.68, 1.0];
-
-/// Colour of a connection error.
-pub const MP_ERROR: [f32; 4] = [1.0, 0.42, 0.32, 1.0];
-
-/// Colour of a successful connection.
-pub const MP_OK: [f32; 4] = [0.35, 0.90, 0.45, 1.0];
-
-/// Unselected button background.
-pub const MP_BUTTON: [f32; 4] = [0.08, 0.09, 0.12, 0.94];
-
-/// Focused button background.
-pub const MP_BUTTON_FOCUS: [f32; 4] = [0.95, 0.45, 0.10, 0.96];
-
-/// Border of an unselected button.
-pub const MP_BUTTON_BORDER: [f32; 4] = [0.45, 0.46, 0.50, 0.90];
-
-/// Highlight of the focused text field.
-pub const MP_FIELD_FOCUS: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
-
-/// Width of the panel, in pixels.
-pub const MP_PANEL_WIDTH: f32 = 540.0;
-
-/// Height of the panel, in pixels.
-pub const MP_PANEL_HEIGHT: f32 = 500.0;
-
-/// Outer margin between the panel and the drawable edge, in pixels.
-pub const MP_MARGIN: f32 = 24.0;
-
-/// Inner padding of the panel, in pixels.
-pub const MP_PADDING: f32 = 20.0;
-
-/// Vertical distance from the panel top to the first row, in pixels.
-pub const MP_ROW_Y0: f32 = 66.0;
+/// Vertical distance from the window top to the first row, in pixels.
+pub const MP_ROW_Y0: f32 = 88.0;
 
 /// Height of one row, in pixels.
-pub const MP_ROW_STEP: f32 = 28.0;
+pub const MP_ROW_STEP: f32 = 30.0;
 
-/// Height of a button, in pixels.
-pub const MP_BUTTON_HEIGHT: f32 = 28.0;
+/// Width of the label column of a field, in pixels.
+pub const MP_LABEL_WIDTH: f32 = 140.0;
+
+/// Width of the PASTE and COPY buttons, in pixels.
+pub const MP_CLIP_WIDTH: f32 = 72.0;
+
+/// Longest tail of a field value that the text cache can draw.
+pub const MP_VALUE_SHOWN: usize = 46;
 
 /// Sub-page of the multiplayer screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,10 +141,23 @@ impl Page {
     pub const fn field_labels(self) -> &'static [&'static str] {
         match self {
             Self::Choose => &[],
-            Self::Create => &["Name", "Port", "Map"],
-            Self::Join => &["Address", "Port", "Token", "Name"],
+            Self::Create => &["NAME", "PORT", "MAP"],
+            Self::Join => &["ADDRESS", "PORT", "TOKEN", "NAME"],
         }
     }
+}
+
+/// What a left click asks the caller to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MultiplayerClick {
+    /// Nothing left to do.
+    Handled,
+    /// The screen closed.
+    Closed,
+    /// Paste the clipboard into the focused field.
+    Paste,
+    /// Put the session token on the clipboard.
+    CopyToken,
 }
 
 /// Reason a connection attempt failed, mapped from a rejection of `13a-2` or
@@ -330,6 +306,7 @@ pub struct MultiplayerScreen {
     host_ip: FixedStr<16>,
     host_port: u16,
     clock: Instant,
+    copied: bool,
 }
 
 impl MultiplayerScreen {
@@ -355,6 +332,7 @@ impl MultiplayerScreen {
             host_ip: FixedStr::new(),
             host_port: 0,
             clock: Instant::now(),
+            copied: false,
         }
     }
 
@@ -566,6 +544,112 @@ impl MultiplayerScreen {
         }
     }
 
+    /// Focuses the field or button under the pointer.
+    pub fn hover(&mut self, width: u32, height: u32, x: i32, y: i32) {
+        if self.locked() {
+            return;
+        }
+        if let Some(item) = (0..self.page.item_count())
+            .find(|item| contains(self.item_quad(width, height, *item), x, y))
+        {
+            // Typing goes to the focused field, so only buttons follow a hover.
+            if item >= self.page.field_count() {
+                self.focus = item;
+            }
+        }
+    }
+
+    /// Handles a left click.
+    pub fn click(&mut self, width: u32, height: u32, x: i32, y: i32) -> MultiplayerClick {
+        if contains(theme::back_rect(width, height), x, y) {
+            return if self.escape() {
+                MultiplayerClick::Closed
+            } else {
+                MultiplayerClick::Handled
+            };
+        }
+        if self.host.is_some() && contains(copy_rect(width, height), x, y) {
+            return MultiplayerClick::CopyToken;
+        }
+        if self.locked() {
+            return MultiplayerClick::Handled;
+        }
+        if let Some(field) = (0..self.page.field_count())
+            .find(|field| contains(self.paste_quad(width, height, *field), x, y))
+        {
+            self.focus = field;
+            return MultiplayerClick::Paste;
+        }
+        if let Some(item) = (0..self.page.item_count())
+            .find(|item| contains(self.item_quad(width, height, *item), x, y))
+        {
+            self.focus = item;
+            if item >= self.page.field_count() {
+                self.activate();
+            }
+        }
+        MultiplayerClick::Handled
+    }
+
+    /// Replaces the focused field with `text`, filtered like typed characters.
+    /// Empty clipboard text leaves the field as it was.
+    pub fn paste(&mut self, text: &str) {
+        let text = text.trim();
+        if text.is_empty() || self.locked() || self.focus >= self.page.field_count() {
+            return;
+        }
+        match (self.page, self.focus) {
+            (Page::Create, 0) => self.create_name.text.clear(),
+            (Page::Create, 1) => self.create_port.text.clear(),
+            (Page::Create, 2) => self.create_map.text.clear(),
+            (Page::Join, 0) => self.join_addr.text.clear(),
+            (Page::Join, 1) => self.join_port.text.clear(),
+            (Page::Join, 2) => self.join_token.text.clear(),
+            (Page::Join, 3) => self.join_name.text.clear(),
+            _ => {}
+        }
+        for ch in text.chars() {
+            self.push_char(ch);
+        }
+    }
+
+    /// Token to put on the clipboard; marks it as copied on screen.
+    pub fn copy_token(&mut self) -> &str {
+        self.copied = true;
+        self.token_hex.as_str()
+    }
+
+    /// PASTE button at the right end of field `field`.
+    fn paste_quad(&self, width: u32, height: u32, field: usize) -> Quad {
+        let (x, y, w, h) = bounds(self.item_quad(width, height, field));
+        rect_quad(x + w - MP_CLIP_WIDTH, y + 2.0, MP_CLIP_WIDTH - 2.0, h - 4.0)
+    }
+
+    /// Rectangle of the focusable item `item` of the current page.
+    fn item_quad(&self, width: u32, height: u32, item: usize) -> Quad {
+        let (left, top, w, _) = bounds(theme::window_rect(width, height));
+        let x = left + theme::PADDING;
+        let inner = w - theme::PADDING * 2.0;
+        let fields = self.page.field_count();
+        if self.page == Page::Choose {
+            rect_quad(x, top + MP_ROW_Y0 + item as f32 * 92.0, inner, 80.0)
+        } else if item < fields {
+            rect_quad(
+                x,
+                top + MP_ROW_Y0 + item as f32 * MP_ROW_STEP,
+                inner,
+                MP_ROW_STEP - 2.0,
+            )
+        } else {
+            rect_quad(
+                x + MP_LABEL_WIDTH,
+                top + MP_ROW_Y0 + fields as f32 * MP_ROW_STEP + 10.0,
+                240.0,
+                36.0,
+            )
+        }
+    }
+
     fn goto(&mut self, page: Page) {
         self.page = page;
         self.focus = 0;
@@ -639,6 +723,7 @@ impl MultiplayerScreen {
         let token = Token::from_bytes(bytes);
         match HostSession::on_port(token, port) {
             Ok(host) => {
+                self.copied = false;
                 self.host_port = host.local_addr().port();
                 self.host_ip = detect_local_ip();
                 self.token_hex = token_to_hex(&token);
@@ -740,67 +825,45 @@ impl MultiplayerScreen {
         }
     }
 
-    /// Draws the panel after the menu scene. Returns the draw calls added.
+    /// Draws the window after the menu scene. Returns the draw calls added.
     pub fn draw(&self, renderer: &mut Renderer) -> u32 {
         let (width, height) = renderer.size();
-        let (width_f, height_f) = (width as f32, height as f32);
-        let left = ((width_f - MP_PANEL_WIDTH) * 0.5).max(MP_MARGIN);
-        let top = ((height_f - MP_PANEL_HEIGHT) * 0.5).max(MP_MARGIN);
         let before = renderer.draw_calls();
-        let buttons = self.button_quads(left, top);
         {
             let shapes = renderer.begin_2d();
-            shapes.rect(left, top, MP_PANEL_WIDTH, MP_PANEL_HEIGHT, MP_BG);
-            shapes.border(left, top, MP_PANEL_WIDTH, MP_PANEL_HEIGHT, 2.0, MP_BORDER);
-            if self.focus < self.page.field_count() && !self.locked() {
-                let y = top + MP_ROW_Y0 + self.focus as f32 * MP_ROW_STEP - 2.0;
-                shapes.rect(
-                    left + MP_PADDING * 0.5,
-                    y,
-                    MP_PANEL_WIDTH - MP_PADDING,
-                    MP_ROW_STEP - 2.0,
-                    MP_FIELD_FOCUS,
-                );
-            }
-            for (index, quad) in buttons.iter().enumerate() {
-                let (x, y, w, h) = bounds(*quad);
-                let selected = self.button_focused(index, buttons.len());
-                shapes.rect(
-                    x,
-                    y,
-                    w,
-                    h,
-                    if selected { MP_BUTTON_FOCUS } else { MP_BUTTON },
-                );
-                shapes.border(
-                    x,
-                    y,
-                    w,
-                    h,
-                    1.0,
-                    if selected {
-                        MP_BORDER
-                    } else {
-                        MP_BUTTON_BORDER
-                    },
-                );
+            theme::window_shapes(shapes, width, height);
+            for item in 0..self.page.item_count() {
+                let (x, y, w, h) = bounds(self.item_quad(width, height, item));
+                let focused = self.focus == item && !self.locked();
+                let field = item < self.page.field_count();
+                let fill = if focused {
+                    theme::SURFACE_FOCUS
+                } else {
+                    theme::SURFACE
+                };
+                shapes.rect(x, y, w, h, fill);
+                if focused {
+                    shapes.rect(x, y, 3.0, h, theme::ACCENT);
+                }
+                if field && !self.locked() {
+                    let (left, top, w, h) = bounds(self.paste_quad(width, height, item));
+                    shapes.rect(left, top, w, h, theme::BG_BAR);
+                    shapes.border(left, top, w, h, 1.0, theme::LINE);
+                }
+                if !field {
+                    let color = if focused { theme::ACCENT } else { theme::LINE };
+                    shapes.border(x, y, w, h, 1.0, color);
+                }
             }
         }
         renderer.end_2d();
 
-        let _ = renderer.draw_text_large(
+        theme::window_text(
+            renderer,
             self.title(),
-            px(left + MP_PADDING),
-            px(top + 16.0),
-            MP_TITLE,
+            "Tab select  -  Enter confirm  -  Esc back",
         );
-        self.draw_body(renderer, left, top, &buttons);
-        let _ = renderer.draw_text(
-            "Tab/Up/Down select   Enter confirm   Esc back",
-            px(left + MP_PADDING),
-            px(top + MP_PANEL_HEIGHT - 34.0),
-            MP_DIM,
-        );
+        self.draw_body(renderer);
         renderer.draw_calls().saturating_sub(before)
     }
 
@@ -812,151 +875,119 @@ impl MultiplayerScreen {
         }
     }
 
-    fn button_focused(&self, index: usize, count: usize) -> bool {
-        if self.locked() {
-            return false;
-        }
-        match self.page {
-            Page::Choose => self.focus == index,
-            Page::Create | Page::Join => {
-                self.focus >= self.page.field_count() && index + 1 == count
-            }
-        }
-    }
-
-    /// Button quads of the current page: two on Choose, one on the others.
-    fn button_quads(&self, left: f32, top: f32) -> [Quad; 2] {
-        let x = left + MP_PADDING;
-        let w = MP_PANEL_WIDTH - MP_PADDING * 2.0;
-        let first_row = match self.page {
-            Page::Choose => 1,
-            Page::Create | Page::Join => self.page.field_count() + 1,
-        };
-        let first = rect_quad(
-            x,
-            top + MP_ROW_Y0 + first_row as f32 * MP_ROW_STEP,
-            w,
-            MP_BUTTON_HEIGHT,
-        );
-        let second = if self.page == Page::Choose {
-            rect_quad(x, top + MP_ROW_Y0 + 2.0 * MP_ROW_STEP, w, MP_BUTTON_HEIGHT)
-        } else {
-            rect_quad(0.0, 0.0, 0.0, 0.0)
-        };
-        [first, second]
-    }
-
-    #[allow(clippy::too_many_lines)] // one block per page keeps the layout together
-    fn draw_body(&self, renderer: &mut Renderer, left: f32, top: f32, buttons: &[Quad; 2]) {
-        let text_x = px(left + MP_PADDING);
+    fn draw_body(&self, renderer: &mut Renderer) {
+        let (width, height) = renderer.size();
+        let (left, top, _, _) = bounds(theme::window_rect(width, height));
+        let text_x = px(left + theme::PADDING);
         let row_y = |row: usize| px(top + MP_ROW_Y0 + row as f32 * MP_ROW_STEP);
         let mut line = FixedStr::<MP_LINE_MAX>::new();
 
-        match self.page {
-            Page::Choose => {
-                let _ = renderer.draw_text("Choose how to play:", text_x, row_y(0), MP_DIM);
-                for (index, label) in ["CREATE MATCH", "JOIN MATCH"].iter().enumerate() {
-                    if let Some(quad) = buttons.get(index) {
-                        draw_button_text(renderer, *quad, label, index);
-                    }
-                }
-                self.draw_status_line(renderer, text_x, row_y(4), &mut line);
-                let _ = renderer.draw_text(
-                    "No server list and no NAT punch. LAN, Radmin or direct IP.",
-                    text_x,
-                    row_y(6),
-                    MP_DIM,
-                );
+        if self.page == Page::Choose {
+            let cards = [
+                ("CREATE MATCH", "Host on this computer and share the token"),
+                ("JOIN MATCH", "Connect to a host with its IP and token"),
+            ];
+            for (item, (name, about)) in cards.iter().enumerate() {
+                let (x, y, _, _) = bounds(self.item_quad(width, height, item));
+                let _ = renderer.draw_text(name, px(x + 20.0), px(y + 16.0), theme::TEXT);
+                let _ = renderer.draw_text(about, px(x + 20.0), px(y + 46.0), theme::DIM);
             }
-            Page::Create => {
-                self.draw_fields(renderer, text_x, &row_y, left, top);
-                if let Some(quad) = buttons.first() {
-                    draw_button_text(renderer, *quad, self.page.button_label(), 0);
-                }
-                if let Some(host) = self.host.as_ref() {
-                    let _ = line.push_str("SHARE  IP ");
-                    let _ = line.push_str(self.host_ip.as_str());
-                    let _ = line.push_str("  PORT ");
-                    push_u32(&mut line, u32::from(self.host_port));
-                    let _ = renderer.draw_text(line.as_str(), text_x, row_y(6), MP_TEXT);
-
-                    line.clear();
-                    let _ = line.push_str("TOKEN  ");
-                    let _ = line.push_str(self.token_hex.as_str());
-                    let _ = renderer.draw_text(line.as_str(), text_x, row_y(7), MP_TEXT);
-
-                    line.clear();
-                    let _ = line.push_str("INVITE  ");
-                    let _ = line.push_str(self.invite_code.as_str());
-                    let _ = line.push_str("  (identifies the session, not a password)");
-                    let _ = renderer.draw_text(line.as_str(), text_x, row_y(8), MP_DIM);
-
-                    self.draw_status_line(renderer, text_x, row_y(9), &mut line);
-                    let _ = renderer.draw_text(
-                        "Share IP, port and token privately. No encryption.",
-                        text_x,
-                        row_y(11),
-                        MP_DIM,
-                    );
-                    if let Some(player) = (1..=9).find_map(|slot| host.remote_player(slot)) {
-                        line.clear();
-                        let _ = line.push_str("Player ");
-                        let _ = line.push_str(player.name.as_str());
-                        let _ = line.push_str(" joined");
-                        let _ = renderer.draw_text(line.as_str(), text_x, row_y(12), MP_OK);
-                    }
-                } else {
-                    self.draw_status_line(renderer, text_x, row_y(6), &mut line);
-                    let _ = renderer.draw_text(
-                        "Share the port and token; no encryption.",
-                        text_x,
-                        row_y(8),
-                        MP_DIM,
-                    );
-                }
-            }
-            Page::Join => {
-                self.draw_fields(renderer, text_x, &row_y, left, top);
-                if let Some(quad) = buttons.first() {
-                    draw_button_text(renderer, *quad, self.page.button_label(), 0);
-                }
-                self.draw_status_line(renderer, text_x, row_y(7), &mut line);
-                let hint = match self.state {
-                    ConnectionState::Error(_) => "Enter to retry, or edit a field and try again.",
-                    ConnectionState::Idle => "Enter the host IP/port and the token.",
-                    _ => "Connecting does not block the game.",
-                };
-                let _ = renderer.draw_text(hint, text_x, row_y(8), MP_DIM);
-
-                let _ = renderer.draw_text(
-                    "No encryption: traffic is visible on the network.",
-                    text_x,
-                    row_y(10),
-                    MP_DIM,
-                );
-            }
+            let _ = renderer.draw_text(
+                "No server list: LAN, Radmin or direct IP",
+                text_x,
+                row_y(8),
+                theme::DIM,
+            );
+            return;
         }
-    }
 
-    fn draw_fields(
-        &self,
-        renderer: &mut Renderer,
-        text_x: i32,
-        row_y: &impl Fn(usize) -> i32,
-        _left: f32,
-        _top: f32,
-    ) {
-        let mut line = FixedStr::<MP_LINE_MAX>::new();
         for (index, label) in self.page.field_labels().iter().enumerate() {
-            line.clear();
+            let (x, y, _, _) = bounds(self.item_quad(width, height, index));
             let focused = self.focus == index && !self.locked();
-            let _ = line.push_str(if focused { "> " } else { "  " });
-            let _ = line.push_str(label);
-            let _ = line.push_str(": ");
-            let _ = line.push_str(self.field_value(index));
-            let color = if focused { MP_TEXT } else { MP_DIM };
-            let _ = renderer.draw_text(line.as_str(), text_x, row_y(index), color);
+            let color = if focused { theme::TEXT } else { theme::DIM };
+            let _ = renderer.draw_text(label, px(x + 12.0), px(y + 2.0), theme::ACCENT);
+            let value = self.field_value(index);
+            let mut start = value.len().saturating_sub(MP_VALUE_SHOWN);
+            while !value.is_char_boundary(start) {
+                start += 1;
+            }
+            line.clear();
+            let _ = line.push_str(&value[start..]);
+            if focused {
+                let _ = line.push_char('_');
+            }
+            if !line.as_str().is_empty() {
+                let _ =
+                    renderer.draw_text(line.as_str(), px(x + MP_LABEL_WIDTH), px(y + 2.0), color);
+            }
+            if !self.locked() {
+                let paste = self.paste_quad(width, height, index);
+                theme::centered(renderer, paste, "PASTE", theme::TEXT);
+            }
         }
+        let button = self.item_quad(width, height, self.page.field_count());
+        theme::centered(renderer, button, self.page.button_label(), theme::TEXT);
+        self.draw_status_line(renderer, text_x, row_y(7), &mut line);
+
+        if self.page == Page::Join {
+            let hint = match self.state {
+                ConnectionState::Error(_) => "Fix the field and press Enter to retry",
+                ConnectionState::Idle => "Enter the host address, port and token",
+                _ => "Connecting does not block the game",
+            };
+            let _ = renderer.draw_text(hint, text_x, row_y(8), theme::DIM);
+            let _ = renderer.draw_text(
+                "No encryption: traffic is visible",
+                text_x,
+                row_y(12),
+                theme::DIM,
+            );
+            return;
+        }
+
+        let Some(host) = self.host.as_ref() else {
+            let _ = renderer.draw_text(
+                "Share the port and token; no encryption",
+                text_x,
+                row_y(8),
+                theme::DIM,
+            );
+            return;
+        };
+        line.clear();
+        let _ = line.push_str("IP ");
+        let _ = line.push_str(self.host_ip.as_str());
+        let _ = line.push_str("   PORT ");
+        push_u32(&mut line, u32::from(self.host_port));
+        let _ = renderer.draw_text(line.as_str(), text_x, row_y(8), theme::TEXT);
+
+        line.clear();
+        let _ = line.push_str("TOKEN  ");
+        let _ = line.push_str(self.token_hex.as_str());
+        let _ = renderer.draw_text(line.as_str(), text_x, row_y(9), theme::TEXT);
+
+        let label = if self.copied { "COPIED" } else { "COPY" };
+        theme::centered(renderer, copy_rect(width, height), label, theme::TEXT);
+
+        line.clear();
+        let _ = line.push_str("INVITE  ");
+        let _ = line.push_str(self.invite_code.as_str());
+        let _ = line.push_str("  (not a password)");
+        let _ = renderer.draw_text(line.as_str(), text_x, row_y(10), theme::DIM);
+
+        if let Some(player) = (1..=9).find_map(|slot| host.remote_player(slot)) {
+            line.clear();
+            let _ = line.push_str("Player ");
+            let _ = line.push_str(player.name.as_str());
+            let _ = line.push_str(" joined");
+            let _ = renderer.draw_text(line.as_str(), text_x, row_y(11), theme::OK);
+        }
+        let _ = renderer.draw_text(
+            "Share these privately. No encryption.",
+            text_x,
+            row_y(12),
+            theme::DIM,
+        );
     }
 
     fn draw_status_line(
@@ -968,15 +999,15 @@ impl MultiplayerScreen {
     ) {
         line.clear();
         let color = match self.state {
-            ConnectionState::Idle => MP_DIM,
+            ConnectionState::Idle => theme::DIM,
             ConnectionState::Hosting { port } => {
                 let _ = line.push_str("Waiting for a player on port ");
                 push_u32(line, u32::from(port));
-                MP_DIM
+                theme::DIM
             }
             ConnectionState::Connecting => {
                 let _ = line.push_str("Connecting...");
-                MP_DIM
+                theme::DIM
             }
             ConnectionState::Connected { slot } => {
                 if slot == HOST_SLOT && self.host.is_some() {
@@ -985,12 +1016,11 @@ impl MultiplayerScreen {
                     let _ = line.push_str("Connected in slot ");
                     push_u32(line, u32::from(slot));
                 }
-                MP_OK
+                theme::OK
             }
             ConnectionState::Error(error) => {
-                let _ = line.push_str("Error: ");
                 let _ = line.push_str(error.message());
-                MP_ERROR
+                theme::ERROR
             }
         };
         if !line.as_str().is_empty() {
@@ -1018,17 +1048,15 @@ impl Default for MultiplayerScreen {
     }
 }
 
-/// Draws the centred label of one button.
-fn draw_button_text(renderer: &mut Renderer, quad: Quad, label: &str, index: usize) {
-    let (x, y, w, h) = bounds(quad);
-    let (text_w, text_h) = renderer.measure_text(label);
-    let color = if index < 2 { MP_TEXT } else { MP_DIM };
-    let _ = renderer.draw_text(
-        label,
-        px(x + (w - text_w as f32) * 0.5),
-        px(y + (h - text_h as f32) * 0.5),
-        color,
-    );
+/// COPY button on the token line of a hosted session.
+fn copy_rect(width: u32, height: u32) -> Quad {
+    let (x, y, w, _) = bounds(theme::window_rect(width, height));
+    rect_quad(
+        x + w - theme::PADDING - MP_CLIP_WIDTH,
+        y + MP_ROW_Y0 + 9.0 * MP_ROW_STEP - 4.0,
+        MP_CLIP_WIDTH,
+        28.0,
+    )
 }
 
 /// Maps a host rejection of `13a-2` to the menu error of `multiplayer/05` §5.
@@ -1185,29 +1213,6 @@ fn set_u16<const N: usize>(out: &mut FixedStr<N>, value: u16) {
     push_u32(out, u32::from(value));
 }
 
-/// Position and size of an axis-aligned rectangle quad.
-#[inline]
-fn bounds(quad: Quad) -> (f32, f32, f32, f32) {
-    let left = quad.corners[0][0];
-    let top = quad.corners[0][1];
-    (
-        left,
-        top,
-        quad.corners[2][0] - left,
-        quad.corners[2][1] - top,
-    )
-}
-
-/// Pixel index of a coordinate, rounded to the nearest pixel.
-#[inline]
-fn px(value: f32) -> i32 {
-    if value.is_finite() {
-        value.round() as i32
-    } else {
-        0
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::net::{SocketAddr, SocketAddrV4};
@@ -1321,6 +1326,45 @@ mod tests {
         assert_eq!(parse_token("00112233445566778899aabbccddeeff"), Some(token));
         assert_eq!(parse_token("0011"), None);
         assert_eq!(parse_token("00112233445566778899AABBCCDDEEGG"), None);
+    }
+
+    #[test]
+    fn paste_replaces_the_focused_field_and_filters_it() {
+        let mut screen = MultiplayerScreen::new();
+        screen.open("Player", 27015, "", "map");
+        screen.focus = 1;
+        screen.activate(); // Join
+        screen.focus = 2;
+        screen.paste("  00112233445566778899aabbccddeeff\n");
+        assert_eq!(screen.field_value(2), "00112233445566778899AABBCCDDEEFF");
+        screen.paste("");
+        assert_eq!(screen.field_value(2).len(), MP_TOKEN_HEX_LEN);
+        screen.focus = 0;
+        screen.paste("192.168.1.20");
+        assert_eq!(screen.field_value(0), "192.168.1.20");
+    }
+
+    #[test]
+    fn every_error_message_fits_the_text_cache() {
+        // Longer lines are silently not drawn by the text module.
+        for error in [
+            ConnectionError::PortInUse(1),
+            ConnectionError::BindFailed,
+            ConnectionError::InvalidPort,
+            ConnectionError::InvalidName,
+            ConnectionError::InvalidAddress,
+            ConnectionError::InvalidToken,
+            ConnectionError::InvalidMap,
+            ConnectionError::TokenGeneration,
+            ConnectionError::VersionIncompatible,
+            ConnectionError::WrongToken,
+            ConnectionError::HostFull,
+            ConnectionError::Timeout,
+            ConnectionError::HostClosed,
+            ConnectionError::Transport,
+        ] {
+            assert!(error.message().len() <= 48, "{}", error.message());
+        }
     }
 
     #[test]

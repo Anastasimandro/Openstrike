@@ -41,6 +41,8 @@ mod menu;
 mod menu_scene;
 #[path = "../src/ui/state.rs"]
 mod state;
+#[path = "../src/ui/theme.rs"]
+mod theme;
 
 use std::path::PathBuf;
 
@@ -147,7 +149,8 @@ fn assert_menu_panel(
             "menu button {index} was not painted at {point:?}"
         );
     }
-    for point in [(4, 4), (width - 8, height - 8)] {
+    // The column fades out, so the right half of the scene stays as it was.
+    for point in [(width - 8, 4), (width - 8, height / 2)] {
         assert_eq!(
             pixel_at(with, width, height, point.0, point.1),
             pixel_at(without, width, height, point.0, point.1),
@@ -848,12 +851,17 @@ fn the_test_room_draws_without_leaks_or_allocations() {
         ),
         "the credits overlay was not painted at {credits_corner:?}"
     );
-    let panel_edge = (width - 60, layout_720.panel.corners[0][1] as u32 + 10);
-    assert_eq!(
-        pixel_at(&with_credits, width, height, panel_edge.0, panel_edge.1),
-        pixel_at(&without_credits, width, height, panel_edge.0, panel_edge.1),
-        "the main panel must be hidden behind the credits overlay"
-    );
+    // Over the Credits entry only the dimmed scene remains: no column, no
+    // highlight. The overlay dims with 55 % black.
+    let entry = inset_point(layout_720.buttons[3], 2);
+    let dimmed = pixel_at(&with_credits, width, height, entry.0, entry.1);
+    let scene = pixel_at(&without_credits, width, height, entry.0, entry.1);
+    for (dim, lit) in dimmed.iter().zip(scene).take(3) {
+        assert!(
+            (f64::from(*dim) - f64::from(lit) * 0.45).abs() <= 3.0,
+            "the main menu must be hidden behind the credits overlay"
+        );
+    }
     let allocations = counting_alloc::measure_allocations(|| {
         for _ in 0..30 {
             renderer.draw_frame(&ui_camera, 0.0);

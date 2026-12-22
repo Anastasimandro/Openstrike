@@ -196,6 +196,17 @@ impl Window {
         }
     }
 
+    /// Text of the system clipboard, if it holds any.
+    #[must_use]
+    pub fn clipboard_text(&self) -> Option<String> {
+        self.video.clipboard().clipboard_text().ok()
+    }
+
+    /// Replaces the system clipboard; returns whether the system accepted it.
+    pub fn set_clipboard_text(&self, text: &str) -> bool {
+        self.video.clipboard().set_clipboard_text(text).is_ok()
+    }
+
     /// Creates the event pump used by the loop and by the smoke test.
     pub fn event_pump(&self) -> Result<EventPump, WindowError> {
         self.sdl.event_pump().map_err(WindowError::Events)

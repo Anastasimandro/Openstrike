@@ -203,6 +203,8 @@ pub struct Renderer {
     text: Text,
     /// Bold face at [`text::FONT_LARGE_POINT_SIZE`], for the big HUD numbers.
     text_large: Text,
+    /// Bold face at [`text::FONT_TITLE_POINT_SIZE`], for the menu title.
+    text_title: Text,
     /// Panels, frames, bars and separators of the interface (`7a-2`).
     shapes: Draw2d,
     draw_calls: u32,
@@ -235,6 +237,7 @@ impl Renderer {
         let textures = Textures::new()?;
         let text = Text::new(text::FONT_PATH, text::FONT_POINT_SIZE)?;
         let text_large = Text::new(text::FONT_BOLD_PATH, text::FONT_LARGE_POINT_SIZE)?;
+        let text_title = Text::new(text::FONT_BOLD_PATH, text::FONT_TITLE_POINT_SIZE)?;
         let shapes = Draw2d::new()?;
         gl::configure_3d_state();
         Ok(Self {
@@ -249,6 +252,7 @@ impl Renderer {
             textures,
             text,
             text_large,
+            text_title,
             shapes,
             draw_calls: 0,
         })
@@ -334,6 +338,23 @@ impl Renderer {
     /// its value costs one draw call and no upload.
     pub fn draw_text_large(&mut self, text: &str, x: i32, y: i32, color: [f32; 4]) -> bool {
         self.draw_text_sized(true, text, x, y, color)
+    }
+
+    /// Like [`Self::draw_text`] but with the title face of the menus.
+    pub fn draw_text_title(&mut self, text: &str, x: i32, y: i32, color: [f32; 4]) -> bool {
+        let size = self.size;
+        if !self.text_title.available() {
+            return false;
+        }
+        gl::configure_text_state();
+        self.text_title.begin(size);
+        let drawn = self.text_title.draw(text, x, y, color);
+        self.text_title.end();
+        gl::restore_world_state();
+        if drawn {
+            self.draw_calls = self.draw_calls.saturating_add(1);
+        }
+        drawn
     }
 
     fn draw_text_sized(

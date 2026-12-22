@@ -77,6 +77,9 @@ pub const FONT_POINT_SIZE: u16 = 20;
 pub const FONT_LARGE_POINT_SIZE: u16 = 38;
 
 /// Maximum number of cached lines; each one holds exactly one GL texture.
+pub const FONT_TITLE_POINT_SIZE: u16 = 72;
+
+/// Most lines kept by one face.
 pub const MAX_CACHED_TEXTS: usize = 32;
 
 /// Longest string that is cached, in bytes (a HUD label, a menu entry).

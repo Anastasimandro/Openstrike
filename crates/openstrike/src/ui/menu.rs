@@ -39,29 +39,28 @@
 use openstrike::renderer::draw2d::{rect_quad, Quad};
 use openstrike::renderer::Renderer;
 
-/// Width of the side panel, in pixels.
-pub const MENU_PANEL_WIDTH: f32 = 340.0;
+use super::theme::{self, bounds, px};
 
-/// Outer margin between the panel and the drawable edge, in pixels.
-pub const MENU_MARGIN: f32 = 40.0;
+/// Width of the left column that holds the title and the entries.
+pub const MENU_PANEL_WIDTH: f32 = 440.0;
 
-/// Inner padding of the panel, in pixels.
-pub const MENU_PADDING: f32 = 20.0;
+/// Left edge of the title and of the entries, in pixels.
+pub const MENU_MARGIN: f32 = 56.0;
 
-/// Height reserved for the title, in pixels.
-pub const MENU_TITLE_HEIGHT: f32 = 48.0;
+/// Width of one entry, in pixels.
+pub const MENU_BUTTON_WIDTH: f32 = 340.0;
 
-/// Height reserved for the subtitle, in pixels.
-pub const MENU_SUBTITLE_HEIGHT: f32 = 22.0;
+/// Height of one entry, in pixels.
+pub const MENU_BUTTON_HEIGHT: f32 = 52.0;
 
-/// Height of one button, in pixels.
-pub const MENU_BUTTON_HEIGHT: f32 = 54.0;
+/// Vertical gap between two entries, in pixels.
+pub const MENU_BUTTON_GAP: f32 = 4.0;
 
-/// Vertical gap between two buttons, in pixels.
-pub const MENU_BUTTON_GAP: f32 = 14.0;
+/// Extra space that sets Quit apart from the other entries.
+pub const MENU_QUIT_GAP: f32 = 28.0;
 
-/// Distance between the subtitle and the first button, in pixels.
-pub const MENU_BUTTONS_GAP: f32 = 20.0;
+/// Height of the bottom bar, in pixels.
+pub const MENU_BAR_HEIGHT: f32 = 44.0;
 
 /// Width of the credits panel, in pixels.
 pub const CREDITS_PANEL_WIDTH: f32 = 620.0;
@@ -69,29 +68,8 @@ pub const CREDITS_PANEL_WIDTH: f32 = 620.0;
 /// Height of the credits panel, in pixels.
 pub const CREDITS_PANEL_HEIGHT: f32 = 340.0;
 
-/// Background of the side panel and the credits panel.
-pub const MENU_BG: [f32; 4] = [0.03, 0.04, 0.06, 0.88];
-
-/// Warm frame of the panel.
-pub const MENU_BORDER: [f32; 4] = [0.95, 0.55, 0.18, 0.95];
-
-/// Title colour.
-pub const MENU_TITLE_COLOR: [f32; 4] = [1.0, 0.72, 0.32, 1.0];
-
-/// Main text colour.
-pub const MENU_TEXT: [f32; 4] = [0.96, 0.96, 0.93, 1.0];
-
-/// Secondary text and unselected button labels.
-pub const MENU_DIM: [f32; 4] = [0.62, 0.64, 0.68, 1.0];
-
-/// Unselected button background.
-pub const MENU_BUTTON: [f32; 4] = [0.08, 0.09, 0.12, 0.94];
-
-/// Focused button background.
-pub const MENU_BUTTON_FOCUS: [f32; 4] = [0.95, 0.45, 0.10, 0.96];
-
-/// Border of an unselected button.
-pub const MENU_BUTTON_BORDER: [f32; 4] = [0.45, 0.46, 0.50, 0.90];
+/// Version shown in the bottom bar.
+pub const MENU_VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 
 /// Text of the fixed credits screen. Every line is static, so the text cache
 /// answers after the first frame.
@@ -135,11 +113,23 @@ impl MenuAction {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Play => "PLAY",
+            Self::Play => "PLAY OFFLINE",
             Self::Multiplayer => "MULTIPLAYER",
             Self::Settings => "SETTINGS",
             Self::Credits => "CREDITS",
             Self::Quit => "QUIT",
+        }
+    }
+
+    /// One-line description shown in the bottom bar.
+    #[must_use]
+    pub const fn hint(self) -> &'static str {
+        match self {
+            Self::Play => "Practice on the test map",
+            Self::Multiplayer => "Host or join a match on LAN or by IP",
+            Self::Settings => "Video, audio, controls and crosshair",
+            Self::Credits => "Authors and licences",
+            Self::Quit => "Close the game",
         }
     }
 }
@@ -173,24 +163,17 @@ impl MenuLayout {
         let width_f = size.0 as f32;
         let height_f = size.1 as f32;
 
-        let panel_height = MENU_PADDING * 2.0
-            + MENU_TITLE_HEIGHT
-            + MENU_SUBTITLE_HEIGHT
-            + MENU_BUTTONS_GAP
-            + MENU_BUTTON_HEIGHT * MenuAction::ALL.len() as f32
-            + MENU_BUTTON_GAP * (MenuAction::ALL.len() - 1) as f32;
-        let left = (width_f - MENU_PANEL_WIDTH - MENU_MARGIN).max(MENU_MARGIN);
-        let top = ((height_f - panel_height) * 0.5).max(MENU_MARGIN);
-        let panel = rect_quad(left, top, MENU_PANEL_WIDTH, panel_height);
+        let panel = rect_quad(0.0, 0.0, MENU_PANEL_WIDTH, height_f - MENU_BAR_HEIGHT);
 
-        let buttons_x = left + MENU_PADDING;
-        let buttons_y =
-            top + MENU_PADDING + MENU_TITLE_HEIGHT + MENU_SUBTITLE_HEIGHT + MENU_BUTTONS_GAP;
-        let buttons_width = MENU_PANEL_WIDTH - MENU_PADDING * 2.0;
+        let title_y = (height_f * 0.10).round();
+        let buttons_y = title_y + 160.0;
         let mut buttons = [rect_quad(0.0, 0.0, 0.0, 0.0); MenuAction::ALL.len()];
         for (index, button) in buttons.iter_mut().enumerate() {
-            let y = index as f32 * (MENU_BUTTON_HEIGHT + MENU_BUTTON_GAP) + buttons_y;
-            *button = rect_quad(buttons_x, y, buttons_width, MENU_BUTTON_HEIGHT);
+            let mut y = index as f32 * (MENU_BUTTON_HEIGHT + MENU_BUTTON_GAP) + buttons_y;
+            if index + 1 == MenuAction::ALL.len() {
+                y += MENU_QUIT_GAP;
+            }
+            *button = rect_quad(MENU_MARGIN, y, MENU_BUTTON_WIDTH, MENU_BUTTON_HEIGHT);
         }
 
         let credits_left = ((width_f - CREDITS_PANEL_WIDTH) * 0.5).max(0.0);
@@ -205,11 +188,8 @@ impl MenuLayout {
         Self {
             size,
             panel,
-            title: (left + MENU_PADDING, top + MENU_PADDING),
-            subtitle: (
-                left + MENU_PADDING + 2.0,
-                top + MENU_PADDING + MENU_TITLE_HEIGHT,
-            ),
+            title: (MENU_MARGIN, title_y),
+            subtitle: (MENU_MARGIN, title_y + 90.0),
             buttons,
             credits_panel,
             credits_title: (credits_left + 24.0, credits_top + 20.0),
@@ -358,77 +338,103 @@ impl MainMenu {
     }
 
     fn draw_panel(&self, renderer: &mut Renderer, layout: &MenuLayout) {
-        let (panel_x, panel_y, panel_w, panel_h) = bounds(layout.panel);
+        let (width, height) = (layout.size.0 as f32, layout.size.1 as f32);
+        let bar_y = height - MENU_BAR_HEIGHT;
         {
             let shapes = renderer.begin_2d();
-            shapes.rect(panel_x, panel_y, panel_w, panel_h, MENU_BG);
-            shapes.border(panel_x, panel_y, panel_w, panel_h, 2.0, MENU_BORDER);
+            // Solid column on the left that fades into the 3D scene.
+            shapes.rect(0.0, 0.0, MENU_PANEL_WIDTH, bar_y, theme::BG);
+            for step in 0..24_u8 {
+                let t = f32::from(step) / 24.0;
+                let mut color = theme::BG;
+                color[3] *= (1.0 - t) * (1.0 - t);
+                shapes.rect(
+                    MENU_PANEL_WIDTH + f32::from(step) * 10.0,
+                    0.0,
+                    10.0,
+                    bar_y,
+                    color,
+                );
+            }
+            shapes.rect(0.0, bar_y, width, MENU_BAR_HEIGHT, theme::BG_BAR);
+            shapes.rect(0.0, bar_y, width, 1.0, theme::LINE);
+            shapes.rect(
+                MENU_MARGIN,
+                layout.subtitle.1 + 34.0,
+                MENU_BUTTON_WIDTH,
+                2.0,
+                theme::ACCENT,
+            );
             for (index, button) in layout.buttons.iter().enumerate() {
                 let (x, y, w, h) = bounds(*button);
-                let selected = index == self.focus;
-                shapes.rect(
-                    x,
-                    y,
-                    w,
-                    h,
-                    if selected {
-                        MENU_BUTTON_FOCUS
-                    } else {
-                        MENU_BUTTON
-                    },
-                );
-                shapes.border(
-                    x,
-                    y,
-                    w,
-                    h,
-                    1.0,
-                    if selected {
-                        MENU_BORDER
-                    } else {
-                        MENU_BUTTON_BORDER
-                    },
-                );
+                if index == self.focus {
+                    shapes.rect(x, y, w, h, theme::SURFACE_FOCUS);
+                    shapes.rect(x, y, 4.0, h, theme::ACCENT);
+                } else {
+                    shapes.rect(x, y + h - 1.0, w, 1.0, [1.0, 1.0, 1.0, 0.06]);
+                }
             }
         }
         renderer.end_2d();
 
-        let _ = renderer.draw_text_large(
+        let _ = renderer.draw_text_title(
             "OPENSTRIKE",
             px(layout.title.0),
             px(layout.title.1),
-            MENU_TITLE_COLOR,
+            theme::TEXT,
         );
         let _ = renderer.draw_text(
-            "MAIN MENU",
+            "TACTICAL OPERATIONS",
             px(layout.subtitle.0),
             px(layout.subtitle.1),
-            MENU_DIM,
+            theme::ACCENT,
         );
         for (index, action) in MenuAction::ALL.iter().enumerate() {
             let Some(button) = layout.buttons.get(index) else {
                 continue;
             };
-            let (x, y, w, h) = bounds(*button);
+            let (x, y, _, h) = bounds(*button);
             let label = action.label();
-            let (text_w, text_h) = renderer.measure_text(label);
-            let text_x = x + (w - text_w as f32) * 0.5;
-            let text_y = y + (h - text_h as f32) * 0.5;
+            let (_, text_h) = renderer.measure_text_large(label);
             let color = if index == self.focus {
-                MENU_TEXT
+                theme::TEXT
             } else {
-                MENU_DIM
+                theme::DIM
             };
-            let _ = renderer.draw_text(label, px(text_x), px(text_y), color);
+            let _ = renderer.draw_text_large(
+                label,
+                px(x + 20.0),
+                px(y + (h - text_h as f32) * 0.5),
+                color,
+            );
         }
+        let text_y = px(bar_y + 11.0);
+        if let Some(action) = MenuAction::ALL.get(self.focus) {
+            let _ = renderer.draw_text(action.hint(), px(MENU_MARGIN), text_y, theme::TEXT);
+        }
+        let (version_w, _) = renderer.measure_text(MENU_VERSION);
+        let _ = renderer.draw_text(
+            MENU_VERSION,
+            px(width - version_w as f32 - 24.0),
+            text_y,
+            theme::DIM,
+        );
     }
 
     fn draw_credits(renderer: &mut Renderer, layout: &MenuLayout) {
         let (panel_x, panel_y, panel_w, panel_h) = bounds(layout.credits_panel);
         {
             let shapes = renderer.begin_2d();
-            shapes.rect(panel_x, panel_y, panel_w, panel_h, MENU_BG);
-            shapes.border(panel_x, panel_y, panel_w, panel_h, 2.0, MENU_BORDER);
+            shapes.rect(
+                0.0,
+                0.0,
+                layout.size.0 as f32,
+                layout.size.1 as f32,
+                [0.0, 0.0, 0.0, 0.55],
+            );
+            shapes.rect(panel_x, panel_y, panel_w, panel_h, theme::BG);
+            shapes.rect(panel_x, panel_y, panel_w, 3.0, theme::ACCENT);
+            shapes.border(panel_x, panel_y, panel_w, panel_h, 1.0, theme::LINE);
         }
         renderer.end_2d();
 
@@ -436,14 +442,14 @@ impl MainMenu {
             "CREDITS",
             px(layout.credits_title.0),
             px(layout.credits_title.1),
-            MENU_TITLE_COLOR,
+            theme::TEXT,
         );
         for (index, line) in CREDITS_LINES.iter().enumerate() {
             let y = layout.credits_lines.1 + index as f32 * 30.0;
             let color = if index == CREDITS_LINES.len() - 1 {
-                MENU_DIM
+                theme::DIM
             } else {
-                MENU_TEXT
+                theme::TEXT
             };
             let _ = renderer.draw_text(line, px(layout.credits_lines.0), px(y), color);
         }
@@ -456,34 +462,11 @@ impl Default for MainMenu {
     }
 }
 
-/// Position and size of an axis-aligned rectangle quad.
-#[inline]
-fn bounds(quad: Quad) -> (f32, f32, f32, f32) {
-    let left = quad.corners[0][0];
-    let top = quad.corners[0][1];
-    (
-        left,
-        top,
-        quad.corners[2][0] - left,
-        quad.corners[2][1] - top,
-    )
-}
-
 /// Whether an axis-aligned quad contains `(x, y)`, borders included.
 #[inline]
 fn quad_contains(quad: Quad, x: f32, y: f32) -> bool {
     let (left, top, width, height) = bounds(quad);
     x >= left && x <= left + width && y >= top && y <= top + height
-}
-
-/// Pixel index of a coordinate, rounded to the nearest pixel.
-#[inline]
-fn px(value: f32) -> i32 {
-    if value.is_finite() {
-        value.round() as i32
-    } else {
-        0
-    }
 }
 
 #[cfg(test)]
@@ -505,7 +488,7 @@ mod tests {
                 let (bx, by, bw, bh) = bounds(*button);
                 assert!(bx >= x && bx + bw <= x + w, "button {index} out of panel");
                 assert!(by >= y && by + bh <= y + h, "button {index} out of panel");
-                assert_eq!(bw, MENU_PANEL_WIDTH - MENU_PADDING * 2.0);
+                assert_eq!(bw, MENU_BUTTON_WIDTH);
                 assert!(layout.button_center(index).is_some());
             }
             // Consecutive buttons do not overlap.
