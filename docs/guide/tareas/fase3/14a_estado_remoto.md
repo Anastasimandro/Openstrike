@@ -93,8 +93,9 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 
 ```text
 RESULT  14a — done
-COMMITS  (to record)
-CI       (to record)
+COMMITS  c9d0afa
+CI       51226099862 green (all 47 jobs, including fmt, clippy, Tests Linux/Windows,
+         no_alloc, Miri with remote, fuzz-smoke, Windows 7 Build and Wine smoke)
 FILES    crates/openstrike-core/src/net/remote.rs (new)
          crates/openstrike-core/tests/remote.rs (new)
          crates/openstrike-core/src/net/mod.rs (module + re-exports, bookkeeping outside §7)
@@ -135,9 +136,10 @@ CRITERIA
     pose_at, latest, snapshots, accessors and discards over 1,000 cycles at 0
     heap allocations; Miri uses 8 cycles)
 [x] 6. Common Rust gates
-    local clippy/rustfmt green; no unsafe in core (forbid); no_alloc test green
-    (7 passed, release); CI run, Linux/Windows tests, Windows 7 build and Miri
-    not verified yet (no CI run)
+    evidence: local clippy/rustfmt green; CI run 51226099862 green in all 47 jobs
+    (Format, Lint, Tests Linux/Windows, Windows 7 Build and Wine smoke, Miri with
+    remote); no unsafe in core (forbid); no_alloc test green (7 passed, release);
+    remote_operations_do_not_allocate (1,000 cycles, 0 allocations; Miri 8 cycles)
 FINDINGS 1. `pub mod remote;` + re-exports in core/src/net/mod.rs and the
          `remote` entry in the Miri matrix of ci.yml are bookkeeping outside §7
          (same pattern as 13d-1/13d-2 and earlier tasks).
@@ -155,10 +157,11 @@ FINDINGS 1. `pub mod remote;` + re-exports in core/src/net/mod.rs and the
          unstable; a discarded snapshot does not refresh injected time.
          5. Core module only: wiring into the client loop/renderer (main.rs,
          Renderer) stays outside §7 and belongs to 13e/14b-1.
-NOT VERIFIED CI run, local Miri, Windows 7 build (CI); renderer/game-loop wiring
-          and interpolation (belong to 13e/14b-1).
+NOT VERIFIED Local Miri was not run (CI Miri jobs cover the remote binary and the
+          lib); renderer/game-loop wiring and interpolation/extrapolation (belong
+          to 13e/14b-1).
 VERSIONS: guide 3.10.33 · repo 0.0.63 · builds-layout 1
-BUILD    (to record)
+BUILD    C:/Users/A/Proyectos/openstrike-juego/v0.0.63_2026-12-23_run-51226099862
 NEXT     13e (LAN vertical slice, needs 13c-3 ✅, 13d-2 ✅ and 14a ✅); 14b-1
          needs 14a ✅ but stays after 13e in board order — do not start it
 ```
