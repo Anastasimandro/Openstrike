@@ -764,13 +764,53 @@ Rules:
 | `13c-2` | Local prediction | `13c-1`, `13b-2`, `M-6` | ✅ | `tareas/fase3/13c-2_prediccion.md` |
 | `13c-3` | Reconciliation | `13c-2`, `13b-3` | ✅ | `tareas/fase3/13c-3_reconciliacion.md` |
 | `13d-1` | Event protocol | `13a-3`, `13b-1` | ✅ | `tareas/fase3/13d-1_eventos_protocolo.md` |
-| `13d-2` | Host validation | `13d-1`, `13b-2`, `8c`, `8d`, `10c` | ⬜ | `tareas/fase3/13d-2_validacion_host.md` |
+| `13d-2` | Host validation | `13d-1`, `13b-2`, `8c`, `8d`, `10c` | ✅ | `tareas/fase3/13d-2_validacion_host.md` |
 | `13e` | LAN vertical slice, 2 players | `13c-3`, `13d-2`, `14a` | ⬜ | `tareas/fase3/13e_vertical_lan.md` |
 | `13g` | Basic reconnection | `13e`, `13b-1` | ⬜ | `tareas/fase3/13g_reconexion.md` |
-| `14a` | Remote state | `13b-3`, `8e` | ⬜ | `tareas/fase3/14a_estado_remoto.md` |
+| `14a` | Remote state | `13b-3`, `8e` | ✅ | `tareas/fase3/14a_estado_remoto.md` |
 | `14b-1` | Remote interpolation | `14a` | ⬜ | `tareas/fase3/14b-1_interpolacion.md` |
 | `14b-2` | MD2 models | `14b-1` | ⬜ | `tareas/fase3/14b-2_modelos_md2.md` |
 | `15` | Spectator | `13e`, `10a`, `8e` | ⬜ | `tareas/fase3/15_espectador.md` |
+
+> **2026-12-23 — `14a` done (guide 3.10.33, repo `0.0.63`, thirty-first unit of `D-49`).**
+> Remote state. New `core/src/net/remote.rs`: `RemotePlayer` with a fixed ring of
+> `REMOTE_SNAPSHOT_CAPACITY` 3 `RemoteSnapshot` entries (`server_tick`, `pos`, `vel`,
+> `yaw`, `pitch`, `hp`, `flags`, `alive = hp > 0`; team/slot identity stays in
+> `Session`; snapshot wire format unchanged). Insertion ordered by tick with the
+> wrap-safe signed `u32` difference: duplicate ticks, snapshots older than the stored
+> window and invalid `PlayerState`s discarded, out-of-order snapshots inside the
+> window inserted in tick order, oldest overwritten when full. `pose_at(tick)`
+> returns the stored snapshot at or before `tick` (oldest before the window, newest
+> after it; no interpolation/extrapolation until `14b-1`); `latest()` returns the
+> newest. Injected milliseconds (`record(..., now_ms)`, `advance_time(now_ms)`):
+> after `REMOTE_UNSTABLE_MS` 500 ms without an accepted snapshot the last pose stays
+> frozen and the player is marked unstable (`is_unstable`/`is_frozen`), cleared by a
+> newer accepted snapshot. Tests: 6 in `core/tests/remote.rs` (3-snapshot bound,
+> field mapping and `pose_at`, duplicate/old discard and tick-ordered reinsertion,
+> `u32` wrap, 499/500 ms freeze/unstable and recovery, invalid states and 1,000
+> cycles at 0 allocations); `remote` in the Miri matrix. No value of `06`, invariant,
+> tick rate or frequency moved. Next startable unit in board order is `13e` (LAN
+> vertical slice, needs `13c-3` ✅, `13d-2` ✅ and `14a` ✅).
+
+> **2026-12-23 — `13d-2` done (guide 3.10.32, repo `0.0.62`, thirtieth unit of `D-49`).**
+> Host validation. New `core/src/net/validate.rs`: pure checks per `PKT_EVENTO`
+> (`check_fire`, `check_reload`, `check_switch`, `check_grenade`, `check_plant`,
+> `check_defuse`, `check_buy`, `check_radio`) over `HostView`/`PlayerView` copied
+> from the host state of the current tick; `Validator` adds fixed per-player,
+> per-event-type rate windows (`EVENT_RATE_MAX` [32, 4, 8, 8, 4, 8, 16, 1], 64-tick
+> windows, Radio 128 ticks), the fire interval from the weapon `rpm`, a 26-tick
+> grenade lock and 4-per-round limit, and a bounded 64-entry reason log (newest kept,
+> dropped counted) with counters and no automatic ban. A rejected event is not
+> applied and returns `Correction::NextSnapshot { host_tick }`, which carries no
+> hidden state. Wire mapping: Buy item `0–32` `WeaponId` index and `33–41`
+> `Equipment::ALL` index (Knife/C4 refused as `NoSlot`), quantity 1 for weapons and
+> 1–4 for equipment with the total price checked; Radio messages `0–7`; Fire mode
+> `0–1`; Defuse reach 80.0 u and 320/640 ticks with/without kit; the knife may swing
+> and the C4 cannot fire; switching cancels a reload as in `8c`/`8d`. Tests: 17 in
+> `core/tests/validate.rs` (one per §8 row, §10 criteria, rate limit, bounded log,
+> no ban, host-tick state, no hidden info and 50 cycles at 0 allocations); `validate`
+> in the Miri matrix. No value of `06`, invariant, tick rate or frequency moved. Next
+> startable unit in board order is `14a` (remote state, needs `13b-3` ✅ and `8e` ✅).
 
 > **2026-12-18 — `13d-1` done (guide 3.10.31, repo `0.0.61`, twenty-ninth unit of `D-49`).**
 > Event protocol. New `core/src/net/events.rs`: `Event` with the 8 B `PKT_EVENTO`

@@ -150,6 +150,21 @@ If an action is not valid:
   authoritative state in the next snapshot);
 - the reason is logged, with no automatic ban.
 
+### 8.1 Host implementation (`13d-2`)
+
+`C:\Users\A\Proyectos\Openstrike\crates\openstrike-core\src\net\validate.rs` implements each row of the table as a pure check over `HostView` and `PlayerView` filled from the host state of the current 64 Hz tick. `Validator::validate_event` runs the per-player, per-event-type rate limit, the pure check and the bounded reason log. `event.client_tick` is never read for validation (`D-24`, `D-25`).
+
+- **Rate limits** (TUNING; `06` fixes no table): fixed windows per player and event type. In event id order 1..8 (`Fire`..`Radio`), `EVENT_RATE_MAX = [32, 4, 8, 8, 4, 8, 16, 1]` and `EVENT_RATE_WINDOW = [64, 64, 64, 64, 64, 64, 64, 128]` ticks (`EVENT_RATE_WINDOW_TICKS` 64, `RADIO_RATE_WINDOW_TICKS` 128). Every event of a valid type is charged to its window before the payload checks; exceeding the window is `RateLimited`.
+- **Fire**: `weapon` is the `WeaponId` index and must match the weapon in hand; `mode` is `0` or `1` (`FIRE_MODE_MAX` 1; the weapon table has no mode column); alive; phase `Buy` or `Active`; `Inventory::can_fire`; a non-knife weapon needs a non-empty magazine; the fire interval is `ceil(3840 / rpm)` ticks (`fire_interval_ticks`, 3840 = 64 × 60). The knife (zero magazine) can swing; the C4 is refused as `NoAmmo`.
+- **Reload**: alive; active weapon with a magazine (knife and C4 are `NoMagazine`); not switching; ready; magazine below capacity; reserve above zero (`NoReserve`).
+- **Switch**: alive; slot `0..5`; different from the active slot; owned; no switch already running. Switching while reloading is accepted because `8c`/`8d` cancel the reload on the switch and create no ammo.
+- **Grenade**: alive; valid `GrenadeKind` index; `PlayerView.grenades[kind] > 0`; fewer than `GRENADE_PER_ROUND_LIMIT` (4, TUNING) thrown in the round; `GRENADE_THROW_TICKS` (26 ticks, TUNING, equal to `SWITCH_DRAW_TICKS`) since the last accepted throw. The per-round count resets when the host round number changes.
+- **Plant**: phase `Active`; T; alive; `has_c4`; bomb in the `Carried` state; position in zone A or B (`validate_plant`).
+- **Defuse**: `start` is `0` (release) or `1` (start), other bytes are `InvalidDefuseFlag`; CT; alive; bomb `Planted`; distance to the bomb ≤ `DEFUSE_RANGE` (80.0 map units, TUNING); the kit selects the expected time, 320 ticks with kit and 640 without.
+- **Buy**: `item` `0..33` is the `WeaponId` index and `33..42` is `BUY_EQUIPMENT_ID_BASE` 33 plus the `Equipment::ALL` index (`BUY_ITEM_COUNT` 42); ids outside are `InvalidItem`, and knife and C4 are refused as `NoSlot`. `quantity` is 1 for weapons and `1..=4` (`BUY_MAX_QUANTITY` 4, TUNING) for equipment, and `price × quantity` must fit the balance. The remaining checks are phase `Buy` with `match_over` false, the team buy zone and a free weapon slot. Dead state is not checked, matching the table row.
+- **Radio**: `message < RADIO_MESSAGE_COUNT` (8; ids `0..7`, the range task `17` reuses); at most one message per `RADIO_RATE_WINDOW_TICKS` (128 ticks).
+- **Rejection**: `ValidationOutcome::Rejected { reason, correction: Correction::NextSnapshot { host_tick } }`. The action is not applied and no accepted-action timer moves; the reason is appended to a fixed 64-entry `ReasonLog` (newest kept, `dropped` counted) and per-slot counters (`accepted`, `rejected`, `rate_limited`) are updated; there is no automatic ban. The correction carries only the host tick because the next authoritative snapshot carries the state, so it reveals no hidden information.
+
 ## 9. Shots and latency
 
 - The host validates the shot against the **current** state at the tick in which

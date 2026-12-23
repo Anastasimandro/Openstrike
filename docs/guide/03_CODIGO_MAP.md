@@ -46,7 +46,7 @@ Openstrike/
 │   │       ├── physics/{mod,pmove,collision,broadphase,log}.rs
 │   │       ├── weapons/{table,raycast,damage,recoil,reload,inventory}.rs   (phase 2)
 │   │       ├── game/{health,rounds,economy,bomb,grenades}.rs               (phase 2)
-│   │       ├── net/{protocol,session,input_queue,snapshot,client_input,events,predict,reconcile}.rs (phase 3)
+│   │       ├── net/{protocol,session,input_queue,snapshot,client_input,events,predict,reconcile,validate,remote}.rs (phase 3)
 │   │       ├── bots/…                                                       (phase 4)
 │   │       └── settings.rs, stats.rs
 │   ├── openstrike-net/         ← transport over `rusty_enet` (no SDL); created by 13a-1
@@ -151,6 +151,8 @@ Openstrike/
 | `core/src/net/predict.rs` (`Prediction`, `PredictionEntry`, `PredictionError`, `phys_input_from_cmd`, 128-entry `{ tick, pos, vel, input }` ring), `core/tests/predict.rs` | ✅ created | `13c-2` |
 | `core/src/net/reconcile.rs` (`Reconciler`, `decide`, `ReconcileDecision`, `ReconcileAction`, `ReconcileOutcome`, `ReconcileCounters`, 1.0 u threshold, replay/snap), `core/tests/reconcile.rs` | ✅ created | `13c-3` |
 | `core/src/net/events.rs` (`Event`, `EventPayload`, `EventError`, `EventReject`, `EventCounters`, `EventSeq`, `EventWindows`, `payload_len`, `EVENT_WINDOW` 64, `EVENT_TICK_WINDOW` 128), `core/src/net/protocol.rs` (`EVENT_*` constants), `core/tests/events.rs`, `fuzz/fuzz_targets/fuzz_decode_event.rs` + corpus | ✅ created / edited | `13d-1` |
+| `core/src/net/validate.rs` (`RejectReason`, `Correction`, `ValidationOutcome`, `ReasonLog`, `HostView`, `PlayerView`, `ValidationCounters`, `Validator`, pure `check_*` functions, `fire_interval_ticks`, `defuse_time_ticks`, `buy_item_id`/`buy_item_from_id`, `radio_message_valid`, `event_type_index`, `EVENT_RATE_*`, `DEFUSE_RANGE` 80.0, `GRENADE_*`, `BUY_*`, `FIRE_MODE_MAX` 1, `RADIO_MESSAGE_COUNT` 8, `REASON_LOG_CAPACITY` 64), `core/tests/validate.rs` | ✅ created | `13d-2` |
+| `core/src/net/remote.rs` (`RemotePlayer`, `RemoteSnapshot`, `REMOTE_SNAPSHOT_CAPACITY` 3, `REMOTE_UNSTABLE_MS` 500), `core/tests/remote.rs` | ✅ created | `14a` |
 
 ### M-3 — core foundations (implemented, repo `0.0.5`, 2026-12-04)
 
@@ -572,6 +574,36 @@ Openstrike/
 | Not covered | Snapshots (`13b-3`), client input and prediction (`13c-*`), events (`13d-*`), lag compensation, host local input (does not use the network queue) |
 | Deviations / findings | `pub mod input_queue;` + re-exports in `core/src/net/mod.rs`, the `[[bin]] fuzz_decode_input` entry in `fuzz/Cargo.toml`, its 60 s step in `ci.yml` and the `input_queue` entry in the Miri matrix are bookkeeping outside §7; the `session` integration test binary of `13b-1` is still missing from that matrix (finding of `13b-1`) |
 | Tests | 11 in `core/tests/input_queue.rs` (18 B packet layout/round trip and short/trailing/wrong-type rejection; NaN/Inf/wish > 1/reserved bits; ordered application on the next tick; duplicate, late, `FarAhead` and the `u32` wrap; 8-entry bound; 60/s rate limit and reset; 4-tick repeat, starvation and restart; no-wait host; malformed packets; slot reset; 1,000 cycles at 0 allocations), 3 unit tests in `input_queue.rs`; fuzz target `fuzz_decode_input` |
+
+### 14a — Remote state (implemented, repo `0.0.63`, 2026-12-23)
+
+| Item | Real API / value |
+|---|---|
+| `core::net::remote` constants | `REMOTE_SNAPSHOT_CAPACITY` 3, `REMOTE_UNSTABLE_MS` 500 ms |
+| `RemoteSnapshot` | `{ server_tick: u32, pos: Vec3, vel: Vec3, yaw: i16, pitch: i16, hp: u8, flags: u8, alive: bool }`; `ZERO`, `Default`; `alive = hp > 0`; 31 B `PlayerState` fields plus tick and derived alive; no wire change |
+| `RemotePlayer` | `new()`/`default()`, `record(server_tick, &PlayerState, now_ms) -> bool`, `advance_time(now_ms) -> bool`, `pose_at(tick) -> Option<RemoteSnapshot>`, `latest() -> Option<RemoteSnapshot>`, `snapshots() -> &[RemoteSnapshot]`, `len`, `is_empty`, `is_unstable`, `is_frozen`, `last_data_ms`; fixed 3-entry sorted ring (`Copy`), no allocation |
+| Ordering / discard | wrap-safe signed `u32` difference (`wrapping_sub(...).cast_signed()`); duplicate tick, older than oldest stored and invalid state discarded (`false`, no buffer/time change); out-of-order tick inside the window inserted by tick; full ring drops oldest; accepted snapshot refreshes `last_data_ms` and clears unstable |
+| `pose_at` / freeze | `pose_at(tick)` returns newest stored snapshot with `server_tick <= tick` (wrap-safe), oldest before the window and newest after it, no blending/extrapolation until `14b-1`; after 500 ms without accepted data `advance_time` sets unstable/frozen (last pose kept), empty player never unstable; newer accepted snapshot clears both |
+| Not covered | Interpolation/extrapolation (`14b-1`), MD2 models (`14b-2`), predicting remotes, snapshot format changes, lag compensation, team identity (stays in `Session` of `13b-1`) |
+| Deviations / findings | `pub mod remote;` + re-exports in `core/src/net/mod.rs` and the `remote` entry in the Miri matrix of `ci.yml` are bookkeeping outside §7; team is not a snapshot field (comes from `Session`); `alive` is derived from `hp > 0`; frozen and unstable share one flag because v1 has no extrapolation |
+| Tests | 6 in `core/tests/remote.rs` (3-snapshot capacity and all fields including alive, `pose_at` and no interpolation, duplicate/old discard/ring overwrite/tick-ordered reinsertion, `u32` wrap insertion and queries, 499/500 ms freeze/unstable and recovery, invalid states, 1,000 cycles at 0 allocations; Miri cycles cut to 8); `remote` added to the Miri matrix |
+
+### 13d-2 — Host validation (implemented, repo `0.0.62`, 2026-12-23)
+
+| Item | Real API / value |
+|---|---|
+| `core::net::validate` constants | `EVENT_TYPE_COUNT` 8, `EVENT_RATE_WINDOW_TICKS` 64, `RADIO_RATE_WINDOW_TICKS` 128, `EVENT_RATE_MAX` [32, 4, 8, 8, 4, 8, 16, 1], `EVENT_RATE_WINDOW` [64 × 7, 128], `DEFUSE_RANGE` 80.0, `GRENADE_THROW_TICKS` 26, `GRENADE_PER_ROUND_LIMIT` 4, `BUY_MAX_QUANTITY` 4, `BUY_EQUIPMENT_ID_BASE` 33, `BUY_ITEM_COUNT` 42, `FIRE_MODE_MAX` 1, `RADIO_MESSAGE_COUNT` 8, `REASON_LOG_CAPACITY` 64 |
+| `HostView` / `PlayerView` | `HostView { map: &Map, phase: RoundPhase, round: u16, match_over: bool, bomb: Bomb }`, `new(map, phase, round, bomb)`; `PlayerView { team, alive, pos, inventory: Inventory, economy: Economy, has_kit, has_c4, grenades: [u8; GrenadeKind::COUNT] }`, `new(team)` with starting money; both copied from the host state at the host tick |
+| Pure checks | `check_fire(player, host, weapon, mode, host_tick, last_fire_tick) -> Result<(), RejectReason>`; `check_reload(player)`; `check_switch(player, slot) -> Result<Slot, RejectReason>`; `check_grenade(player, kind, host_tick, thrown_this_round, last_throw_tick) -> Result<GrenadeKind, RejectReason>`; `check_plant(player, host) -> Result<BombSite, RejectReason>`; `check_defuse(player, host, start) -> Result<u32, RejectReason>` (320/640 ticks); `check_buy(player, host, item, quantity) -> Result<BuyItem, RejectReason>`; `check_radio(message) -> Result<(), RejectReason>` |
+| `Validator` | `new()`/`default()`, `validate_event(host_tick, slot, &Event, &HostView, &PlayerView) -> ValidationOutcome`, `reason_log()`, `counters(slot) -> Option<ValidationCounters>`, `remove_player(slot)`, `reset_round(round)`; fixed `MAX_PLAYERS` tracks; slots 0–9 only; no game-state mutation; rejected events never update accepted timers and do not ban |
+| `ValidationOutcome` / `Correction` | `Accepted` or `Rejected { reason: RejectReason, correction: Correction::NextSnapshot { host_tick } }`; `is_accepted`, `reason`, `correction`; `RejectReason` (40 variants, stable `label()`, `Display`, `From<BuyError>`) |
+| `ReasonLog` | fixed 64 entries, newest kept, `dropped` counter; `entries()`, `len()`, `is_empty()`, `dropped()`, `clear()`; `ReasonLogEntry { slot, event, reason, host_tick }` |
+| Helpers | `event_type_index(u8) -> Option<usize>` (event id 1..=8 → 0..=7), `fire_interval_ticks(WeaponId) -> u32` (`ceil(3840 / rpm)`; C4 0 RPM → `u32::MAX`), `defuse_time_ticks(bool) -> u32`, `buy_item_id(BuyItem) -> Option<u8>`, `buy_item_from_id(u8) -> Option<BuyItem>`, `radio_message_valid(u8) -> bool` |
+| Checks | Fire: alive, phase Buy/Active, mode ≤ 1, active weapon, matching `WeaponId` index, `Inventory::can_fire`, ammo (knife allowed, C4 refused as `NoAmmo`), fire interval; Reload: alive, active firearm, not switching, ready, magazine below capacity, reserve > 0; Switch: alive, slot 0–5, not already active, owned, no switch in progress (a reload cancels compatibly on the switch); Grenade: alive, valid kind, owned, < 4 thrown this round, 26-tick lock; Plant: phase Active, carries C4, bomb carried, T, alive, zone A/B; Defuse: flag 0/1, CT, alive, bomb planted, distance ≤ 80.0 u; Buy: valid item id and quantity, phase Buy and not `match_over`, team buy zone, free weapon slot, `Economy::validate`, total price ≤ money; Radio: message 0–7 |
+| Rate limit / log / correction | fixed per-player, per-event-type windows charged before payload checks (`RateLimited`); accepted events update counters and fire/throw timers; rejected events increment counters, append a bounded log entry and return `NextSnapshot`; no ban and no partial state change |
+| Not covered | Host/app wiring (`main.rs`, `ui/multiplayer_screen.rs`, `openstrike-net` glue stay with `13e`), applying accepted effects (existing action APIs), anti-cheat/encryption, lag compensation |
+| Deviations / findings | `pub mod validate;` + re-exports in `core/src/net/mod.rs` and the `validate` entry in the Miri matrix of `ci.yml` are bookkeeping outside §7; TUNING constants (`EVENT_RATE_*`, `DEFUSE_RANGE` 80.0, `GRENADE_THROW_TICKS` 26, `GRENADE_PER_ROUND_LIMIT` 4, `BUY_MAX_QUANTITY` 4, `FIRE_MODE_MAX` 1) have no value in `06` and are documented in `multiplayer/03` §8.1; dead buys are allowed because the §8 row lists only phase, zone, money and slot; `Defuse` flag 0 (release) passes the same checks as flag 1 |
+| Tests | 17 in `core/tests/validate.rs` (one test per §8 row; each §10 acceptance criterion; rejected events corrected/logged/no partial state; rejected shot does not block following events; correction only carries `host_tick`; host tick state independent of `client_tick`; bounded log, dropped count, counters and no ban; slot/event validation; rate limit per type/player; `remove_player`; wire/helper tables; 50 cycles at 0 allocations); `validate` added to the Miri matrix |
 
 ### 13d-1 — Event protocol (implemented, repo `0.0.61`, 2026-12-18)
 

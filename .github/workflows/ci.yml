@@ -242,8 +242,10 @@ jobs:
           - reconcile
           - recoil
           - reload
+          - remote
           - rounds
           - snapshot
+          - validate
           - weapons_table
     steps:
       - uses: actions/checkout@v4

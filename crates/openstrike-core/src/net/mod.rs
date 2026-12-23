@@ -27,8 +27,10 @@ pub mod input_queue;
 pub mod predict;
 pub mod protocol;
 pub mod reconcile;
+pub mod remote;
 pub mod session;
 pub mod snapshot;
+pub mod validate;
 pub mod wire;
 
 pub use client_input::{ClientInput, ClientInputError, InputClock, LocalInput, INPUT_HISTORY_LEN};
@@ -47,6 +49,7 @@ pub use reconcile::{
     decide, ReconcileAction, ReconcileCounters, ReconcileDecision, ReconcileOutcome, Reconciler,
     RECONCILE_THRESHOLD,
 };
+pub use remote::{RemotePlayer, RemoteSnapshot, REMOTE_SNAPSHOT_CAPACITY, REMOTE_UNSTABLE_MS};
 pub use session::{
     Session, SessionError, SessionEvent, SessionEventKind, SessionPlayer, HOST_SLOT, MAX_PLAYERS,
     REMOTE_PLAYER_SLOTS, SESSION_EVENT_CAPACITY,
@@ -55,4 +58,14 @@ pub use snapshot::{
     build_snapshot, HistoryEntry, PlayerState, Snapshot, SnapshotError, SnapshotHeader,
     SnapshotHistory, SnapshotPhase, SnapshotScheduler, SNAPSHOT_HISTORY_TICKS,
     SNAPSHOT_PERIOD_UNITS, SNAPSHOT_RATE_HZ, SNAPSHOT_TICK_UNITS,
+};
+pub use validate::{
+    buy_item_from_id, buy_item_id, check_buy, check_defuse, check_fire, check_grenade,
+    check_plant, check_radio, check_reload, check_switch, defuse_time_ticks, event_type_index,
+    fire_interval_ticks, radio_message_valid, Correction, HostView, PlayerView, ReasonLog,
+    ReasonLogEntry, RejectReason, ValidationCounters, ValidationOutcome, Validator,
+    BUY_EQUIPMENT_ID_BASE, BUY_ITEM_COUNT, BUY_MAX_QUANTITY, DEFUSE_RANGE, EVENT_RATE_MAX,
+    EVENT_RATE_WINDOW, EVENT_RATE_WINDOW_TICKS, EVENT_TYPE_COUNT, FIRE_MODE_MAX,
+    GRENADE_PER_ROUND_LIMIT, GRENADE_THROW_TICKS, RADIO_MESSAGE_COUNT, RADIO_RATE_WINDOW_TICKS,
+    REASON_LOG_CAPACITY,
 };
