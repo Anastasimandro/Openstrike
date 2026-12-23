@@ -62,13 +62,13 @@ Validate on the host every `PKT_EVENTO` against the real state of the player and
 
 ## 10. Acceptance criteria
 
-- [ ] Reloading without reserve → rejected and corrected.
-- [ ] Buying without money or outside the zone → rejected.
-- [ ] Firing without a weapon/ammo or in freeze → rejected.
-- [ ] Planting outside the zone or without the C4 → rejected.
-- [ ] Defusing as non-CT or far away → rejected.
-- [ ] No rejection applies partial effects.
-- [ ] Common Rust gates: `cargo fmt --check` and `cargo clippy -D warnings` clean; tests green on Linux and Windows CI; the Windows 7 build job green (import gate included); no `unsafe` in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`; the `no_alloc` test still passes.
+- [x] Reloading without reserve → rejected and corrected.
+- [x] Buying without money or outside the zone → rejected.
+- [x] Firing without a weapon/ammo or in freeze → rejected.
+- [x] Planting outside the zone or without the C4 → rejected.
+- [x] Defusing as non-CT or far away → rejected.
+- [x] No rejection applies partial effects.
+- [x] Common Rust gates: `cargo fmt --check` and `cargo clippy -D warnings` clean; tests green on Linux and Windows CI; the Windows 7 build job green (import gate included); no `unsafe` in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`; the `no_alloc` test still passes.
 
 ## 11. Tests
 
@@ -99,8 +99,9 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 
 ```text
 RESULT  13d-2 — done
-COMMITS  (to record)
-CI       (to record)
+COMMITS  1a2ce48
+CI       51218488720 green (all 46 jobs, including fmt, clippy, Tests Linux/Windows,
+         no_alloc, Miri with validate, fuzz-smoke, Windows 7 Build and Wine smoke)
 FILES    crates/openstrike-core/src/net/validate.rs (new)
          crates/openstrike-core/tests/validate.rs (new)
          crates/openstrike-core/src/net/mod.rs (module + re-exports, bookkeeping outside §7)
@@ -142,10 +143,10 @@ CRITERIA
     Validator only updates counters/log and accepted-action timers) and
     test correction_carries_only_the_host_tick_and_no_hidden_information
 [x] 7. Common Rust gates
-    local clippy/rustfmt green; no unsafe in core (forbid); no_alloc test green
-    (7 passed); validation_allocates_nothing (50 cycles, 0 allocations);
-    CI run, Linux/Windows tests, Windows 7 build and Miri not verified yet
-    (no CI run)
+    evidence: local clippy/rustfmt green; CI run 51218488720 green in all 46 jobs
+    (Format, Lint, Tests Linux/Windows, Windows 7 Build and Wine smoke, Miri with
+    validate); no unsafe in core (forbid); no_alloc test green (7 passed);
+    validation_allocates_nothing (50 cycles, 0 allocations)
 FINDINGS 1. `pub mod validate;` + re-exports in core/src/net/mod.rs and the
          `validate` entry in the Miri matrix of ci.yml are bookkeeping outside §7
          (same pattern as 13d-1 and earlier tasks).
@@ -166,10 +167,10 @@ FINDINGS 1. `pub mod validate;` + re-exports in core/src/net/mod.rs and the
          5. The check API and Validator are pure core pieces; applying accepted events
          and wiring Validator/EventWindows into the host loop (main.rs) stay outside
          §7 and belong to 13e.
-NOT VERIFIED CI run, local Miri, Windows 7 build (CI); the 2-player manual test and
-          host-loop wiring (belong to 13e).
-VERSIONS: guide 3.10.32 · repo 0.0.62 · builds-layout 1
-BUILD    (to record)
+NOT VERIFIED The 2-player manual test and host-loop wiring (belong to 13e); local
+          Miri was not run (CI Miri jobs cover the validate binary and the lib).
+VERSIONS: guide 3.10.32 · repo 0.0.62+1a2ce48 · builds-layout 1
+BUILD    C:/Users/A/Proyectos/openstrike-juego/v0.0.62_2026-12-23_run-51218488720
 NEXT     13e (LAN vertical slice, needs 13c-3 ✅, 13d-2 ✅ and 14a ⬜); 14a is
          startable in board order (remote state, needs 13b-3 ✅ and 8e ✅) — do not
          start it
