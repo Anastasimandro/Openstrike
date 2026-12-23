@@ -2,6 +2,15 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.32] — 2026-12-23
+- `13d-2` recorded as done (repo `0.0.62`): board row ✅ with its note (host validation:
+  pure per-event checks over `HostView`/`PlayerView`, `Validator` with fixed per-player,
+  per-event-type rate windows, fire interval from weapon `rpm`, 26-tick grenade lock and
+  4-per-round limit, bounded 64-entry reason log, counters and no ban; rejection returns
+  `Correction::NextSnapshot { host_tick }` and applies nothing; the `13d-2` table in
+  `03_CODIGO_MAP.md`, the `multiplayer/03` §8.1 wire/TUNING constants and the Result of
+  the card). No value of `06`, invariant, tick rate or frequency moved.
+
 ## [3.10.31] — 2026-12-18
 - `13d-1` recorded as done (repo `0.0.61`): board row ✅ with its note (event protocol:
   8 B `PKT_EVENTO` header, the eight payloads of `multiplayer/03` §6, `EventSeq`

@@ -1,5 +1,29 @@
 # CHANGELOG
 
+## [0.0.62] — 2026-12-23
+- `13d-2`: host validation. New `core/src/net/validate.rs`: pure checks over
+  `HostView`/`PlayerView` for all eight `PKT_EVENTO` actions (`check_fire`,
+  `check_reload`, `check_switch`, `check_grenade`, `check_plant`, `check_defuse`,
+  `check_buy`, `check_radio`), `Validator` with fixed per-player, per-event-type
+  rate windows (`EVENT_RATE_MAX` [32, 4, 8, 8, 4, 8, 16, 1], 64-tick windows,
+  Radio 128 ticks), fire interval `ceil(3840 / rpm)` from the weapon table, 26-tick
+  grenade lock and 4-per-round limit, bounded 64-entry `ReasonLog` (newest kept,
+  dropped counted), `ValidationCounters` and no automatic ban. A rejection applies
+  nothing, leaves accepted-action timers unmoved and returns
+  `Correction::NextSnapshot { host_tick }`, which carries no hidden state. Wire
+  mapping and TUNING constants documented in `multiplayer/03` §8.1: Buy item `0–32`
+  `WeaponId` index and `33–41` `Equipment::ALL` index (knife/C4 `NoSlot`), quantity 1
+  for weapons and `1..=4` for equipment with total price checked, Radio messages
+  `0..8`, Fire mode `0..=1`, Defuse flag `0/1` with range 80.0 u and 320/640 ticks
+  with/without kit; knife swings without ammo, C4 refused; reload without reserve
+  rejected; switching cancels a reload as in `8c`/`8d`. Tests: 17 in
+  `core/tests/validate.rs` (one per §8 row, §10 acceptance criteria, rate limits,
+  bounded log and counters, no ban, host-tick state, no hidden info, wire/helper
+  tables and 50 cycles at 0 allocations). One-line bookkeeping outside §7:
+  `pub mod validate;` + re-exports in `core/src/net/mod.rs` and the `validate` entry
+  in the `ci.yml` Miri matrix. No value of `06`, invariant, tick rate or frequency
+  moved.
+
 ## [0.0.61] — 2026-12-18
 - `13d-1`: event protocol. New `core/src/net/events.rs`: `Event` with the 8 B
   `PKT_EVENTO` header (`tipo`, `seq`, `tick_cliente`, `evento`) and the eight payloads
