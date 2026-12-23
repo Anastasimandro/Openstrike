@@ -27,6 +27,7 @@ pub mod input_queue;
 pub mod predict;
 pub mod protocol;
 pub mod reconcile;
+pub mod remote;
 pub mod session;
 pub mod snapshot;
 pub mod validate;
@@ -48,6 +49,7 @@ pub use reconcile::{
     decide, ReconcileAction, ReconcileCounters, ReconcileDecision, ReconcileOutcome, Reconciler,
     RECONCILE_THRESHOLD,
 };
+pub use remote::{RemotePlayer, RemoteSnapshot, REMOTE_SNAPSHOT_CAPACITY, REMOTE_UNSTABLE_MS};
 pub use session::{
     Session, SessionError, SessionEvent, SessionEventKind, SessionPlayer, HOST_SLOT, MAX_PLAYERS,
     REMOTE_PLAYER_SLOTS, SESSION_EVENT_CAPACITY,

@@ -242,6 +242,7 @@ jobs:
           - reconcile
           - recoil
           - reload
+          - remote
           - rounds
           - snapshot
           - validate

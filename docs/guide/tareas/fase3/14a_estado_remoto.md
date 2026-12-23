@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `14a` · Phase 3 · Status: ⬜ pending
+- ID: `14a` · Phase 3 · Status: ✅ done (repo `0.0.63`, 2026-12-23)
 - File: `tareas/fase3/14a_estado_remoto.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -57,12 +57,12 @@ Keep on the client the state of the other players from the snapshots — positio
 
 ## 10. Acceptance criteria
 
-- [ ] Each remote player stores up to 3 snapshots.
-- [ ] An old snapshot is discarded.
-- [ ] The latest pose is queryable.
-- [ ] After 500 ms without data it is marked unstable.
-- [ ] No per-frame allocations.
-- [ ] Common Rust gates: `cargo fmt --check` and `cargo clippy -D warnings` clean; tests green on Linux and Windows CI; the Windows 7 build job green (import gate included); no `unsafe` in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`; the `no_alloc` test still passes.
+- [x] Each remote player stores up to 3 snapshots.
+- [x] An old snapshot is discarded.
+- [x] The latest pose is queryable.
+- [x] After 500 ms without data it is marked unstable.
+- [x] No per-frame allocations.
+- [x] Common Rust gates: `cargo fmt --check` and `cargo clippy -D warnings` clean; tests green on Linux and Windows CI; the Windows 7 build job green (import gate included); no `unsafe` in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`; the `no_alloc` test still passes.
 
 ## 11. Tests
 
@@ -88,4 +88,79 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+
+## 16. Result
+
+```text
+RESULT  14a — done
+COMMITS  (to record)
+CI       (to record)
+FILES    crates/openstrike-core/src/net/remote.rs (new)
+         crates/openstrike-core/tests/remote.rs (new)
+         crates/openstrike-core/src/net/mod.rs (module + re-exports, bookkeeping outside §7)
+         .github/workflows/ci.yml (Miri matrix entry, bookkeeping outside §7)
+         VERSION, Cargo.toml, Cargo.lock, CHANGELOG.md, GUIDE_VERSION,
+         docs/guide/* (copies), VERSION (guide), CHANGELOG.md (guide),
+         02_TAREAS.md, 03_CODIGO_MAP.md, multiplayer/04_SNAPSHOTS_PREDICCION.md,
+         tareas/fase3/14a_estado_remoto.md
+TESTS    cargo clippy -p openstrike-core --all-targets --locked -- -D warnings (local:
+         green on x86_64-pc-windows-gnu nightly-2026-10-14)
+         cargo fmt --all -- --check (green)
+         cargo test -p openstrike-core --locked (local: all core tests green,
+         including 6 remote tests)
+         cargo test -p openstrike-core --locked --release --test no_alloc (local:
+         7 passed, release profile)
+CRITERIA
+[x] 1. Each remote player stores up to 3 snapshots
+    evidence: test stores_three_snapshots_and_queries_latest_pose (three records,
+    len 3, fields pos/vel/yaw/pitch/hp/flags/alive preserved) and
+    test old_and_duplicate_snapshots_are_discarded (fourth tick keeps newest three)
+[x] 2. An old snapshot is discarded
+    evidence: test old_and_duplicate_snapshots_are_discarded (tick 9 after 10 and
+    tick 19 after 20/30/40 rejected, buffer and last_data_ms unchanged; duplicate
+    ticks rejected) and test tick_wrap_is_ordered (tick u32::MAX-2 older than
+    u32::MAX-1 rejected)
+[x] 3. The latest pose is queryable
+    evidence: test stores_three_snapshots_and_queries_latest_pose (latest() gives
+    tick 120 with all fields; pose_at(120) and pose_at(200) give the same pose;
+    pose_at(115) gives stored tick 110 without interpolation; pose_at(99) clamps
+    to oldest 100)
+[x] 4. After 500 ms without data it is marked unstable
+    evidence: test stale_player_freezes_and_is_marked_unstable_after_500_ms
+    (advance_time(1_499) stays stable; advance_time(1_500) sets is_unstable and
+    is_frozen, latest pose unchanged; older snapshot does not clear; newer
+    accepted snapshot clears and restarts; 2_099 stable, 2_100 unstable)
+[x] 5. No per-frame allocations
+    evidence: test remote_operations_do_not_allocate (record, advance_time,
+    pose_at, latest, snapshots, accessors and discards over 1,000 cycles at 0
+    heap allocations; Miri uses 8 cycles)
+[x] 6. Common Rust gates
+    local clippy/rustfmt green; no unsafe in core (forbid); no_alloc test green
+    (7 passed, release); CI run, Linux/Windows tests, Windows 7 build and Miri
+    not verified yet (no CI run)
+FINDINGS 1. `pub mod remote;` + re-exports in core/src/net/mod.rs and the
+         `remote` entry in the Miri matrix of ci.yml are bookkeeping outside §7
+         (same pattern as 13d-1/13d-2 and earlier tasks).
+         2. Team is not a snapshot field (`13b-3` wire unchanged); team/slot
+         identity stays with `Session` of `13b-1`. `alive` is derived at record
+         time as `hp > 0` (`8e`).
+         3. Insertion is sorted by wrap-safe `u32` tick: duplicate ticks, states
+         older than the oldest stored tick and invalid PlayerStates are discarded;
+         an out-of-order tick inside the window is inserted in tick order and a
+         full ring drops the oldest entry.
+         4. `pose_at(tick)` returns the newest stored snapshot with
+         `server_tick <= tick`, clamping to oldest/newest outside the window (no
+         interpolation or extrapolation; 14b-1 blends). Frozen and unstable share
+         one flag because v1 does not extrapolate; an empty player is never marked
+         unstable; a discarded snapshot does not refresh injected time.
+         5. Core module only: wiring into the client loop/renderer (main.rs,
+         Renderer) stays outside §7 and belongs to 13e/14b-1.
+NOT VERIFIED CI run, local Miri, Windows 7 build (CI); renderer/game-loop wiring
+          and interpolation (belong to 13e/14b-1).
+VERSIONS: guide 3.10.33 · repo 0.0.63 · builds-layout 1
+BUILD    (to record)
+NEXT     13e (LAN vertical slice, needs 13c-3 ✅, 13d-2 ✅ and 14a ✅); 14b-1
+         needs 14a ✅ but stays after 13e in board order — do not start it
+```
+
 

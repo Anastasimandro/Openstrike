@@ -767,10 +767,30 @@ Rules:
 | `13d-2` | Host validation | `13d-1`, `13b-2`, `8c`, `8d`, `10c` | ✅ | `tareas/fase3/13d-2_validacion_host.md` |
 | `13e` | LAN vertical slice, 2 players | `13c-3`, `13d-2`, `14a` | ⬜ | `tareas/fase3/13e_vertical_lan.md` |
 | `13g` | Basic reconnection | `13e`, `13b-1` | ⬜ | `tareas/fase3/13g_reconexion.md` |
-| `14a` | Remote state | `13b-3`, `8e` | ⬜ | `tareas/fase3/14a_estado_remoto.md` |
+| `14a` | Remote state | `13b-3`, `8e` | ✅ | `tareas/fase3/14a_estado_remoto.md` |
 | `14b-1` | Remote interpolation | `14a` | ⬜ | `tareas/fase3/14b-1_interpolacion.md` |
 | `14b-2` | MD2 models | `14b-1` | ⬜ | `tareas/fase3/14b-2_modelos_md2.md` |
 | `15` | Spectator | `13e`, `10a`, `8e` | ⬜ | `tareas/fase3/15_espectador.md` |
+
+> **2026-12-23 — `14a` done (guide 3.10.33, repo `0.0.63`, thirty-first unit of `D-49`).**
+> Remote state. New `core/src/net/remote.rs`: `RemotePlayer` with a fixed ring of
+> `REMOTE_SNAPSHOT_CAPACITY` 3 `RemoteSnapshot` entries (`server_tick`, `pos`, `vel`,
+> `yaw`, `pitch`, `hp`, `flags`, `alive = hp > 0`; team/slot identity stays in
+> `Session`; snapshot wire format unchanged). Insertion ordered by tick with the
+> wrap-safe signed `u32` difference: duplicate ticks, snapshots older than the stored
+> window and invalid `PlayerState`s discarded, out-of-order snapshots inside the
+> window inserted in tick order, oldest overwritten when full. `pose_at(tick)`
+> returns the stored snapshot at or before `tick` (oldest before the window, newest
+> after it; no interpolation/extrapolation until `14b-1`); `latest()` returns the
+> newest. Injected milliseconds (`record(..., now_ms)`, `advance_time(now_ms)`):
+> after `REMOTE_UNSTABLE_MS` 500 ms without an accepted snapshot the last pose stays
+> frozen and the player is marked unstable (`is_unstable`/`is_frozen`), cleared by a
+> newer accepted snapshot. Tests: 6 in `core/tests/remote.rs` (3-snapshot bound,
+> field mapping and `pose_at`, duplicate/old discard and tick-ordered reinsertion,
+> `u32` wrap, 499/500 ms freeze/unstable and recovery, invalid states and 1,000
+> cycles at 0 allocations); `remote` in the Miri matrix. No value of `06`, invariant,
+> tick rate or frequency moved. Next startable unit in board order is `13e` (LAN
+> vertical slice, needs `13c-3` ✅, `13d-2` ✅ and `14a` ✅).
 
 > **2026-12-23 — `13d-2` done (guide 3.10.32, repo `0.0.62`, thirtieth unit of `D-49`).**
 > Host validation. New `core/src/net/validate.rs`: pure checks per `PKT_EVENTO`

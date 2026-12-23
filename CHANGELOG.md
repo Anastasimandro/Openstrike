@@ -1,5 +1,28 @@
 # CHANGELOG
 
+## [0.0.63] — 2026-12-23
+- `14a`: remote state. New `core/src/net/remote.rs`: `RemotePlayer` keeps a
+  fixed ring of 3 `RemoteSnapshot` entries (`server_tick`, `pos`, `vel`, `yaw`,
+  `pitch`, `hp`, `flags`, `alive = hp > 0`; team/slot identity stays with the
+  `Session` of `13b-1`, snapshot wire format unchanged). Insertion is ordered
+  by tick with wrap-safe signed `u32` differences: duplicate ticks, snapshots
+  older than the stored window and invalid `PlayerState`s are discarded, an
+  out-of-order snapshot inside the window is inserted in tick order and the
+  oldest entry is overwritten when the ring is full. `pose_at(tick)` returns
+  the stored snapshot at or before `tick` (oldest before the window, newest
+  after it; no interpolation or extrapolation until `14b-1`) and `latest()`
+  returns the newest. Injected milliseconds (`record(..., now_ms)`,
+  `advance_time(now_ms)`) freeze the last pose and mark the player unstable
+  after `REMOTE_UNSTABLE_MS` 500 ms without an accepted snapshot
+  (`is_unstable`/`is_frozen`), cleared by a newer accepted snapshot. Tests: 6
+  in `core/tests/remote.rs` (3-entry bound, field mapping and `pose_at`,
+  duplicate/old discard and tick-ordered reinsertion, `u32` wrap, 499/500 ms
+  freeze/unstable and recovery, invalid states and 1,000 cycles at 0
+  allocations); `remote` in the Miri matrix. One-line bookkeeping outside §7:
+  `pub mod remote;` + re-exports in `core/src/net/mod.rs` and the `remote`
+  entry in the `ci.yml` Miri matrix. No value of `06`, invariant, tick rate or
+  frequency moved.
+
 ## [0.0.62] — 2026-12-23
 - `13d-2`: host validation. New `core/src/net/validate.rs`: pure checks over
   `HostView`/`PlayerView` for all eight `PKT_EVENTO` actions (`check_fire`,

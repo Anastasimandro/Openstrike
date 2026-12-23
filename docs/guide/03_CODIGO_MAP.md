@@ -46,7 +46,7 @@ Openstrike/
 │   │       ├── physics/{mod,pmove,collision,broadphase,log}.rs
 │   │       ├── weapons/{table,raycast,damage,recoil,reload,inventory}.rs   (phase 2)
 │   │       ├── game/{health,rounds,economy,bomb,grenades}.rs               (phase 2)
-│   │       ├── net/{protocol,session,input_queue,snapshot,client_input,events,predict,reconcile,validate}.rs (phase 3)
+│   │       ├── net/{protocol,session,input_queue,snapshot,client_input,events,predict,reconcile,validate,remote}.rs (phase 3)
 │   │       ├── bots/…                                                       (phase 4)
 │   │       └── settings.rs, stats.rs
 │   ├── openstrike-net/         ← transport over `rusty_enet` (no SDL); created by 13a-1
@@ -152,6 +152,7 @@ Openstrike/
 | `core/src/net/reconcile.rs` (`Reconciler`, `decide`, `ReconcileDecision`, `ReconcileAction`, `ReconcileOutcome`, `ReconcileCounters`, 1.0 u threshold, replay/snap), `core/tests/reconcile.rs` | ✅ created | `13c-3` |
 | `core/src/net/events.rs` (`Event`, `EventPayload`, `EventError`, `EventReject`, `EventCounters`, `EventSeq`, `EventWindows`, `payload_len`, `EVENT_WINDOW` 64, `EVENT_TICK_WINDOW` 128), `core/src/net/protocol.rs` (`EVENT_*` constants), `core/tests/events.rs`, `fuzz/fuzz_targets/fuzz_decode_event.rs` + corpus | ✅ created / edited | `13d-1` |
 | `core/src/net/validate.rs` (`RejectReason`, `Correction`, `ValidationOutcome`, `ReasonLog`, `HostView`, `PlayerView`, `ValidationCounters`, `Validator`, pure `check_*` functions, `fire_interval_ticks`, `defuse_time_ticks`, `buy_item_id`/`buy_item_from_id`, `radio_message_valid`, `event_type_index`, `EVENT_RATE_*`, `DEFUSE_RANGE` 80.0, `GRENADE_*`, `BUY_*`, `FIRE_MODE_MAX` 1, `RADIO_MESSAGE_COUNT` 8, `REASON_LOG_CAPACITY` 64), `core/tests/validate.rs` | ✅ created | `13d-2` |
+| `core/src/net/remote.rs` (`RemotePlayer`, `RemoteSnapshot`, `REMOTE_SNAPSHOT_CAPACITY` 3, `REMOTE_UNSTABLE_MS` 500), `core/tests/remote.rs` | ✅ created | `14a` |
 
 ### M-3 — core foundations (implemented, repo `0.0.5`, 2026-12-04)
 
@@ -573,6 +574,19 @@ Openstrike/
 | Not covered | Snapshots (`13b-3`), client input and prediction (`13c-*`), events (`13d-*`), lag compensation, host local input (does not use the network queue) |
 | Deviations / findings | `pub mod input_queue;` + re-exports in `core/src/net/mod.rs`, the `[[bin]] fuzz_decode_input` entry in `fuzz/Cargo.toml`, its 60 s step in `ci.yml` and the `input_queue` entry in the Miri matrix are bookkeeping outside §7; the `session` integration test binary of `13b-1` is still missing from that matrix (finding of `13b-1`) |
 | Tests | 11 in `core/tests/input_queue.rs` (18 B packet layout/round trip and short/trailing/wrong-type rejection; NaN/Inf/wish > 1/reserved bits; ordered application on the next tick; duplicate, late, `FarAhead` and the `u32` wrap; 8-entry bound; 60/s rate limit and reset; 4-tick repeat, starvation and restart; no-wait host; malformed packets; slot reset; 1,000 cycles at 0 allocations), 3 unit tests in `input_queue.rs`; fuzz target `fuzz_decode_input` |
+
+### 14a — Remote state (implemented, repo `0.0.63`, 2026-12-23)
+
+| Item | Real API / value |
+|---|---|
+| `core::net::remote` constants | `REMOTE_SNAPSHOT_CAPACITY` 3, `REMOTE_UNSTABLE_MS` 500 ms |
+| `RemoteSnapshot` | `{ server_tick: u32, pos: Vec3, vel: Vec3, yaw: i16, pitch: i16, hp: u8, flags: u8, alive: bool }`; `ZERO`, `Default`; `alive = hp > 0`; 31 B `PlayerState` fields plus tick and derived alive; no wire change |
+| `RemotePlayer` | `new()`/`default()`, `record(server_tick, &PlayerState, now_ms) -> bool`, `advance_time(now_ms) -> bool`, `pose_at(tick) -> Option<RemoteSnapshot>`, `latest() -> Option<RemoteSnapshot>`, `snapshots() -> &[RemoteSnapshot]`, `len`, `is_empty`, `is_unstable`, `is_frozen`, `last_data_ms`; fixed 3-entry sorted ring (`Copy`), no allocation |
+| Ordering / discard | wrap-safe signed `u32` difference (`wrapping_sub(...).cast_signed()`); duplicate tick, older than oldest stored and invalid state discarded (`false`, no buffer/time change); out-of-order tick inside the window inserted by tick; full ring drops oldest; accepted snapshot refreshes `last_data_ms` and clears unstable |
+| `pose_at` / freeze | `pose_at(tick)` returns newest stored snapshot with `server_tick <= tick` (wrap-safe), oldest before the window and newest after it, no blending/extrapolation until `14b-1`; after 500 ms without accepted data `advance_time` sets unstable/frozen (last pose kept), empty player never unstable; newer accepted snapshot clears both |
+| Not covered | Interpolation/extrapolation (`14b-1`), MD2 models (`14b-2`), predicting remotes, snapshot format changes, lag compensation, team identity (stays in `Session` of `13b-1`) |
+| Deviations / findings | `pub mod remote;` + re-exports in `core/src/net/mod.rs` and the `remote` entry in the Miri matrix of `ci.yml` are bookkeeping outside §7; team is not a snapshot field (comes from `Session`); `alive` is derived from `hp > 0`; frozen and unstable share one flag because v1 has no extrapolation |
+| Tests | 6 in `core/tests/remote.rs` (3-snapshot capacity and all fields including alive, `pose_at` and no interpolation, duplicate/old discard/ring overwrite/tick-ordered reinsertion, `u32` wrap insertion and queries, 499/500 ms freeze/unstable and recovery, invalid states, 1,000 cycles at 0 allocations; Miri cycles cut to 8); `remote` added to the Miri matrix |
 
 ### 13d-2 — Host validation (implemented, repo `0.0.62`, 2026-12-23)
 

@@ -190,6 +190,22 @@ A correction rebuilds the ring; a snap resets it without smoothing.
 - `Renderer::draw_frame(alpha)` ignores `alpha` today. `14b-1` computes its own
   render time from the snapshot ticks; it does not reuse the local alpha.
 
+Implementation (`14a`, `core/src/net/remote.rs`): `RemotePlayer` keeps a fixed
+ring of `REMOTE_SNAPSHOT_CAPACITY` (3) `RemoteSnapshot` entries
+`{ server_tick, pos, vel, yaw, pitch, hp, flags, alive }` (`alive = hp > 0`;
+team and slot identity stay with `Session` of `13b-1`; the 31 B wire format is
+unchanged). Insertion is ordered by tick with the wrap-safe signed difference
+of `u32` (§8): duplicates, snapshots older than the stored window and invalid
+`PlayerState`s are discarded, an out-of-order snapshot inside the window is
+inserted in tick order and the oldest entry is overwritten when full.
+`pose_at(tick)` returns the stored snapshot at or before `tick` (oldest before
+the window, newest after it; no interpolation or extrapolation until `14b-1`)
+and `latest()` returns the newest. Milliseconds are injected through
+`record(..., now_ms)` and `advance_time(now_ms)`: 500 ms (`REMOTE_UNSTABLE_MS`)
+without an accepted snapshot freezes the last pose and sets the unstable mark
+(`is_unstable`, `is_frozen`), which a newer accepted snapshot clears. The loop
+allocates nothing.
+
 ## 8. Clock and wrap
 
 - `u32` ticks at 64 Hz.
@@ -238,6 +254,8 @@ an estimate: IPv4 + UDP are 28 B and the ENet header is variable. They are
 - Reconciliation: error <1.0 u does not correct; ≥1.0 u re-simulates; without
   history it snaps.
 - Interpolation: two snapshots, a gap, 100 ms delay, no extrapolation.
+- Remote state (`14a`): 3-snapshot ring, duplicate/old discard, `pose_at`,
+  `u32` wrap, 500 ms freeze/unstable and zero allocations (`core/tests/remote.rs`).
 - Fuzz target `fuzz_decode_snapshot` never panics.
 - V-01/V-03: 2 players, movement and visible correction or not.
 
