@@ -201,3 +201,8 @@ It is stored in the validation task file or in a note linked from
 - Real performance will be measured in V-12 on the target hardware.
 - 2 Mbit/s is a reference, not an admission barrier.
 - Real Windows 7 behaviour (`H-14`, task `W7-1`) has not been measured yet.
+- `V-01` (2-player LAN) is **not measured**: task `13e` is blocked (2026-12-23, guide 3.10.34)
+  because the app has no in-game network wiring yet (handshake-only multiplayer screen, see
+  finding F-13e-1) and no real 2-PC LAN/Windows 7 client environment is available. No H-xx
+  network figure or correction/RTT/loss data has been recorded; all network rows stay
+  "Not measured".

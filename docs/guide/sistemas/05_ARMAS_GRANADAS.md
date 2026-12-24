@@ -235,23 +235,89 @@ duplicates values. Lookup by id is bounds-checked (`weapon_data(id)` returns
 
 ## 8. Grenades (9a, 9b)
 
-### 9a — Physics
+### 9a — Physics (implemented)
 
-- Parabola with 0.5× gravity (see `06`).
-- Bounce with coefficient 0.45.
-- Map collision; reuse `ray_triangle`/collision and the broadphase.
-- Fixed array of active grenades (16).
-- Types: HE, flash, smoke, molotov, incendiary, decoy.
-- Fixed `dt = 1/64`; a velocity threshold stops jitter at rest.
+- `game::grenades` in `crates/openstrike-core`. Module of `02_TAREAS.md` `9a`.
+- **Step.** `Grenade::tick` runs one tick at 64 Hz (`TICK_DT`, never a frame delta):
+  `vel.y -= SV_GRAVITY · GRAVITY_SCALE · dt` with `GRAVITY_SCALE` 0.5, then the
+  segment of the tick is swept with `collision::closest_hit` (the broadphase of
+  `M-5`). On a hit the position does **not** move — the position change of `06`
+  is only the `else` branch — and the velocity is reflected on the face normal
+  and scaled by `BOUNCE_COEFFICIENT` 0.45. Because the query is a sweep and not
+  a point test, a grenade at 6 000 u/s cannot cross a thin wall or the floor.
+- **Rest.** A walkable hit (`normal.y >= WALKABLE_NORMAL_Y_MIN`) that leaves a
+  speed below `REST_SPEED` 30 u/s sets `GrenadeState::Resting` and zeroes the
+  velocity; a resting grenade does not integrate any more, so it cannot
+  vibrate on the half-gravity step.
+- **Types.** `GrenadeKind` is the six rows of `06` in its order (HE, flash,
+  smoke, molotov, incendiary, decoy); `duration_seconds()` is the `duracion_s`
+  column (0/3/18/7/7/15) and `duration_ticks()` the same at 64 Hz.
+- **Table.** `Grenades` is `[Option<Grenade>; 16]` plus `live`, `thrown` and
+  `rejected`. A full table **rejects** the 17th throw and counts it: recycling
+  would take a live grenade away from the player who threw it. `remove` frees a
+  slot for `9b` and `clear` is the round reset of `10a`.
+- **Throw.** `throw_from_camera(kind, eye, aim)` starts the grenade
+  `THROW_FORWARD_OFFSET` 16 u along the aim at `THROW_SPEED` 750 u/s, so the
+  player box cannot hold it; `unit_aim` turns a zero or non-finite aim into
+  straight down.
+- **Timer and fuse.** `timer_ticks` starts at `duration_ticks()` and counts
+  down; it is the effect lifetime of `06` that `9b` reads. `06` has **no fuse
+  row** and gives the HE `duracion_s = 0`, so `9a` implements no fuse: when the
+  effect starts stays with `9b`.
+- **TUNING.** `REST_SPEED` 30 u/s, `THROW_SPEED` 750 u/s and
+  `THROW_FORWARD_OFFSET` 16 u: `06` has no rest threshold and no throw speed.
+  No value of `06` changes.
+- **Tests.** `core/tests/grenades_physics.rs` (10, including the `H-19` hash
+  `1_030_839_618_050_519_675` of 512 ticks and 16 grenades × 1 000 ticks at
+  0 allocations) and 8 unit tests in `grenades.rs`.
 
-### 9b — Effects
+### 9b — Effects (implemented)
 
-- HE: damage in a radius.
-- Flash: blindness depending on angle/distance.
-- Smoke: volume for 18 s; blocks vision.
-- Molotov/incendiary: fire area and damage for 7 s.
-- Decoy: sound and distraction for 15 s.
-- Effects must be cheap on the 310M; fixed arrays and no massive particles.
+- `game::grenade_effects` in `crates/openstrike-core`. Module of `02_TAREAS.md` `9b`.
+- **Values of `06`.** `HE_RADIUS` 350 / `HE_MAX_DAMAGE` 98; `FLASH_RADIUS` 500 /
+  `FLASH_DURATION_TICKS` 192 (3 s); `SMOKE_RADIUS` 144 / `SMOKE_DURATION_TICKS` 1 152 (18 s);
+  `FIRE_RADIUS` 120 / `FIRE_MAX_DAMAGE` 40 / `FIRE_DURATION_TICKS` 448 (7 s);
+  `DECOY_DURATION_TICKS` 960 (15 s). No value of `06` changes.
+- **HE.** `he_damage(origin, target, armour)` measures the distance and calls
+  `health::explosion_damage`: linear fall-off of the 98 points to 0 at 350 u, armour at
+  `EXPLOSION_ARMOUR_RATIO` 0.50 and spent at `ARMOUR_COST_SCALE` 0.5, the curve of `8e`. A full
+  bar survives one centre blast with 2 HP and dies on the second, or on a weaker hit first.
+  `fire_damage` uses the same curve with 120 u / 40 points.
+- **Flash.** `flash_strength(origin, viewer_pos, view_dir)` is the cosine between the view
+  direction and the direction to the flash (clamped to 0..=1, so looking away blinds nobody)
+  times `1 - distance / 500`; a flash at the viewer's own position is full strength and one
+  at or past the radius blinds nobody. `flash_ticks(strength)` scales the 192 ticks and never
+  exceeds them. `GrenadeEffects::flash` stores one `Blindness` per viewer (the stronger of two
+  flashes wins) whose `alpha()` fades linearly to 0 and whose entry disappears at the end.
+- **Smoke.** `Smoke` lives 18 s and `blocks_vision(from, to)` is true when any smoke sphere
+  touches the segment (closest point by clamped projection, squared distance, no square root
+  and no map raycast: the cheap rule the card allows in v1).
+- **Fire.** `Fire` lives 7 s and pulses one tick every `FIRE_DAMAGE_INTERVAL_TICKS` 64 (one per
+  second, 7 pulses per lifetime): `pulsing()` marks the pulse tick and `damage_to(target,
+  armour)` returns the `DamageResult` of the area. Standing at the centre of a fire kills a
+  full bar.
+- **Decoy.** `Decoy` lives 15 s, `audible_at(listener)` is true within `DECOY_RADIUS` 1 024 u,
+  pulses every `DECOY_SOUND_INTERVAL_TICKS` 16 ticks and `decoy_pulse(listener)` gives the
+  origin of the first pulsing decoy the listener hears for the audio host (`17`).
+- **Tables.** `GrenadeEffects` is four fixed arrays of `SMOKE_SLOTS`/`FIRE_SLOTS`/`DECOY_SLOTS`/
+  `BLIND_SLOTS` 16 (`Copy`, no allocation) plus `rejected`. A full table or a non-finite origin
+  refuses the entry and counts it in `rejected_count`; `activate(kind, origin)` starts the
+  timed kind (smoke, molotov/incendiary, decoy) and returns `None` for HE and flash, which are
+  instant and handled by the pure helpers. `tick` advances every entry and drops the expired
+  ones.
+- **Authority and fuse.** The host decides when a grenade detonates and applies the resulting
+  damage (`06` has no fuse row; see the Result of `9a`). The client reads the host results.
+- **Visuals.** `app/src/renderer/effects.rs`: `Effects::draw` projects one translucent square
+  per active smoke, fire and decoy with the camera and draws the full-screen white overlay of
+  the blindness; everything shares one `7a-2` batch (one draw call), no particles, no new
+  shader, no post-processing.
+- **TUNING.** `FIRE_DAMAGE_INTERVAL_TICKS` 64, `DECOY_RADIUS` 1 024 u and
+  `DECOY_SOUND_INTERVAL_TICKS` 16: `06` gives no fire rate and a decoy radius of 0. Recorded
+  here; no value of `06` changes.
+- **Tests.** `core/tests/grenade_effects.rs` (7, including 1 000 ticks at 0 allocations), 3
+  unit tests in `grenade_effects.rs` and 3 in `renderer/effects.rs`. `main.rs` and
+  `gl_smoke.rs` are outside the file list of the card, so the loop does not feed the table yet
+  and the GL smoke test was not extended.
 
 ## 9. Tests
 

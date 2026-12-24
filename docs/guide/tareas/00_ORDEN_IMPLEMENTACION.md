@@ -127,13 +127,14 @@ own gates and `W7-1` is still required before `REL-01`.
 | `16b-2` Bot shooting | 16b-1, 8b-2, 8d |
 | `19-<map>-3` Waypoints (×5) | `19-<map>-2`, 16a |
 
-### Wave 8 (3)
+### Wave 8 (4)
 
 | Task | Depends on |
 |---|---|
 | `14b-1` Remote interpolation | 14a |
 | `16b-3` Bot cover | 16b-1, 16a, 16b-2 |
-| `13e` LAN vertical slice, 2 players | 13c-3, 13d-2, 14a |
+| `13e-1` App network loop wiring (host and client) | 12c, 13b-1, 13b-2, 13b-3, 13c-1, 13c-2, 13c-3, 13d-1, 13d-2, 14a, 8c, 8d |
+| `13e` LAN vertical slice, 2 players | 13c-3, 13d-2, 14a, 13e-1 |
 
 ### Wave 9 (4)
 
@@ -170,16 +171,16 @@ Wave 4:    5
 Wave 5:   12
 Wave 6:   11
 Wave 7:    8
-Wave 8:    3
+Wave 8:    4
 Wave 9:    4
 Wave 10:   1
 Wave 11:   1
 -------------------------------------------
-Total:    85 executable tasks
+Total:    86 executable tasks
 ```
 
 Plus `8f` deferred to v1.1 (not in the waves) and 15 completed in the legacy C.
-Total units: 101.
+Total units: 102.
 
 ## 4. Critical path
 
@@ -199,7 +200,7 @@ Reconciliation:
 
 Remotes:       13b-3 → 14a → 14b-1 → 14b-2
 
-Closing:       13c-3 + 13d-2 + 14a → 13e → 13g/15 → 20 → REL-01
+Closing:       13c-3 + 13d-2 + 14a → 13e-1 → 13e → 13g/15 → 20 → REL-01
 ```
 
 `16c` also converges in wave 9, after `16b-3` (wave 8) and the economy
