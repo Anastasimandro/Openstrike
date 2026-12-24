@@ -1,4 +1,4 @@
-# 02_TAREAS — Board of the 101 units
+# 02_TAREAS — Board of the 102 units
 
 > Single status board. Every row links to its task file, which is the
 > executable document. One AI session = one task = one file.
@@ -12,13 +12,14 @@
 
 > Guide 3.10.0 recounts the board: it said 79 executable tasks while `M-6b`, `M-6c`, `M-6d` and
 > `M-9b` were already listed (83); `HULL-1` and `HULL-2` make 85 and 101 units in total.
+> Guide 3.10.35 adds `13e-1` (app network loop wiring, from blocked `13e`): 86 executable and 102 total.
 
 ```text
 Completed in legacy C (historical) ...... 15
-Executable (Rust track) ................. 85
+Executable (Rust track) ................. 86
 Deferred to v1.1 ........................  1
 -------------------------------------------
-Total units ............................. 101
+Total units ............................. 102
 ```
 
 - The 15 completed tasks are done **in C** (`legacy-c/`). They are listed in
@@ -26,8 +27,8 @@ Total units ............................. 101
   **ported** by the `M-*` tasks. (The previous board counted 12 as completed
   while three more — `2b`, `5c`, `6a` — were already ✅ inside the executable
   count; that inconsistency is fixed here.)
-- The 85 executable tasks are: 18 foundation/migration tasks (`VER-01`, `M-0` … `M-10`, plus the later `M-6b`, `M-6c`, `M-6d`, `M-9b`, `HULL-1`, `HULL-2`), 22 from
-  phase 2, 18 from phase 3, 23 from phase 4, 3 infrastructure tasks,
+- The 86 executable tasks are: 18 foundation/migration tasks (`VER-01`, `M-0` … `M-10`, plus the later `M-6b`, `M-6c`, `M-6d`, `M-9b`, `HULL-1`, `HULL-2`), 22 from
+  phase 2, 19 from phase 3, 23 from phase 4, 3 infrastructure tasks,
   1 release task. They are spread over the waves of
   `tareas/00_ORDEN_IMPLEMENTACION.md`.
 - `8f` is deferred and does not count in the v1 waves.
@@ -39,12 +40,12 @@ Check by phase:
 ```text
 Phase 0 (foundations + Rust) . 18
 Phase 2 (systems) ........... 22
-Phase 3 (network) ........... 18
+Phase 3 (network) ........... 19
 Phase 4 (content) ........... 23
 Infrastructure ..............  3
 Release .....................  1
 -----------------------------------
-Total executable ............ 85
+Total executable ............ 86
 ```
 
 ---
@@ -749,7 +750,7 @@ Rules:
 
 ---
 
-## 6. Executable v1 — Phase 3 (18)
+## 6. Executable v1 - Phase 3 (19)
 
 | ID | Name | Depends on | Status | File |
 |---|---|---|---|---|
@@ -765,13 +766,67 @@ Rules:
 | `13c-3` | Reconciliation | `13c-2`, `13b-3` | ✅ | `tareas/fase3/13c-3_reconciliacion.md` |
 | `13d-1` | Event protocol | `13a-3`, `13b-1` | ✅ | `tareas/fase3/13d-1_eventos_protocolo.md` |
 | `13d-2` | Host validation | `13d-1`, `13b-2`, `8c`, `8d`, `10c` | ✅ | `tareas/fase3/13d-2_validacion_host.md` |
-| `13e` | LAN vertical slice, 2 players | `13c-3`, `13d-2`, `14a` | ⬜ | `tareas/fase3/13e_vertical_lan.md` |
+| `13e-1` | App network loop wiring (host and client) | `12c`, `13b-1`, `13b-2`, `13b-3`, `13c-1`, `13c-2`, `13c-3`, `13d-1`, `13d-2`, `14a`, `8c`, `8d` | ✅ | `tareas/fase3/13e-1_app_network_loop.md` |
+| `13e` | LAN vertical slice, 2 players | `13c-3`, `13d-2`, `14a`, `13e-1` | ⛔ | `tareas/fase3/13e_vertical_lan.md` |
 | `13g` | Basic reconnection | `13e`, `13b-1` | ⬜ | `tareas/fase3/13g_reconexion.md` |
 | `14a` | Remote state | `13b-3`, `8e` | ✅ | `tareas/fase3/14a_estado_remoto.md` |
 | `14b-1` | Remote interpolation | `14a` | ⬜ | `tareas/fase3/14b-1_interpolacion.md` |
 | `14b-2` | MD2 models | `14b-1` | ⬜ | `tareas/fase3/14b-2_modelos_md2.md` |
 | `15` | Spectator | `13e`, `10a`, `8e` | ⬜ | `tareas/fase3/15_espectador.md` |
 
+> **2026-12-24 — `13e-1` done (guide 3.10.36, repo `0.0.64`, thirty-second unit of `D-49`).**
+> App network loop wiring (host and client). New `net/src/match_loop.rs`: fixed-array
+> `HostMatch` (non-blocking handshake poll + `SessionGlue` joins/leaves and announcements,
+> `InputQueues` + per-slot `PhysPlayer` physics at 64 Hz, 20 Hz `SnapshotScheduler` /
+> `build_snapshot` / `SnapshotHistory`, `Validator` + `EventWindows` over channel-0
+> `PKT_EVENTO`, accepted event broadcast, `Correction::NextSnapshot` immediate snapshot,
+> bounded `ReasonLog`/counters exposed) and `ClientMatch` (`ClientInput` 30 Hz, 64 Hz
+> `Prediction`/`Reconciler`, per-slot `RemotePlayer`, `EventSeq`/`EventWindows` and fixed
+> sent-event echo matching, counters + `NetStats`). Minimal
+> `HostSession`/`ClientSession` poll/send/flush/stats surface (`MatchPacket`) with the old
+> `service` path intact; `SessionGlue::from_host`/`sync_match` hand-off. App:
+> `MultiplayerScreen` hand-off clears the token, `main.rs` enters `Game` on the same map,
+> services networking once per frame outside the 64 Hz tick, keeps offline `Play`
+> unchanged, wires fire/reload/switch through the existing core APIs/event path, writes
+> the HUD from predicted/reconciled or authoritative state, cleans up Backspace/disconnect,
+> and adds an off-by-default once-per-second token-free summary log (F2). New
+> `renderer/remote.rs` placeholders (one batch, no texture/new GL object, zero steady
+> allocations); `gl_smoke.rs` extended. Tests: `net/tests/vertical_slice.rs` loopback over
+> `127.0.0.1` (connect → match → movement/jump → 30 Hz input → 20 Hz snapshots →
+> prediction/reconciliation within 1.0 u → no wall crossing → remote state → accepted and
+> rejected events → leave/disconnect) plus zero-allocation deterministic steps, new
+> hand-off test in `multiplayer_screen.rs` and placeholder unit tests. Single-PC
+> two-instance loopback smoke recorded in the card Result as functional evidence only;
+> `08_HIPOTESIS_PRUEBAS.md` was not changed and V-01 is not claimed. `13e` remains ⛔ on
+> `F-13e-2` (real 2-PC LAN / Windows 7 client). Next startable unit: none in phase 3 until
+> the 2-PC LAN environment exists; do not start another task.
+>
+> **2026-12-23 — `13e-1` created as the next startable unit (guide 3.10.35, repo unchanged `0.0.63+edc0cda`).**
+> App network loop wiring (host and client), from finding `F-13e-1` of blocked `13e`. New card
+> `tareas/fase3/13e-1_app_network_loop.md`: connect the `12c` menu handshake to `AppState::Game`
+> and wire a fixed-size `openstrike-net` match loop (host: `SessionGlue`, `InputQueues` 30 Hz,
+> `SnapshotScheduler`/`build_snapshot` 20 Hz, `Validator` over `PKT_EVENTO` channel 0, per-slot
+> `PhysPlayer` physics; client: `ClientInput` 30 Hz, `Prediction`/`Reconciler`, `RemotePlayer`
+> latest pose, reliable events; both: fire/reload/switch wiring for the V-01 slice, remote
+> placeholder, once-per-second switchable counters, headless `vertical_slice` loopback test and
+> single-PC two-instance smoke as functional evidence only). All its dependencies are ✅. `13e`
+> remains ⛔ on `F-13e-2` (real 2-PC LAN / Windows 7 client) and now also depends on `13e-1`;
+> `13e-1` does not claim `V-01` and does not remove the need for the second machine. Next
+> startable unit in board order is `13e-1`. No code, tests or values changed.
+>
+> **2026-12-23 — `13e` blocked (guide 3.10.34, repo unchanged `0.0.63+edc0cda`, environment + wiring).**
+> Manual real-LAN validation, 2 players (Windows 10 host / Windows 7 SP1 x64 client): no second
+> PC, no Windows 7 client and no real LAN exist in this session, so V-01 was not run, no §10
+> criterion is checkable and nothing is claimed as verified. Second hard blocker found by code
+> inspection: the app has handshake-only multiplayer (`MultiplayerScreen::service()` runs only in
+> `AppState::Menu`, `multiplayer_screen.rs` keeps its sessions private); `main.rs`/`openstrike-net`
+> have no in-game session wiring, input/snapshot/event loop, remote players or `net-stats` log,
+> and those files are outside §7. `08_HIPOTESIS_PRUEBAS.md` records V-01 as not measured (no
+> invented numbers); no code, tests or values changed. Findings F-13e-1 (needs a new task for
+> app/net wiring), F-13e-2 (needs 2-PC LAN/Win7 environment), F-13e-3 (§7 vs §13/board
+> bookkeeping). Row is ⛔ until the wiring task exists and the environment/evidence are provided.
+> Full report in the card's Result section (`tareas/fase3/13e_vertical_lan.md`).
+>
 > **2026-12-23 — `14a` done (guide 3.10.33, repo `0.0.63`, thirty-first unit of `D-49`).**
 > Remote state. New `core/src/net/remote.rs`: `RemotePlayer` with a fixed ring of
 > `REMOTE_SNAPSHOT_CAPACITY` 3 `RemoteSnapshot` entries (`server_tick`, `pos`, `vel`,
@@ -1129,6 +1184,8 @@ Rules:
 | `SV_STEPSIZE` 18 vs 32 | `M-6`, `5a-3` semantics, maps | **Resolved**: **18** u, the value of `06` (PD-1 closed by `D-47`) |
 | Nightly pin date | `M-1`, `M-2` | **Resolved**: `nightly-2026-10-14` (`D-46`, chosen by the `M-2` spike; PD-2 closed) |
 | Windows 7 environment for the manual checklist | `W7-1`, and through it `M-10` and `REL-01` | **OPEN**: needs a real Windows 7 SP1 x64 machine or VM with GL 2.1, or the user's own run of the checklist; no agent can produce that evidence |
+| In-game network wiring for V-01 | `13e-1`, `13e`, and through them `13g`, `15` | **Resolved**: `13e-1` ✅ (repo `0.0.64`) wired the host/client match loop in `openstrike-net` + `main.rs`/`multiplayer_screen.rs`/renderer with the headless `vertical_slice` loopback test, zero-allocation checks and single-PC two-instance smoke (functional only); only the 2-PC LAN/Windows 7 environment remains (`F-13e-2` on `13e`) |
+| 2-PC LAN / Windows 7 client for V-01 evidence | `13e`, and through it `13g`, `15` | **OPEN** (F-13e-2): a real 2-PC LAN with a Windows 7 SP1 x64 client (or VM) is required for the manual `13e` validation; no agent can produce that evidence |
 | Game implementation beyond the migration (former "Phase H") | Phases 2–4 | **Resolved**: authorised by the user 2026-12-08 (`D-49`); phases 2–4 open, first unit `6b` |
 
 > Task, phase and project closing criteria: `tareas/00_ORDEN_IMPLEMENTACION.md` §6.

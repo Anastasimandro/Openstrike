@@ -286,6 +286,31 @@ impl<const N: usize> Input<N> {
     }
 }
 
+/// Active session handed off from the menu to the match loop (`13e-1`).
+// The session structs are moved once per match, never per frame; keeping them
+// inline avoids boxing the socket owners during the hand-off.
+#[allow(clippy::large_enum_variant)]
+pub enum MatchHandoff {
+    /// Host session accepted its first remote player.
+    Host {
+        /// Bound listening host.
+        host: HostSession,
+        /// Host player name shown in the menu.
+        player_name: FixedStr<MP_NAME_MAX>,
+        /// Map path typed in the Create page.
+        map: FixedStr<MP_MAP_MAX>,
+    },
+    /// Client session accepted by the host.
+    Client {
+        /// Connected client session.
+        client: ClientSession,
+        /// Player slot assigned by the host.
+        slot: u8,
+        /// Map path opened by the menu.
+        map: FixedStr<MP_MAP_MAX>,
+    },
+}
+
 /// State of the multiplayer menu, including the active host or client session.
 pub struct MultiplayerScreen {
     open: bool,
@@ -294,6 +319,7 @@ pub struct MultiplayerScreen {
     create_name: Input<MP_NAME_MAX>,
     create_port: Input<MP_PORT_MAX>,
     create_map: Input<MP_MAP_MAX>,
+    join_map: Input<MP_MAP_MAX>,
     join_addr: Input<MP_ADDR_MAX>,
     join_port: Input<MP_PORT_MAX>,
     join_token: Input<MP_TOKEN_HEX_LEN>,
@@ -320,6 +346,7 @@ impl MultiplayerScreen {
             create_name: Input::new(),
             create_port: Input::new(),
             create_map: Input::new(),
+            join_map: Input::new(),
             join_addr: Input::new(),
             join_port: Input::new(),
             join_token: Input::new(),
@@ -350,6 +377,7 @@ impl MultiplayerScreen {
         self.create_name.set(player_name);
         set_u16(&mut self.create_port.text, port);
         self.create_map.set(map);
+        self.join_map.set(map);
         self.join_name.set(player_name);
         set_u16(&mut self.join_port.text, port);
         if last_ip.is_empty() {
@@ -415,6 +443,43 @@ impl MultiplayerScreen {
     #[must_use]
     pub fn host_endpoint(&self) -> (&str, u16) {
         (self.host_ip.as_str(), self.host_port)
+    }
+
+    /// Takes the accepted session out of the menu for the match loop.
+    ///
+    /// Returns `None` until the host has an accepted remote player or the
+    /// client handshake is `Accepted`. The screen closes and clears the token
+    /// display; the session socket is moved, never dropped.
+    pub fn take_handoff(&mut self) -> Option<MatchHandoff> {
+        if !self.open {
+            return None;
+        }
+        let host_ready = self
+            .host
+            .as_ref()
+            .is_some_and(|host| host.player_count() > 0);
+        if host_ready {
+            let host = self.host.take()?;
+            let player_name = self.create_name.text;
+            let map = self.create_map.text;
+            self.close();
+            return Some(MatchHandoff::Host {
+                host,
+                player_name,
+                map,
+            });
+        }
+        let slot = match self.client.as_ref().map(ClientSession::state) {
+            Some(ClientState::Accepted { slot, .. }) => Some(slot),
+            _ => None,
+        };
+        if let Some(slot) = slot {
+            let client = self.client.take()?;
+            let map = self.join_map.text;
+            self.close();
+            return Some(MatchHandoff::Client { client, slot, map });
+        }
+        None
     }
 
     /// Handles Escape: closes on Choose, cancels the session and returns to
@@ -1220,6 +1285,9 @@ mod tests {
     use std::thread;
     use std::time::Duration;
 
+    use openstrike_core::map::Map;
+    use openstrike_net::match_loop::{default_client_spawn, ClientMatch, HostMatch};
+
     use super::*;
 
     fn clear_field(screen: &mut MultiplayerScreen, index: usize) {
@@ -1505,6 +1573,95 @@ mod tests {
                 if let Some(line) = log.line(index) {
                     assert!(!line.contains(&token), "log leaked the token: {line}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn accepted_sessions_hand_off_to_the_match_loop_and_clear_the_token() {
+        let map_path = "assets/maps/sala_prueba.json";
+        let mut host = MultiplayerScreen::new();
+        host.open("Host", 27015, "", map_path);
+        host.activate();
+        assert!(host.start_host(0));
+        let port = host.host_endpoint().1;
+        let token = host.token_hex().to_string();
+
+        let mut client = MultiplayerScreen::new();
+        client.open("Client", 27015, "127.0.0.1", map_path);
+        client.focus = 1;
+        client.activate();
+        set_field(&mut client, 0, "127.0.0.1");
+        set_field(&mut client, 1, &port.to_string());
+        set_field(&mut client, 2, &token);
+        set_field(&mut client, 3, "Client");
+        client.focus = 4;
+        client.activate();
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            host.service();
+            client.service();
+            if host.take_handoff_ready() && client.take_handoff_ready() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "no connection: host {:?}, client {:?}",
+                host.state(),
+                client.state()
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
+        let host_handoff = host.take_handoff().expect("host handoff");
+        assert!(!host.is_open());
+        assert_eq!(host.token_hex(), "");
+        let client_handoff = client.take_handoff().expect("client handoff");
+        assert!(!client.is_open());
+        assert_eq!(client.token_hex(), "");
+
+        let map = Map::from_json_bytes(include_bytes!("../../../../assets/maps/sala_prueba.json"))
+            .expect("the test room must load");
+        match host_handoff {
+            MatchHandoff::Host {
+                host: session,
+                player_name,
+                map: handoff_map,
+            } => {
+                assert_eq!(player_name.as_str(), "Host");
+                assert_eq!(handoff_map.as_str(), map_path);
+                let host_match =
+                    HostMatch::from_host(session, &map, player_name.as_str()).expect("host match");
+                assert_eq!(host_match.player_count(), 2);
+                assert!(host_match.player(0).is_some());
+                assert!(host_match.player(1).is_some());
+            }
+            MatchHandoff::Client { .. } => panic!("expected the host handoff"),
+        }
+        match client_handoff {
+            MatchHandoff::Client {
+                client: session,
+                slot,
+                map: handoff_map,
+            } => {
+                assert_eq!(handoff_map.as_str(), map_path);
+                let client_match = ClientMatch::from_session(session, default_client_spawn(&map));
+                assert_eq!(client_match.slot(), Some(slot));
+                assert!(matches!(client_match.state(), ClientState::Accepted { .. }));
+            }
+            MatchHandoff::Host { .. } => panic!("expected the client handoff"),
+        }
+    }
+
+    /// Test helper: whether [`MultiplayerScreen::take_handoff`] has a session.
+    impl MultiplayerScreen {
+        fn take_handoff_ready(&self) -> bool {
+            match (&self.state, self.host.as_ref(), self.client.as_ref()) {
+                (ConnectionState::Connected { .. }, Some(host), _) => host.player_count() > 0,
+                (ConnectionState::Connected { .. }, _, Some(client)) => {
+                    matches!(client.state(), ClientState::Accepted { .. })
+                }
+                _ => false,
             }
         }
     }

@@ -67,16 +67,23 @@ use openstrike::platform::gl;
 use openstrike::platform::window::Window;
 use openstrike::renderer::debug_panel;
 use openstrike::renderer::hud::Hud;
+use openstrike::renderer::remote::{RemoteLayer, RemotePlaceholder, MAX_REMOTE_PLACEHOLDERS};
 use openstrike::renderer::{Camera, Renderer};
 use openstrike::telemetry::{FrameSample, Telemetry, TelemetryConfig};
 use openstrike_core::hud_state::HudState;
 use openstrike_core::map::Map;
 use openstrike_core::math::{cos_deg, sin_deg, Vec3};
+use openstrike_core::net::client_input::LocalInput;
+use openstrike_core::net::protocol::{
+    INPUT_FLAG_CROUCH, INPUT_FLAG_FIRE, INPUT_FLAG_JUMP, INPUT_FLAG_RELOAD, INPUT_FLAG_WALK,
+};
 use openstrike_core::physics::{Broadphase, PhysInput, PhysPlayer};
 use openstrike_core::settings::{Action, Key as BoundKey, Settings, SETTINGS_PATH};
 use openstrike_core::types::{TICK_DT, TICK_RATE};
 use openstrike_core::weapons::inventory::{Inventory, Slot};
 use openstrike_core::weapons::WeaponId;
+use openstrike_net::match_loop::{self, ClientMatch, HostMatch, TICK_US};
+use openstrike_net::ClientState;
 
 // The UI modules live in `src/ui/`. The binary crate owns them with path
 // attributes, so the library root stays untouched.
@@ -255,6 +262,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // sessions are polled once per frame without blocking the renderer.
     let mut multiplayer = multiplayer_screen::MultiplayerScreen::new();
     let mut game: Option<Simulation> = None;
+    let mut net_host: Option<HostMatch> = None;
+    let mut net_client: Option<ClientMatch> = None;
+    let mut net_clock = Instant::now();
+    let mut net_summary_enabled = false;
+    let mut net_summary_clock = Instant::now();
+    let mut remote_layer = RemoteLayer::new();
     let mut input = InputState::default();
     let mut look = Look::default();
     let mut clock = Clock::new();
@@ -388,6 +401,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     ..
                 } if app_state.is_game() && !settings_screen.is_open() => telemetry.cycle_mode(),
                 Event::KeyDown {
+                    keycode: Some(Keycode::F2),
+                    repeat: false,
+                    ..
+                } if app_state.is_game() && !settings_screen.is_open() => {
+                    net_summary_enabled = !net_summary_enabled;
+                    net_summary_clock = Instant::now();
+                    log::info!(
+                        "net: summary log {}",
+                        if net_summary_enabled { "on" } else { "off" }
+                    );
+                }
+                Event::KeyDown {
                     keycode: Some(key),
                     repeat,
                     ..
@@ -401,6 +426,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             repeat,
                         );
                     } else if app_state.is_game() {
+                        if key == Keycode::R {
+                            input.request_reload();
+                        }
                         input.set_key(key, true, &settings.keys);
                     } else if app_state.is_menu() && multiplayer.is_open() {
                         handle_multiplayer_key(&mut multiplayer, key, repeat);
@@ -452,6 +480,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             leave_match = outcome == settings_screen::SettingsClick::MainMenu;
                             window.set_relative_mouse(app_state.is_game() && !leave_match);
                         }
+                    } else if app_state.is_game() && !settings_screen.is_open() {
+                        input.fire_held = true;
                     } else if app_state.is_menu() && multiplayer.is_open() {
                         match multiplayer.click(width, height, x, y) {
                             multiplayer_screen::MultiplayerClick::Paste => {
@@ -476,7 +506,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Event::MouseButtonUp {
                     mouse_btn: MouseButton::Left,
                     ..
-                } => settings_screen.release(),
+                } => {
+                    settings_screen.release();
+                    input.fire_held = false;
+                }
                 Event::MouseWheel { y, .. } => {
                     if !settings_screen.is_open() && app_state.is_game() {
                         input.add_wheel(y);
@@ -500,9 +533,51 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
 
+        // `13e-1`: service the active match socket once per frame, outside the
+        // 64 Hz tick and before any simulation step. The token is never logged.
+        if app_state.is_game() && (net_host.is_some() || net_client.is_some()) {
+            let now = elapsed_ms(&net_clock);
+            if let Some(simulation) = game.as_ref() {
+                if let Some(host) = net_host.as_mut() {
+                    if let Err(error) = host.service(now, &simulation.map) {
+                        log::warn!("match: host network error: {error}");
+                        leave_match = true;
+                    }
+                }
+                if let Some(client) = net_client.as_mut() {
+                    if let Err(error) = client.service(now, &simulation.map, &simulation.broadphase)
+                    {
+                        log::warn!("match: client network error: {error}");
+                        leave_match = true;
+                    }
+                }
+            }
+            if let Some(client) = net_client.as_ref() {
+                if matches!(
+                    client.state(),
+                    ClientState::Disconnected
+                        | ClientState::Rejected { .. }
+                        | ClientState::TimedOut
+                ) {
+                    log::info!("match: host closed the connection; returning to menu");
+                    leave_match = true;
+                }
+            }
+        }
+
         if leave_match {
             // `12a`: back to the menu (Backspace or MAIN MENU), dropping the
             // game world and putting the light scene back in the renderer.
+            if let Some(client) = net_client.as_mut() {
+                let now = elapsed_ms(&net_clock);
+                let _ = client.disconnect(now);
+                log::info!("match: client session closed (slot {:?})", client.slot());
+            }
+            if net_host.is_some() {
+                log::info!("match: host session closed");
+            }
+            net_host = None;
+            net_client = None;
             let _ = app_state.apply(state::StateEvent::ReturnToMenu);
             game = None;
             renderer.load_map(&menu_map)?;
@@ -585,6 +660,45 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             if !host_ip.is_empty() {
                 log_host_endpoint_once(host_ip, host_port);
             }
+            // `13e-1`: when the handshake is accepted, hand the session to the
+            // match loop and enter `Game` on the same map.
+            if let Some(handoff) = multiplayer.take_handoff() {
+                match start_network_match(handoff, &mut renderer) {
+                    Ok((simulation, host, client)) => {
+                        let _ = app_state.apply(state::StateEvent::StartGame);
+                        log::info!(
+                            "state menu -> game: map '{}', {} vertices, {} faces, {} batches (multiplayer {})",
+                            simulation.map.name.as_str(),
+                            simulation.map.vertex_count,
+                            simulation.map.face_count,
+                            renderer.batch_count(),
+                            if host.is_some() { "host" } else { "client" }
+                        );
+                        previous_eye = simulation.eye();
+                        game = Some(simulation);
+                        net_host = host;
+                        net_client = client;
+                        net_clock = Instant::now();
+                        net_summary_clock = Instant::now();
+                        input.release_all();
+                        look = Look::default();
+                        clock = Clock::new();
+                        inventory = starting_loadout();
+                        hud_state = HudState::stub();
+                        inventory.write_hud(&mut hud_state);
+                        if let Some(host) = net_host.as_ref() {
+                            host.write_local_hud(&mut hud_state);
+                        }
+                        if let Some(client) = net_client.as_ref() {
+                            client.write_local_hud(&mut hud_state);
+                        }
+                        window.set_relative_mouse(true);
+                    }
+                    Err(error) => {
+                        log::warn!("match: hand-off failed: {error}");
+                    }
+                }
+            }
         }
 
         let raw_ticks = clock.advance();
@@ -610,28 +724,100 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         telemetry.refresh();
         if let Some(simulation) = game.as_mut() {
-            for _ in 0..ticks {
-                // The eye the previous tick left, for the interpolation below.
-                previous_eye = simulation.eye();
-                simulation.tick(&mut input, look);
-                // The inventory of `8d`: a slot key or one notch of the wheel asks
-                // for a switch, then the state machine counts the transition down.
-                if let Some(slot) = input.take_slot_request() {
-                    let _ = inventory.request_switch(slot);
+            if let Some(host) = net_host.as_mut() {
+                // `13e-1` host loop: the local slot uses the same physics, the
+                // remote slots use `InputQueues`; snapshots leave at 20 Hz.
+                for _ in 0..ticks {
+                    previous_eye = host.local_player().map_or(previous_eye, eye_of);
+                    let reload = input.take_reload_edge();
+                    let sample = local_input_sample(&input, look, reload);
+                    let slot_request = input.take_slot_request();
+                    let notches = input.take_wheel();
+                    host.tick(
+                        &simulation.map,
+                        &simulation.broadphase,
+                        elapsed_ms(&net_clock),
+                        sample,
+                    );
+                    if input.fire_held {
+                        let _ = host.local_fire(&simulation.map);
+                    }
+                    if reload {
+                        let _ = host.local_reload(&simulation.map);
+                    }
+                    if let Some(slot) = slot_request {
+                        let _ = host.local_switch(&simulation.map, slot);
+                    }
+                    if notches != 0 {
+                        let _ = host.local_cycle(&simulation.map, notches < 0);
+                    }
+                    input.clear_jump_edge();
+                    host.write_local_hud(&mut hud_state);
+                    let speed = host.local_player().as_ref().map_or(0.0, horizontal_speed);
+                    hud_state.tick(speed, input.fire_held);
                 }
-                let notches = input.take_wheel();
-                if notches != 0 {
-                    let _ = inventory.cycle(notches < 0);
+            } else if let Some(client) = net_client.as_mut() {
+                // `13e-1` client loop: predict every 64 Hz tick, send input at
+                // 30 Hz and queue reliable actions on channel 0.
+                for _ in 0..ticks {
+                    previous_eye = eye_of(client.local_player());
+                    let reload = input.take_reload_edge();
+                    let sample = local_input_sample(&input, look, reload);
+                    let slot_request = input.take_slot_request();
+                    let notches = input.take_wheel();
+                    if input.fire_held {
+                        let _ = client.request_fire();
+                    }
+                    if reload {
+                        let _ = client.request_reload();
+                    }
+                    if let Some(slot) = slot_request {
+                        let _ = client.request_switch(slot);
+                    }
+                    if notches != 0 {
+                        let _ = client.request_cycle(notches < 0);
+                    }
+                    client.tick(&simulation.map, &simulation.broadphase, TICK_US, sample);
+                    input.clear_jump_edge();
+                    client.write_local_hud(&mut hud_state);
+                    let speed = horizontal_speed(&client.local_player());
+                    hud_state.tick(speed, input.fire_held);
                 }
-                inventory.tick();
-                // The HUD reads the confirmed state: the crouch flag is the one the
-                // physics produced (`M-6`, `M-9`) and the weapon and the ammo are
-                // the ones of the inventory. Nothing is shooting yet (`8b-1`), so
-                // the crosshair only follows the movement.
-                hud_state.crouched = simulation.player.crouched;
-                hud_state.tick(simulation.horizontal_speed(), false);
-                inventory.write_hud(&mut hud_state);
+            } else {
+                for _ in 0..ticks {
+                    // The eye the previous tick left, for the interpolation below.
+                    previous_eye = simulation.eye();
+                    simulation.tick(&mut input, look);
+                    // The inventory of `8d`: a slot key or one notch of the wheel asks
+                    // for a switch, then the state machine counts the transition down.
+                    if let Some(slot) = input.take_slot_request() {
+                        let _ = inventory.request_switch(slot);
+                    }
+                    let notches = input.take_wheel();
+                    if notches != 0 {
+                        let _ = inventory.cycle(notches < 0);
+                    }
+                    inventory.tick();
+                    // The HUD reads the confirmed state: the crouch flag is the one the
+                    // physics produced (`M-6`, `M-9`) and the weapon and the ammo are
+                    // the ones of the inventory. Nothing is shooting yet (`8b-1`), so
+                    // the crosshair only follows the movement.
+                    hud_state.crouched = simulation.player.crouched;
+                    hud_state.tick(simulation.horizontal_speed(), false);
+                    inventory.write_hud(&mut hud_state);
+                }
             }
+        }
+
+        // `13e-1`: switchable once-per-second network/correction summary, in the
+        // frame loop only (never from the 64 Hz tick, D-40) and off by default.
+        if net_summary_enabled
+            && app_state.is_game()
+            && (net_host.is_some() || net_client.is_some())
+            && net_summary_clock.elapsed() >= Duration::from_secs(1)
+        {
+            net_summary_clock = Instant::now();
+            log_network_summary(net_host.as_ref(), net_client.as_ref());
         }
 
         let submit_start = Instant::now();
@@ -652,14 +838,67 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             state::AppState::Game => {
                 if let Some(simulation) = game.as_ref() {
+                    let current_eye = net_host.as_ref().map_or_else(
+                        || {
+                            net_client.as_ref().map_or_else(
+                                || simulation.eye(),
+                                |client| eye_of(client.local_player()),
+                            )
+                        },
+                        |host| host.local_player().map_or(previous_eye, eye_of),
+                    );
                     // The world advances in whole ticks of 15.625 ms but a frame
                     // lands anywhere between two of them, so the camera is drawn
                     // that fraction of the way from the previous tick to the
                     // current one. Without it the picture moves in 64 Hz steps
                     // and judders on any other refresh rate.
-                    let eye = interpolate(previous_eye, simulation.eye(), clock.alpha());
+                    let eye = interpolate(previous_eye, current_eye, clock.alpha());
                     let camera = Camera::new(eye, look.yaw, look.pitch);
                     renderer.draw_frame(&camera, clock.alpha());
+                    if net_host.is_some() || net_client.is_some() {
+                        let mut placeholders =
+                            [RemotePlaceholder::default(); MAX_REMOTE_PLACEHOLDERS];
+                        let mut count = 0_usize;
+                        if let Some(host) = net_host.as_ref() {
+                            for slot in 1_u8..10 {
+                                if count >= MAX_REMOTE_PLACEHOLDERS {
+                                    break;
+                                }
+                                if let Some(snapshot) = host.remote_snapshot(slot) {
+                                    placeholders[count] = RemotePlaceholder {
+                                        slot,
+                                        pos: snapshot.pos,
+                                        yaw: snapshot.yaw,
+                                        pitch: snapshot.pitch,
+                                        alive: snapshot.alive,
+                                        unstable: host.remote_unstable(slot),
+                                    };
+                                    count += 1;
+                                }
+                            }
+                        } else if let Some(client) = net_client.as_ref() {
+                            for slot in 0_u8..10 {
+                                if count >= MAX_REMOTE_PLACEHOLDERS {
+                                    break;
+                                }
+                                if client.slot() == Some(slot) {
+                                    continue;
+                                }
+                                if let Some(snapshot) = client.remote_snapshot(slot) {
+                                    placeholders[count] = RemotePlaceholder {
+                                        slot,
+                                        pos: snapshot.pos,
+                                        yaw: snapshot.yaw,
+                                        pitch: snapshot.pitch,
+                                        alive: snapshot.alive,
+                                        unstable: client.remote_unstable(slot),
+                                    };
+                                    count += 1;
+                                }
+                            }
+                        }
+                        let _ = remote_layer.draw(&mut renderer, &camera, &placeholders[..count]);
+                    }
                     hud.draw(&mut renderer, &hud_state);
                     settings_screen.draw(&mut renderer, &settings);
                     debug_panel::draw(&mut renderer, &telemetry);
@@ -1064,6 +1303,175 @@ fn load_simulation(path: &str) -> Result<Simulation, Box<dyn std::error::Error>>
     Ok(Simulation::new(map, broadphase, spawn))
 }
 
+/// Milliseconds since `start`, saturating at `u64::MAX`.
+fn elapsed_ms(start: &Instant) -> u64 {
+    u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+/// Eye position of a player: feet plus `view_height`.
+fn eye_of(player: PhysPlayer) -> Vec3 {
+    Vec3::new(
+        player.pos.x,
+        player.pos.y + player.view_height(),
+        player.pos.z,
+    )
+}
+
+/// Horizontal speed of a player in units per second, for the HUD crosshair.
+fn horizontal_speed(player: &PhysPlayer) -> f32 {
+    let velocity = player.vel;
+    Vec3::new(velocity.x, 0.0, velocity.z).length()
+}
+
+/// Captures the local input sample of one 64 Hz tick.
+fn local_input_sample(input: &InputState, look: Look, reload: bool) -> LocalInput {
+    let wish = look.wish(input);
+    let mut flags = 0_u8;
+    if input.jump_held {
+        flags |= INPUT_FLAG_JUMP;
+    }
+    if input.crouch {
+        flags |= INPUT_FLAG_CROUCH;
+    }
+    if input.walk {
+        flags |= INPUT_FLAG_WALK;
+    }
+    if input.fire_held {
+        flags |= INPUT_FLAG_FIRE;
+    }
+    if reload {
+        flags |= INPUT_FLAG_RELOAD;
+    }
+    LocalInput {
+        wish_x: wish.x,
+        wish_z: wish.z,
+        yaw_degrees: look.yaw,
+        pitch_degrees: look.pitch,
+        flags,
+    }
+}
+
+/// Loaded match world plus the optional host or client runtime.
+type StartedMatch = (Simulation, Option<HostMatch>, Option<ClientMatch>);
+
+/// Hands the accepted menu session to the match loop and loads its map.
+// The hand-off runs once per match; the large match states live in the caller
+// for the whole match and are never created in the frame or tick path.
+#[allow(clippy::large_stack_frames)]
+fn start_network_match(
+    handoff: multiplayer_screen::MatchHandoff,
+    renderer: &mut Renderer,
+) -> Result<StartedMatch, Box<dyn std::error::Error>> {
+    let map_path = match &handoff {
+        multiplayer_screen::MatchHandoff::Host { map, .. }
+        | multiplayer_screen::MatchHandoff::Client { map, .. } => map.as_str(),
+    };
+    let simulation = load_simulation(map_path)?;
+    renderer.load_map(&simulation.map)?;
+    match handoff {
+        multiplayer_screen::MatchHandoff::Host {
+            host, player_name, ..
+        } => {
+            let host = HostMatch::from_host(host, &simulation.map, player_name.as_str())?;
+            Ok((simulation, Some(host), None))
+        }
+        multiplayer_screen::MatchHandoff::Client { client, slot, .. } => {
+            log::info!("match: client accepted in slot {slot}");
+            let spawn = match_loop::default_client_spawn(&simulation.map);
+            let client = ClientMatch::from_session(client, spawn);
+            Ok((simulation, None, Some(client)))
+        }
+    }
+}
+
+/// Emits one token-free network/correction summary line from the frame loop.
+fn log_network_summary(host: Option<&HostMatch>, client: Option<&ClientMatch>) {
+    let mut line = StackText::<320>::new();
+    if let Some(host) = host {
+        let stats = host.stats();
+        let mut input_drops = 0_u32;
+        let mut starved = 0_u32;
+        let mut accepted = 0_u32;
+        let mut rejected = 0_u32;
+        let mut unstable = 0_u32;
+        for slot in 1_u8..10 {
+            if let Some(counters) = host.input_counters(slot) {
+                input_drops = input_drops
+                    .saturating_add(counters.malformed)
+                    .saturating_add(counters.invalid)
+                    .saturating_add(counters.duplicate)
+                    .saturating_add(counters.late)
+                    .saturating_add(counters.far_ahead)
+                    .saturating_add(counters.rate_limited)
+                    .saturating_add(counters.queue_full);
+                starved = starved.saturating_add(counters.starved);
+            }
+            if let Some(counters) = host.validation_counters(slot) {
+                accepted = accepted.saturating_add(counters.accepted);
+                rejected = rejected.saturating_add(counters.rejected);
+            }
+            if host.remote_unstable(slot) {
+                unstable = unstable.saturating_add(1);
+            }
+        }
+        let _ = write!(
+            line,
+            "net host tick={} players={} sent={} {}B/s recv={} {}B/s drop={}/{} hs_drop={} in_drop={} starved={} accept={} reject={} reasons={} unstable={}",
+            host.host_tick(),
+            host.player_count(),
+            stats.packets_sent,
+            stats.bytes_per_second_sent,
+            stats.packets_received,
+            stats.bytes_per_second_received,
+            stats.discarded_size,
+            stats.discarded_type,
+            host.host_session().counters().discarded,
+            input_drops,
+            starved,
+            accepted,
+            rejected,
+            host.reason_log().len(),
+            unstable
+        );
+    } else if let Some(client) = client {
+        let stats = client.stats();
+        let reconcile = client.reconcile_counters();
+        let events = client.event_counters().unwrap_or_default();
+        let mut unstable = 0_u32;
+        for slot in 0_u8..10 {
+            if client.slot() != Some(slot) && client.remote_unstable(slot) {
+                unstable = unstable.saturating_add(1);
+            }
+        }
+        let _ = write!(
+            line,
+            "net client tick={} slot={:?} sent={} {}B/s recv={} {}B/s drop={}/{} snaps={} disc={} corr={} snaps_n={} mean={:.2} max={:.2} echo={} remote={} ev_acc={} ev_drop={} unstable={}",
+            client.local_tick(),
+            client.slot(),
+            stats.packets_sent,
+            stats.bytes_per_second_sent,
+            stats.packets_received,
+            stats.bytes_per_second_received,
+            stats.discarded_size,
+            stats.discarded_type,
+            client.snapshots_received(),
+            client.snapshots_discarded(),
+            reconcile.corrections,
+            reconcile.snaps,
+            reconcile.mean_error,
+            reconcile.max_error,
+            client.events_received(),
+            client.remote_events_received(),
+            events.accepted,
+            client.events_discarded() + events.malformed + events.wrong_length,
+            unstable
+        );
+    }
+    if !line.as_str().is_empty() {
+        log::info!("{}", line.as_str());
+    }
+}
+
 /// The player plus the world it moves in: what a tick and a frame need.
 struct Simulation {
     map: Box<Map>,
@@ -1138,6 +1546,8 @@ struct InputState {
     walk: bool,
     jump_held: bool,
     jump_edge: bool,
+    fire_held: bool,
+    reload_edge: bool,
     mouse_dx: f32,
     mouse_dy: f32,
     /// Slot keys 1–5 pressed since the last tick, in key order (`8d`).
@@ -1232,6 +1642,18 @@ impl InputState {
     /// Clears the jump edge once its tick has consumed it.
     fn clear_jump_edge(&mut self) {
         self.jump_edge = false;
+    }
+
+    /// Raises the reload edge on the R key press.
+    fn request_reload(&mut self) {
+        self.reload_edge = true;
+    }
+
+    /// Takes the reload edge of this tick and clears it.
+    fn take_reload_edge(&mut self) -> bool {
+        let edge = self.reload_edge;
+        self.reload_edge = false;
+        edge
     }
 }
 

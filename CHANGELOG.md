@@ -1,5 +1,35 @@
 # CHANGELOG
 
+## [0.0.64] — 2026-12-24
+- `13e-1`: app network loop wiring (host and client). New
+  `net/src/match_loop.rs`: fixed-array `HostMatch` (handshake poll, `SessionGlue`
+  joins/leaves and announcements, `InputQueues` + per-slot `PhysPlayer` physics,
+  20 Hz `SnapshotScheduler`/`build_snapshot`/`SnapshotHistory`, `Validator` +
+  `EventWindows` over channel-0 `PKT_EVENTO`, accepted event broadcast,
+  `Correction::NextSnapshot` by immediate snapshot, `ReasonLog`/counters exposed)
+  and `ClientMatch` (`ClientInput` 30 Hz, `Prediction`/`Reconciler` at 64 Hz,
+  `RemotePlayer` per remote slot, `EventSeq`/`EventWindows` and fixed sent-event
+  echo matching for accepted local events, counters and `NetStats`).
+  `HostSession`/`ClientSession` gained the minimal match poll/send/flush/stats
+  surface (`MatchPacket`, `poll_match`) with the existing `service` path intact
+  and `SessionGlue::from_host`/`sync_match` for hand-off. App: `MultiplayerScreen`
+  hands off accepted host/client sessions (`MatchHandoff`) and clears the token;
+  `main.rs` enters `Game` on the same map, runs the host/client frame service
+  outside the 64 Hz tick, preserves offline `Play`, wires fire/reload/switch
+  through the existing core APIs/event path, writes the HUD from the
+  predicted/reconciled or authoritative state, handles Backspace/disconnect
+  cleanly, and adds an off-by-default once-per-second token-free summary log
+  (F2). New `renderer/remote.rs` draws fixed world-space placeholders (one shape
+  batch, no texture/new GL object, zero allocations) at the latest remote pose.
+  Tests: new `net/tests/vertical_slice.rs` headless loopback over `127.0.0.1`
+  proving connect, match, movement/jump, 30 Hz input, 20 Hz snapshots,
+  prediction/reconciliation within 1.0 u, no wall crossing, remote state,
+  accepted/rejected events, HUD coherence, leave/disconnect and zero-allocation
+  deterministic steps; new `multiplayer_screen.rs` hand-off test; `gl_smoke.rs`
+  extended with remote placeholder draw-call/allocation/no-GL-object checks and
+  two unit tests in `renderer/remote.rs`. No value of `06`, invariant, tick
+  rate, frequency or wire format moved; no dependency added.
+
 ## [0.0.63] — 2026-12-23
 - `14a`: remote state. New `core/src/net/remote.rs`: `RemotePlayer` keeps a
   fixed ring of 3 `RemoteSnapshot` entries (`server_tick`, `pos`, `vel`, `yaw`,

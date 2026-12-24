@@ -50,6 +50,7 @@ use std::path::PathBuf;
 
 use openstrike::platform::{gl, window::Window};
 use openstrike::renderer::draw2d::Quad;
+use openstrike::renderer::remote::{RemoteLayer, RemotePlaceholder};
 use openstrike::renderer::{
     hud::{Hud, HudLayout},
     radar::{self, KillFeedLayout, RadarLayout},
@@ -220,6 +221,43 @@ fn the_test_room_draws_without_leaks_or_allocations() {
     assert!(
         draw_calls <= TEST_ROOM_DRAW_CALL_BUDGET,
         "{draw_calls} draw calls exceed the {TEST_ROOM_DRAW_CALL_BUDGET} budget"
+    );
+
+    // ---- 13e-1: fixed remote-player placeholder ---------------------------
+    let mut remote_layer = RemoteLayer::new();
+    let placeholder = RemotePlaceholder {
+        slot: 1,
+        pos: Vec3::new(0.0, 0.0, -100.0),
+        yaw: 0,
+        pitch: 0,
+        alive: true,
+        unstable: false,
+    };
+    let placeholders = [placeholder];
+    renderer.draw_frame(&camera, 0.0);
+    let objects_before = gl::live_objects();
+    let calls = remote_layer.draw(&mut renderer, &camera, &placeholders);
+    assert!(
+        calls <= 1,
+        "the remote placeholder must cost at most one draw call"
+    );
+    assert_eq!(remote_layer.quads(), 2, "one body and one facing marker");
+    assert!(renderer.draw_calls() <= DRAW_CALL_BUDGET);
+    assert_eq!(
+        gl::live_objects(),
+        objects_before,
+        "the remote placeholder must not create a GL object or texture"
+    );
+    // Steady placeholder frames allocate nothing (counting allocator).
+    let allocations = counting_alloc::measure_allocations(|| {
+        for _ in 0..30 {
+            renderer.draw_frame(&camera, 0.0);
+            let _ = remote_layer.draw(&mut renderer, &camera, &placeholders);
+        }
+    });
+    assert_eq!(
+        allocations, 0,
+        "steady remote placeholder frames made {allocations} heap allocation(s)"
     );
 
     // ---- 7a-1: TTF text ---------------------------------------------------

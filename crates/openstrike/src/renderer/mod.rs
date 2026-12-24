@@ -45,6 +45,7 @@ pub mod draw2d;
 pub mod effects;
 pub mod hud;
 pub mod radar;
+pub mod remote;
 pub mod text;
 pub mod textures;
 

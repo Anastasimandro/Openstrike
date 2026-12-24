@@ -2,6 +2,40 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.36] — 2026-12-24
+- `13e-1` recorded as done (repo `0.0.64`): board row ✅ with its note and the §10
+  block table update (the in-game wiring blocker is resolved; `13e` remains ⛔ only on
+  `F-13e-2`, the real 2-PC LAN / Windows 7 environment). New `net/src/match_loop.rs`
+  host/client runtimes over the existing core net and physics APIs, minimal
+  `HostSession`/`ClientSession` raw poll/send/flush surface and `SessionGlue::from_host`
+  hand-off, app `MultiplayerScreen` hand-off + `main.rs` match loops/actions/HUD/
+  disconnect/summary log, new `renderer/remote.rs` fixed placeholders, new
+  `net/tests/vertical_slice.rs` loopback and zero-allocation tests, app hand-off test,
+  `gl_smoke.rs` placeholder checks, and implementation notes in `multiplayer/02–04` and
+  `03_CODIGO_MAP.md`. No value of `06`, invariant, tick rate, frequency or wire format
+  moved; no dependency added; `08_HIPOTESIS_PRUEBAS.md` unchanged (loopback smoke is
+  functional evidence only, never a real measurement).
+
+## [3.10.35] — 2026-12-23
+- New task `13e-1` (app network loop wiring, host and client) created from finding
+  `F-13e-1` of blocked `13e`: card `tareas/fase3/13e-1_app_network_loop.md` with the 15
+  sections; board row ⬜ (all deps ✅) and `13e` now also depends on it; inventory
+  arithmetic updated to 86 executable / 102 total (phase 3: 19); `00_ORDEN_IMPLEMENTACION.md`
+  wave 8 / count / critical path updated; `§10` blocks table splits the wiring block
+  (tracked as `13e-1`) from the 2-PC LAN/Windows 7 environment block (`F-13e-2`, still
+  OPEN on `13e`). No code, tests, repo version or value of `06`, invariant, tick rate or
+  frequency changed.
+
+## [3.10.34] — 2026-12-23
+- `13e` recorded as blocked (env + wiring): board row ⛔ with its note; the real 2-PC LAN
+  / Windows 7 client environment is absent and code inspection shows the app has
+  handshake-only multiplayer with no in-game network loop (`main.rs` Game state ticks
+  locally; `MultiplayerScreen` sessions are private; no input/snapshot/prediction/
+  validation/remote-player or `net-stats` wiring; app/net files outside §7). V-01 not
+  measured (no invented data); `08_HIPOTESIS_PRUEBAS.md` §7 updated; §10 blocks table
+  gained the wiring + LAN row; Result and findings F-13e-1/2/3 in the card. No code,
+  tests, repo version or value of `06`, invariant, tick rate or frequency changed.
+
 ## [3.10.33] — 2026-12-23
 - `14a` recorded as done (repo `0.0.63`): board row ✅ with its note (remote state:
   fixed 3-snapshot ring, tick-ordered insertion with wrap-safe `u32` comparison,

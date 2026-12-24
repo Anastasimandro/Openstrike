@@ -26,6 +26,7 @@
 #![forbid(unsafe_code)]
 
 pub mod handshake;
+pub mod match_loop;
 pub mod session_glue;
 #[cfg(feature = "net-stats")]
 pub mod stats;
@@ -33,8 +34,13 @@ pub mod transport;
 
 pub use handshake::{
     ClientSession, ClientState, ConnectionLog, HandshakeCounters, HandshakeError, HostSession,
-    RemotePlayer, CONNECT_TIMEOUT_MS, DISCONNECT_TIMEOUT_MS, HANDSHAKE_TIMEOUT_MS, HOST_SLOT,
-    LOG_CAPACITY, LOG_LINE_MAX, REMOTE_PLAYER_SLOTS, TRANSIENT_PEER_SLOTS,
+    MatchPacket, RemotePlayer, CONNECT_TIMEOUT_MS, DISCONNECT_TIMEOUT_MS, HANDSHAKE_TIMEOUT_MS,
+    HOST_SLOT, LOG_CAPACITY, LOG_LINE_MAX, MATCH_PACKET_MAX, REMOTE_PLAYER_SLOTS,
+    TRANSIENT_PEER_SLOTS,
+};
+pub use match_loop::{
+    cycle_target, default_client_spawn, input_cmd_from_local, starting_loadout, ClientMatch,
+    HostMatch, MatchError, SENT_EVENT_SLOTS, TICK_US,
 };
 pub use openstrike_core::net::protocol::PacketType;
 pub use session_glue::{GlueError, SessionGlue};

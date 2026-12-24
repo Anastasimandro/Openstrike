@@ -193,6 +193,12 @@ If an action is not valid:
 - Fuzz targets `fuzz_decode_input` and `fuzz_decode_event` never panic.
 - Manual 2-player test: movement, shot, reload and switch.
 
+### 11.1 Match loop note (`13e-1`)
+
+`openstrike-net::match_loop::HostMatch` receives channel-1 `PKT_INPUT` with `HostSession::poll_match`, feeds `InputQueues::receive_packet(slot, payload, host_tick)`, applies `InputQueues::apply_tick(slot, host_tick)` once per 64 Hz tick with `phys_input_from_cmd` and records snapshot history at each newly applied command tick (not on repeats/starvation). Channel-0 `PKT_EVENTO` is decoded/deduplicated by `EventWindows` and validated by `Validator` with the authoritative `HostView`/`PlayerView` of the host tick (`RoundPhase::Active`, round 1, fresh `Bomb` placeholder until `10a`/`10c`); accepted fire/reload/switch applies `Inventory::{consume_round,start_reload,request_switch}` and is broadcast reliably to all accepted peers; rejected events apply nothing, are logged in the bounded `ReasonLog` and request `Correction::NextSnapshot` (next snapshot forced). Host-local actions use the same validator/inventory path on slot 0.
+
+`openstrike-net::match_loop::ClientMatch` sends `PKT_INPUT` from `ClientInput::poll` at 30 Hz on channel 1 and local fire/reload/switch actions as `PKT_EVENTO` on channel 0 with `EventSeq`/`EventWindows`. Because `PKT_EVENTO` carries no origin slot, the client matches an accepted own event by its fixed 64-entry sent-event echo ring (seq + client tick + payload); other broadcasts are counted as remote and have no V-01 HUD effect. The app maps left mouse to fire and R to reload for network matches only (offline `Play` is unchanged); slot keys/wheel select switches. No value of `06`, input/event wire format or rate changes.
+
 ## 12. Related documents
 
 - `multiplayer/02_TRANSPORTE_ENET.md` — channels, sizes and sending.

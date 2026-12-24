@@ -120,6 +120,25 @@ impl SessionGlue {
         })
     }
 
+    /// Takes over an already-bound [`HostSession`] from the multiplayer menu
+    /// and mirrors any player accepted before the hand-off.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GlueError::Session`] when the host player cannot be created
+    /// (invalid name or missing spawn) or an existing join is refused.
+    pub fn from_host(host: HostSession, map: &Map, host_name: &str) -> Result<Self, GlueError> {
+        let session = Session::new(map, host_name)?;
+        let mut glue = Self {
+            host,
+            session,
+            joins_synced: 0,
+            leaves_synced: 0,
+        };
+        glue.sync(map)?;
+        Ok(glue)
+    }
+
     /// Local address the host listens on.
     #[must_use]
     pub fn local_addr(&self) -> SocketAddr {
@@ -171,6 +190,16 @@ impl SessionGlue {
     /// without a spawn for the new team).
     pub fn service(&mut self, map: &Map, now_ms: u64) -> Result<(), GlueError> {
         self.host.service(now_ms)?;
+        self.sync(map)
+    }
+
+    /// Mirrors accepted/departed peers after the caller drained
+    /// [`HostSession::poll_match`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GlueError::Session`] when a join is refused.
+    pub fn sync_match(&mut self, map: &Map) -> Result<(), GlueError> {
         self.sync(map)
     }
 

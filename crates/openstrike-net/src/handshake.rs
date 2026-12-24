@@ -42,8 +42,66 @@ use openstrike_core::net::protocol::{
 };
 
 use crate::transport::{
-    PeerId, Transport, TransportError, TransportEvent, CHANNEL_RELIABLE, DEFAULT_PORT, PEER_LIMIT,
+    NetEvent, PeerId, Transport, TransportError, TransportEvent, CHANNEL_RELIABLE, DEFAULT_PORT,
+    PEER_LIMIT,
 };
+
+/// Largest application packet copied by the match poll path (325 B snapshot).
+pub const MATCH_PACKET_MAX: usize = 512;
+
+/// One validated packet copied out of the transport receive buffer.
+///
+/// The copy is fixed size so the match loop can handle a packet while mutating
+/// its own state (the transport buffer is borrowed by `poll`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MatchPacket {
+    /// Sender peer.
+    pub peer: PeerId,
+    /// Validated packet type.
+    pub kind: PacketType,
+    /// ENet channel the packet arrived on.
+    pub channel: u8,
+    /// Payload length in bytes.
+    pub len: usize,
+    data: [u8; MATCH_PACKET_MAX],
+}
+
+impl MatchPacket {
+    /// An empty packet placeholder.
+    #[must_use]
+    pub const fn empty() -> Self {
+        Self {
+            peer: PeerId(0),
+            kind: PacketType::Event,
+            channel: 0,
+            len: 0,
+            data: [0; MATCH_PACKET_MAX],
+        }
+    }
+
+    /// Copies a validated payload into a new packet, or `None` if too large.
+    #[must_use]
+    pub fn copy(peer: PeerId, kind: PacketType, channel: u8, payload: &[u8]) -> Option<Self> {
+        let len = payload.len();
+        if len > MATCH_PACKET_MAX {
+            return None;
+        }
+        let mut packet = Self::empty();
+        packet.peer = peer;
+        packet.kind = kind;
+        packet.channel = channel;
+        packet.len = len;
+        let dst = packet.data.get_mut(..len)?;
+        dst.copy_from_slice(payload);
+        Some(packet)
+    }
+
+    /// The valid payload bytes, including the leading type byte.
+    #[must_use]
+    pub fn payload(&self) -> &[u8] {
+        self.data.get(..self.len).unwrap_or(&[])
+    }
+}
 
 /// Time a client waits for the connect event or the handshake reply.
 pub const HANDSHAKE_TIMEOUT_MS: u64 = 5000;
@@ -372,6 +430,126 @@ impl HostSession {
         Ok(())
     }
 
+    /// Services the host match path once without blocking: handshakes are
+    /// processed by the existing state machine and validated `PKT_INPUT` /
+    /// `PKT_EVENTO` packets from accepted peers are returned copied in a
+    /// [`MatchPacket`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransportError::Service`] when the socket reports an error.
+    pub fn poll_match(&mut self, now_ms: u64) -> Result<Option<MatchPacket>, TransportError> {
+        enum Action {
+            Connected(PeerId),
+            Disconnected(PeerId),
+            Received,
+            MessageTooLarge,
+            None,
+        }
+        loop {
+            let mut packet = MatchPacket::empty();
+            let action = match self.server.poll()? {
+                Some(NetEvent::Connected { peer }) => Action::Connected(peer),
+                Some(NetEvent::Disconnected { peer }) => Action::Disconnected(peer),
+                Some(NetEvent::Receive {
+                    peer,
+                    kind,
+                    channel,
+                    payload,
+                }) => match MatchPacket::copy(peer, kind, channel, payload) {
+                    Some(copied) => {
+                        packet = copied;
+                        Action::Received
+                    }
+                    None => Action::MessageTooLarge,
+                },
+                None => Action::None,
+            };
+            match action {
+                Action::None => {
+                    self.expire_pending(now_ms);
+                    return Ok(None);
+                }
+                Action::MessageTooLarge => {
+                    self.counters.discarded = self.counters.discarded.saturating_add(1);
+                }
+                Action::Connected(peer) => self.on_connect(peer, now_ms),
+                Action::Disconnected(peer) => self.on_disconnect(peer),
+                Action::Received => {
+                    let phase = self
+                        .peers
+                        .get(packet.peer.0)
+                        .filter(|entry| entry.active)
+                        .map(|entry| entry.phase);
+                    match phase {
+                        Some(PeerPhase::Pending) => {
+                            self.on_receive(
+                                packet.peer,
+                                packet.channel,
+                                packet.len,
+                                packet.payload(),
+                            )?;
+                        }
+                        Some(PeerPhase::Accepted)
+                            if matches!(packet.kind, PacketType::Input | PacketType::Event) =>
+                        {
+                            return Ok(Some(packet));
+                        }
+                        _ => {
+                            self.counters.discarded = self.counters.discarded.saturating_add(1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Queues a reliable channel-0 packet to an accepted peer.
+    ///
+    /// # Errors
+    ///
+    /// Forwards the validation and send errors of [`Transport::send_reliable`].
+    pub fn send_reliable(
+        &mut self,
+        peer: PeerId,
+        kind: PacketType,
+        data: &[u8],
+    ) -> Result<(), TransportError> {
+        self.server.send_reliable(peer, kind, data)
+    }
+
+    /// Queues an unreliable sequenced channel-1 packet to an accepted peer.
+    ///
+    /// # Errors
+    ///
+    /// Forwards the validation and send errors of [`Transport::send_realtime`].
+    pub fn send_realtime(
+        &mut self,
+        peer: PeerId,
+        kind: PacketType,
+        data: &[u8],
+    ) -> Result<(), TransportError> {
+        self.server.send_realtime(peer, kind, data)
+    }
+
+    /// Flushes every queued outgoing packet.
+    pub fn flush(&mut self) {
+        self.server.flush();
+    }
+
+    /// Transport counters when the `net-stats` feature is on.
+    #[cfg(feature = "net-stats")]
+    #[must_use]
+    pub const fn stats(&self) -> crate::stats::NetStats {
+        self.server.stats()
+    }
+
+    /// Closes the transport bytes/s window when `net-stats` is on.
+    #[cfg(feature = "net-stats")]
+    pub fn sample_stats(&mut self, now_ms: u64) {
+        self.server.sample_stats(now_ms);
+    }
+
     fn on_connect(&mut self, peer: PeerId, now_ms: u64) {
         if let Some(entry) = self.peers.get_mut(peer.0) {
             *entry = PeerEntry {
@@ -609,6 +787,7 @@ pub struct ClientSession {
     state: ClientState,
     disconnect_deadline_ms: Option<u64>,
     log: ConnectionLog,
+    discarded: u32,
 }
 
 impl ClientSession {
@@ -640,7 +819,14 @@ impl ClientSession {
             },
             disconnect_deadline_ms: None,
             log: ConnectionLog::new(),
+            discarded: 0,
         })
+    }
+
+    /// Packets discarded by the match poll path (unexpected type or channel).
+    #[must_use]
+    pub const fn discarded(&self) -> u32 {
+        self.discarded
     }
 
     /// Current handshake state.
@@ -681,6 +867,202 @@ impl ClientSession {
         }
         self.check_timeouts(now_ms);
         Ok(())
+    }
+
+    /// Services the client once without blocking, runs the `PKT_CONEXION`
+    /// handshake on the transport poll path and, once accepted, returns
+    /// validated `PKT_SNAPSHOT` / `PKT_EVENTO` packets copied into a
+    /// [`MatchPacket`]. Unexpected packets are discarded and counted.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransportError::Service`] when the socket reports an error.
+    pub fn poll_match(&mut self, now_ms: u64) -> Result<Option<MatchPacket>, TransportError> {
+        enum Action {
+            Connected(PeerId),
+            Disconnected(PeerId),
+            Received,
+            MessageTooLarge,
+            None,
+        }
+        loop {
+            let mut packet = MatchPacket::empty();
+            let action = match self.transport.poll()? {
+                Some(NetEvent::Connected { peer }) => Action::Connected(peer),
+                Some(NetEvent::Disconnected { peer }) => Action::Disconnected(peer),
+                Some(NetEvent::Receive {
+                    peer,
+                    kind,
+                    channel,
+                    payload,
+                }) => match MatchPacket::copy(peer, kind, channel, payload) {
+                    Some(copied) => {
+                        packet = copied;
+                        Action::Received
+                    }
+                    None => Action::MessageTooLarge,
+                },
+                None => Action::None,
+            };
+            let accepted = matches!(self.state, ClientState::Accepted { .. });
+            match action {
+                Action::None => {
+                    self.check_timeouts(now_ms);
+                    return Ok(None);
+                }
+                Action::MessageTooLarge => {
+                    self.discarded = self.discarded.saturating_add(1);
+                }
+                Action::Connected(peer) => self.on_match_connect(peer, now_ms)?,
+                Action::Disconnected(peer) => self.on_disconnect(peer),
+                Action::Received => {
+                    if accepted {
+                        if matches!(packet.kind, PacketType::Snapshot | PacketType::Event) {
+                            return Ok(Some(packet));
+                        }
+                        self.discarded = self.discarded.saturating_add(1);
+                    } else {
+                        self.on_match_handshake_packet(
+                            packet.peer,
+                            packet.channel,
+                            packet.len,
+                            packet.payload(),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Queues a reliable channel-0 packet to the connected host.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransportError::UnknownPeer`] before the handshake is
+    /// accepted, or forwards the send errors of [`Transport::send_reliable`].
+    pub fn send_reliable(&mut self, kind: PacketType, data: &[u8]) -> Result<(), TransportError> {
+        let Some(peer) = self
+            .peer
+            .filter(|_| matches!(self.state, ClientState::Accepted { .. }))
+        else {
+            return Err(TransportError::UnknownPeer(PeerId(0)));
+        };
+        self.transport.send_reliable(peer, kind, data)
+    }
+
+    /// Queues an unreliable sequenced channel-1 packet to the connected host.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransportError::UnknownPeer`] before the handshake is
+    /// accepted, or forwards the send errors of [`Transport::send_realtime`].
+    pub fn send_realtime(&mut self, kind: PacketType, data: &[u8]) -> Result<(), TransportError> {
+        let Some(peer) = self
+            .peer
+            .filter(|_| matches!(self.state, ClientState::Accepted { .. }))
+        else {
+            return Err(TransportError::UnknownPeer(PeerId(0)));
+        };
+        self.transport.send_realtime(peer, kind, data)
+    }
+
+    /// Flushes every queued outgoing packet.
+    pub fn flush(&mut self) {
+        self.transport.flush();
+    }
+
+    /// Transport counters when the `net-stats` feature is on.
+    #[cfg(feature = "net-stats")]
+    #[must_use]
+    pub const fn stats(&self) -> crate::stats::NetStats {
+        self.transport.stats()
+    }
+
+    /// Closes the transport bytes/s window when `net-stats` is on.
+    #[cfg(feature = "net-stats")]
+    pub fn sample_stats(&mut self, now_ms: u64) {
+        self.transport.sample_stats(now_ms);
+    }
+
+    fn on_match_connect(&mut self, peer: PeerId, now_ms: u64) -> Result<(), TransportError> {
+        let expected =
+            self.peer == Some(peer) && matches!(self.state, ClientState::Connecting { .. });
+        if !expected {
+            self.log.push("unexpected connect event");
+            return Ok(());
+        }
+        let mut buffer = [0_u8; CONNECTION_REQUEST_SIZE];
+        let Ok(len) = self.request.encode_into(&mut buffer) else {
+            self.log.push("request encode failed");
+            return Ok(());
+        };
+        if self
+            .transport
+            .send_reliable(
+                peer,
+                PacketType::Connection,
+                buffer.get(..len).unwrap_or(&[]),
+            )
+            .is_err()
+        {
+            self.log.push("handshake send failed");
+            return Ok(());
+        }
+        self.state = ClientState::Handshaking {
+            deadline_ms: now_ms.saturating_add(HANDSHAKE_TIMEOUT_MS),
+        };
+        self.log.push("connected; handshake sent");
+        Ok(())
+    }
+
+    fn on_match_handshake_packet(&mut self, peer: PeerId, channel: u8, len: usize, payload: &[u8]) {
+        if self.peer != Some(peer) {
+            self.discarded = self.discarded.saturating_add(1);
+            return;
+        }
+        if channel != CHANNEL_RELIABLE || len != CONNECTION_REPLY_SIZE {
+            self.discarded = self.discarded.saturating_add(1);
+            self.log.push("reply discarded (channel or size)");
+            return;
+        }
+        let reply = match ConnectionReply::decode(payload.get(..len).unwrap_or(&[])) {
+            Ok(reply) => reply,
+            Err(_) => {
+                self.discarded = self.discarded.saturating_add(1);
+                self.log.push("malformed reply discarded");
+                return;
+            }
+        };
+        if !matches!(self.state, ClientState::Handshaking { .. }) {
+            self.discarded = self.discarded.saturating_add(1);
+            self.log.push("unexpected reply discarded");
+            return;
+        }
+        if reply.status.is_accepted() {
+            self.state = ClientState::Accepted {
+                peer,
+                slot: reply.assigned_slot,
+            };
+            let mut line = FixedStr::<LOG_LINE_MAX>::new();
+            let _ = write!(
+                FixedWriter(&mut line),
+                "accepted in slot {}",
+                reply.assigned_slot
+            );
+            self.log.push(line.as_str());
+        } else {
+            self.state = ClientState::Rejected {
+                peer,
+                status: reply.status,
+            };
+            let mut line = FixedStr::<LOG_LINE_MAX>::new();
+            let _ = write!(
+                FixedWriter(&mut line),
+                "rejected: {}",
+                rejection_text(reply.status)
+            );
+            self.log.push(line.as_str());
+        }
     }
 
     /// Requests an orderly disconnect; the peer is reset after three seconds

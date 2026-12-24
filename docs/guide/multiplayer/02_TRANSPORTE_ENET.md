@@ -261,6 +261,14 @@ Rules:
 - No figure in this document is a measurement; measurements go to
   `08_HIPOTESIS_PRUEBAS.md`.
 
+## 11.1 Match poll and send surface (`13e-1`)
+
+`HostSession`/`ClientSession` keep `service`/`TransportEvent` unchanged for the handshake tests and add the match path used by `openstrike-net::match_loop`:
+
+- `HostSession::poll_match(now_ms)` / `ClientSession::poll_match(now_ms) -> Result<Option<MatchPacket>, TransportError>`: process handshakes on the non-blocking path and return validated `PKT_INPUT`/`PKT_EVENTO` (host, from accepted peers) or `PKT_SNAPSHOT`/`PKT_EVENTO` (accepted client) copied into a fixed `MatchPacket` (`MATCH_PACKET_MAX` 512 B; payload includes the leading type byte). Unlike the legacy `service` path (64 B `EVENT_PAYLOAD_MAX`), `poll_match` uses `Transport::poll` full validated payloads. Unexpected types/channels are discarded and counted (`HandshakeCounters::discarded` or `ClientSession::discarded`).
+- `HostSession::send_reliable(peer, kind, data)` / `send_realtime(peer, kind, data)` / `flush()` and the same send/flush methods on `ClientSession` (to the connected host after acceptance). `stats()`/`sample_stats(now_ms)` forward `NetStats` under `net-stats`.
+- No wire format, channel, rate or token rule changes; the session token is still never logged.
+
 ## 12. Related documents
 
 - `multiplayer/01_ARQUITECTURA.md` — roles and cycles.
