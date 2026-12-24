@@ -788,7 +788,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn transient_peer_reset_errors_do_not_abort_the_loop() {
         for kind in [
             io::ErrorKind::ConnectionReset,
@@ -808,6 +807,7 @@ mod tests {
         )));
     }
 
+    #[test]
     fn discards_are_counted_only_with_the_net_stats_feature() {
         let mut transport = Transport::bind("127.0.0.1:0".parse().expect("valid address"))
             .expect("bind on an ephemeral port");
