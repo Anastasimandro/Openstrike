@@ -92,7 +92,8 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 
 ```text
 RESULT  14b-1 — done
-COMMITS <pending implementation commit>  ·  CI <pending>: not observed
+COMMITS 4767074  ·  CI 51622272219: green (all jobs, including Miri interpolate,
+        Tests Linux/Windows, Windows 7 Build + import gate, Wine smoke, no-alloc)
 FILES   crates/openstrike-core/src/net/interpolate.rs (new)
         crates/openstrike-core/tests/interpolate.rs (new)
         crates/openstrike-core/src/net/mod.rs (module + re-exports; outside §7)
@@ -128,7 +129,9 @@ CRITERIA
     evidence: interpolation_operations_do_not_allocate (1,000 cycles at 0
     allocations; Miri cut to 8)
 [x] 6. Common Rust gates.
-    evidence: local clippy/rustfmt/tests green; CI pending; core keeps
+    evidence: local clippy/rustfmt/tests green; CI run 51622272219 green in all
+    jobs (Format, Lint, Tests Linux/Windows, Windows 7 Build and import gate,
+    Wine smoke, Miri interpolate, no-alloc release); core keeps
     #![forbid(unsafe_code)]; no_alloc 7 passed locally; remote 6 passed
 FINDINGS
 1. `pub mod interpolate;` + re-exports in core/src/net/mod.rs and the
@@ -147,10 +150,11 @@ FINDINGS
    untouched. Local Miri on the Windows GNU target aborts after all tests pass
    inside the Windows std allocator dealloc (Stacked Borrows in
    `std::sys::alloc::windows`); the Linux CI Miri job is the evidence.
-NOT VERIFIED CI Linux/Windows/Miri/win7-build (pending push); renderer wiring
-             and real 2-PC visual validation (out of scope).
-VERSIONS: guide 3.10.37 · repo 0.0.65+<pending> · builds-layout 1
-BUILD    pending CI
+NOT VERIFIED Renderer wiring and real 2-PC visual validation (out of scope);
+             local Miri on the Windows GNU target hits the Windows std
+             allocator dealloc issue noted in Findings 4 (CI Linux Miri green).
+VERSIONS: guide 3.10.37 · repo 0.0.65+4767074 · builds-layout 1
+BUILD    C:/Users/A/Proyectos/openstrike-juego/v0.0.65_2026-12-24_run-51622272219
 NEXT     14b-2 (MD2 models, needs 14b-1 ✅); do NOT start it
 ```
 

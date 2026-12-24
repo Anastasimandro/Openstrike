@@ -793,8 +793,9 @@ Rules:
 > matrix and `pub mod interpolate` + re-exports in `net/mod.rs` are bookkeeping
 > outside §7 and are recorded in the card. Wiring the client renderer to this
 > module stays out of scope. No value of `06`, invariant, tick rate or frequency
-> moved. Next startable unit in board order is `14b-2` (MD2 models, needs
-> `14b-1` ✅).
+> moved. CI run `51622272219` green in all 48 jobs (Miri interpolate included);
+> build `v0.0.65_2026-12-24_run-51622272219`. Next startable unit in board order
+> is `14b-2` (MD2 models, needs `14b-1` ✅).
 >
 > **2026-12-24 — `13e-1` done (guide 3.10.36, repo `0.0.64`, thirty-second unit of `D-49`).**
 > App network loop wiring (host and client). New `net/src/match_loop.rs`: fixed-array
