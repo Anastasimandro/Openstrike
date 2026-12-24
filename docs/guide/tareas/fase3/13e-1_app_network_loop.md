@@ -194,12 +194,19 @@ The task is finished when:
 
 ```text
 RESULT  13e-1 — done
-COMMITS  pending
-CI       pending (full jobs recorded after the green run)
-BUILD    pending
+COMMITS  fba4515 (implementation + docs + version 0.0.64), 641bc04 (transport
+         transient peer-reset tolerance), 1c510c5 (fix duplicate #[test]
+         attribute); final head 1c510c560508c5eeabe911e113606c872c5b9b37
+CI       51611958732 green (all jobs: fmt, clippy, Tests Linux/Windows,
+         net-loopback Linux/Windows, net-interop, gl-smoke, no_alloc, ASan,
+         Miri matrix including no_alloc, fuzz-smoke, wine-smoke, win7-build with
+         import gate, version-check); earlier red run 51609509127 was cancelled
+         after the duplicate #[test] attribute failed compile (fixed by 1c510c5)
+BUILD    C:/Users/A/Proyectos/openstrike-juego/v0.0.64_2026-12-24_run-51611958732
 FILES    crates/openstrike-net/src/match_loop.rs (new)
          crates/openstrike-net/src/{lib,handshake,session_glue}.rs
          crates/openstrike-net/tests/vertical_slice.rs (new)
+         crates/openstrike-net/src/transport.rs (transient peer-reset tolerance)
          crates/openstrike/src/{main.rs,ui/multiplayer_screen.rs,renderer/mod.rs}
          crates/openstrike/src/renderer/remote.rs (new)
          crates/openstrike/tests/gl_smoke.rs
@@ -250,11 +257,29 @@ CRITERIA
     evidence: deterministic_update_steps_allocate_nothing, gl_smoke remote block, existing
         no_alloc/gl-smoke jobs
 [x] 10. Single-PC two-instance loopback smoke recorded (functional only, not V-01/RTT/loss)
-    evidence: pending smoke after build download; 08_HIPOTESIS_PRUEBAS.md untouched
+    evidence: two instances of build v0.0.64_2026-12-24_run-51611958732 on 127.0.0.1,
+        host Create match (port 27015) + client Join with the copied token; both logs:
+        "state menu -> game: map 'sala_prueba' ... (multiplayer host/client)"; host F2
+        summary showed players=2 and rates (~1540 B/s sent, ~540 B/s received, drop=0/0),
+        then client Backspace: client log "match: client session closed (slot Some(1))" /
+        "state game -> menu", host stayed in Game with "net host ... players=1 ... drop=0/0"
+        (no "host network error"), then host Backspace: "match: host session closed" /
+        "state game -> menu"; both "OpenStrike closed cleanly". Logs kept at
+        C:\Users\A\AppData\Local\Temp\opencode\smoke\evidence_v0.0.64_run-51611958732\
+        {host,client}.log. Functional evidence only, not V-01 and not RTT/loss;
+        08_HIPOTESIS_PRUEBAS.md untouched.
 [x] 11. Rust gates: fmt, clippy -D warnings, tests Linux/Windows, Windows 7 build/import
         gate, no_alloc, no unsafe in core, no 06/invariant/rate change, no new dependency
-    evidence: CI run pending
+    evidence: CI run 51611958732 green in every job (see CI line)
 FINDINGS
+- The two-instance smoke exposed a real disconnect bug: on Windows a client closing its
+  UDP socket without waiting for the ENet disconnect produced WSAECONNRESET (10054) in
+  HostSession::poll_match and the app returned the host to Menu. Fixed in 641bc04:
+  Transport::poll/service ignore transient peer-reset socket errors (ConnectionReset,
+  ConnectionRefused, ConnectionAborted, TimedOut, Interrupted, WouldBlock); other
+  socket failures still return TransportError::Service. Unit test
+  transient_peer_reset_errors_do_not_abort_the_loop; the smoke re-run on the final build
+  confirmed host stays in Game and players drops 2->1 after the client leaves.
 - Core API gaps: none blocking. The client spawn is chosen as the first T spawn of the
   map (first remote joins T against the CT host); snapshots correct any mismatch via
   reconciliation.
@@ -268,5 +293,9 @@ FINDINGS
   workspace version bump (no dependency added); docs/guide copies updated with the guide.
 - Stable 1.100 clippy on this machine reports pre-existing sysinfo lints; the pinned
   nightly CI run is the authority.
+- Red CI run 51609509127 failed compile because the new transport unit test carried a
+  duplicated #[test] attribute (insertion kept the one above the existing test); fixed
+  by 1c510c5, no test or assertion was removed (the existing discards test got its
+  attribute back).
 NEXT: stop; 13e remains blocked on F-13e-2 (real 2-PC LAN / Windows 7 client)
 ```

@@ -795,11 +795,14 @@ Rules:
 > `127.0.0.1` (connect → match → movement/jump → 30 Hz input → 20 Hz snapshots →
 > prediction/reconciliation within 1.0 u → no wall crossing → remote state → accepted and
 > rejected events → leave/disconnect) plus zero-allocation deterministic steps, new
-> hand-off test in `multiplayer_screen.rs` and placeholder unit tests. Single-PC
-> two-instance loopback smoke recorded in the card Result as functional evidence only;
-> `08_HIPOTESIS_PRUEBAS.md` was not changed and V-01 is not claimed. `13e` remains ⛔ on
-> `F-13e-2` (real 2-PC LAN / Windows 7 client). Next startable unit: none in phase 3 until
-> the 2-PC LAN environment exists; do not start another task.
+> hand-off test in `multiplayer_screen.rs` and placeholder unit tests. The single-PC
+> two-instance loopback smoke (build `v0.0.64_2026-12-24_run-51611958732`) exposed a
+> Windows peer-reset bug and verified its fix: `Transport::poll`/`service` now ignore
+> transient peer-reset socket errors, so the host stays in Game and players drops 2→1
+> when the client leaves; the smoke is recorded in the card Result as functional evidence
+> only, `08_HIPOTESIS_PRUEBAS.md` was not changed and V-01 is not claimed. `13e` remains
+> ⛔ on `F-13e-2` (real 2-PC LAN / Windows 7 client). Next startable unit: none in phase 3
+> until the 2-PC LAN environment exists; do not start another task.
 >
 > **2026-12-23 — `13e-1` created as the next startable unit (guide 3.10.35, repo unchanged `0.0.63+edc0cda`).**
 > App network loop wiring (host and client), from finding `F-13e-1` of blocked `13e`. New card

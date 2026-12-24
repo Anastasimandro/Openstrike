@@ -14,7 +14,11 @@ the content of `VERSION` (`10_VERSIONES.md` §7).
   `gl_smoke.rs` placeholder checks, and implementation notes in `multiplayer/02–04` and
   `03_CODIGO_MAP.md`. No value of `06`, invariant, tick rate, frequency or wire format
   moved; no dependency added; `08_HIPOTESIS_PRUEBAS.md` unchanged (loopback smoke is
-  functional evidence only, never a real measurement).
+  functional evidence only, never a real measurement). Follow-up from the two-instance
+  smoke: `Transport::poll`/`service` ignore transient peer-reset socket errors so the
+  host keeps serving when a client closes its socket (unit test in `transport.rs`);
+  the smoke re-run on build run 51611958732 confirmed host stays in Game and
+  players drops 2→1 after the client leaves.
 
 ## [3.10.35] — 2026-12-23
 - New task `13e-1` (app network loop wiring, host and client) created from finding
