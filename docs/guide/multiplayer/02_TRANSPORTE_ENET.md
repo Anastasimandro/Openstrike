@@ -268,6 +268,7 @@ Rules:
 - `HostSession::poll_match(now_ms)` / `ClientSession::poll_match(now_ms) -> Result<Option<MatchPacket>, TransportError>`: process handshakes on the non-blocking path and return validated `PKT_INPUT`/`PKT_EVENTO` (host, from accepted peers) or `PKT_SNAPSHOT`/`PKT_EVENTO` (accepted client) copied into a fixed `MatchPacket` (`MATCH_PACKET_MAX` 512 B; payload includes the leading type byte). Unlike the legacy `service` path (64 B `EVENT_PAYLOAD_MAX`), `poll_match` uses `Transport::poll` full validated payloads. Unexpected types/channels are discarded and counted (`HandshakeCounters::discarded` or `ClientSession::discarded`).
 - `HostSession::send_reliable(peer, kind, data)` / `send_realtime(peer, kind, data)` / `flush()` and the same send/flush methods on `ClientSession` (to the connected host after acceptance). `stats()`/`sample_stats(now_ms)` forward `NetStats` under `net-stats`.
 - No wire format, channel, rate or token rule changes; the session token is still never logged.
+- Transient peer-reset socket errors from `Host::service` (`ConnectionReset`, `ConnectionRefused`, `ConnectionAborted`, `TimedOut`, `Interrupted`, `WouldBlock`; on Windows `WSAECONNRESET` 10054 after a peer closes its UDP socket without waiting for the ENet disconnect) are treated as an empty poll in `Transport::poll` and `Transport::service`. The host keeps serving the remaining peers and ENet releases the gone peer by its 5 s timeout; a real socket failure still returns `TransportError::Service`.
 
 ## 12. Related documents
 

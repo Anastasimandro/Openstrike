@@ -28,7 +28,13 @@
   deterministic steps; new `multiplayer_screen.rs` hand-off test; `gl_smoke.rs`
   extended with remote placeholder draw-call/allocation/no-GL-object checks and
   two unit tests in `renderer/remote.rs`. No value of `06`, invariant, tick
-  rate, frequency or wire format moved; no dependency added.
+  rate, frequency or wire format moved; no dependency added. Follow-up fix from
+  the two-instance smoke: `Transport::poll`/`service` ignore transient UDP
+  peer-reset socket errors (`ConnectionReset`, `ConnectionRefused`,
+  `ConnectionAborted`, `TimedOut`, `Interrupted`, `WouldBlock`), so a client
+  closing its socket without waiting for the ENet disconnect (Windows
+  `WSAECONNRESET` 10054) never kicks the host out of the match; ENet releases
+  the gone peer by timeout and the host keeps serving.
 
 ## [0.0.63] — 2026-12-23
 - `14a`: remote state. New `core/src/net/remote.rs`: `RemotePlayer` keeps a

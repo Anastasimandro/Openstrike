@@ -493,7 +493,12 @@ impl Transport {
     pub fn poll(&mut self) -> Result<Option<NetEvent<'_>>, TransportError> {
         loop {
             let pending = {
-                let Some(event) = self.host.service().map_err(TransportError::Service)? else {
+                let event = match self.host.service() {
+                    Ok(event) => event,
+                    Err(err) if transient_socket_error(&err) => return Ok(None),
+                    Err(err) => return Err(TransportError::Service(err)),
+                };
+                let Some(event) = event else {
                     return Ok(None);
                 };
                 match event {
@@ -615,7 +620,11 @@ impl Transport {
     ///
     /// Returns [`TransportError::Service`] when the socket reports an error.
     pub fn service(&mut self) -> Result<Option<TransportEvent>, TransportError> {
-        let event = self.host.service().map_err(TransportError::Service)?;
+        let event = match self.host.service() {
+            Ok(event) => event,
+            Err(err) if transient_socket_error(&err) => return Ok(None),
+            Err(err) => return Err(TransportError::Service(err)),
+        };
         Ok(event.map(|event| match event {
             Event::Connect { peer, .. } => {
                 peer.set_timeout(0, PEER_TIMEOUT_MS, PEER_TIMEOUT_MS);
@@ -685,6 +694,24 @@ enum PendingEvent {
 /// Kept in one place so the unit test can prove the sequenced flavour.
 fn realtime_packet(data: &[u8]) -> Packet {
     Packet::unreliable(data)
+}
+
+/// Whether a socket error is a peer reset that must not abort the host loop.
+///
+/// On Windows a peer that closes its UDP socket without waiting for the ENet
+/// disconnect produces an ICMP port-unreachable that surfaces as
+/// `WSAECONNRESET` (`ConnectionReset`) on the next receive. The host keeps
+/// serving the other peers and lets ENet release the gone peer by timeout.
+fn transient_socket_error(err: &io::Error) -> bool {
+    matches!(
+        err.kind(),
+        io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionRefused
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::TimedOut
+            | io::ErrorKind::Interrupted
+            | io::ErrorKind::WouldBlock
+    )
 }
 
 #[cfg(test)]
@@ -761,6 +788,26 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn transient_peer_reset_errors_do_not_abort_the_loop() {
+        for kind in [
+            io::ErrorKind::ConnectionReset,
+            io::ErrorKind::ConnectionRefused,
+            io::ErrorKind::ConnectionAborted,
+            io::ErrorKind::TimedOut,
+            io::ErrorKind::Interrupted,
+            io::ErrorKind::WouldBlock,
+        ] {
+            assert!(
+                transient_socket_error(&io::Error::from(kind)),
+                "{kind:?} from a departing peer must be tolerated"
+            );
+        }
+        assert!(!transient_socket_error(&io::Error::from(
+            io::ErrorKind::PermissionDenied
+        )));
+    }
+
     fn discards_are_counted_only_with_the_net_stats_feature() {
         let mut transport = Transport::bind("127.0.0.1:0".parse().expect("valid address"))
             .expect("bind on an ephemeral port");
