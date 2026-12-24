@@ -771,9 +771,32 @@ Rules:
 | `13g` | Basic reconnection | `13e`, `13b-1` | ⬜ | `tareas/fase3/13g_reconexion.md` |
 | `14a` | Remote state | `13b-3`, `8e` | ✅ | `tareas/fase3/14a_estado_remoto.md` |
 | `14b-1` | Remote interpolation | `14a` | ✅ | `tareas/fase3/14b-1_interpolacion.md` |
-| `14b-2` | MD2 models | `14b-1` | ⬜ | `tareas/fase3/14b-2_modelos_md2.md` |
+| `14b-2` | MD2 models | `14b-1` | ✅ | `tareas/fase3/14b-2_modelos_md2.md` |
 | `15` | Spectator | `13e`, `10a`, `8e` | ⬜ | `tareas/fase3/15_espectador.md` |
 
+> **2026-12-24 — `14b-2` done (guide 3.10.38, repo `0.0.66`, thirty-fourth unit of `D-49`).**
+> MD2 player models. New `core/src/md2.rs`: safe bounds-checked MD2 v8 parser
+> (header, skins, texture coordinates, triangles, frames; `MD2_MAX_*` caps;
+> finite/positive frame scale and translation; MD2 +X/+Y/+Z → game -Z/+X/+Y axis
+> map), four frame-name clips (`idle`, `run`, `shoot`, `die`),
+> `select_animation(speed, shooting, hp)` and `frame_pose(animation, tick)` with
+> 64 Hz frame ticks (idle 16, run 6, shoot 5, die 8; looping clips wrap, `die`
+> holds its last frame). New `app/src/renderer/md2.rs`: GLSL 1.20 shader (no
+> VAO/UBO), one dynamic vertex buffer, flat face normals, CPU frame blending,
+> one draw call per model with its own matrix and CT/T colour, and the `13e-1`
+> placeholder fallback when a model is missing or corrupt (`is_placeholder`).
+> New generated assets `assets/models/player_{ct,t}.md2` (144 vertices, 72
+> triangles, 12 frames; original GPLv3 work documented in
+> `assets/models/README.md`). New `core/tests/md2.rs` (10 tests: parse, axis and
+> scale, four clips/pose, selection, corrupt/truncated/random input, zero
+> allocations), fuzz target `fuzz_md2` with corpus and 60 s CI step, `md2` in
+> the Miri matrix and a `gl_smoke` block (draw, four animations, ten models = 10
+> draw calls, 0 allocations, corrupt fallback, memory under 1 MiB). `pub mod md2`
+> lines, tests, `gl_smoke.rs`, `fuzz/Cargo.toml` and `ci.yml` are bookkeeping and
+> tests outside §7 and are recorded. No value of `06`, invariant, tick rate or
+> frequency moved. Next startable unit in board order is `16a` (bot navigation,
+> needs `M-4` ✅, `13b-1` ✅ and `8e` ✅).
+>
 > **2026-12-24 — `14b-1` done (guide 3.10.37, repo `0.0.65`, thirty-third unit of `D-49`).**
 > Remote interpolation. New `core/src/net/interpolate.rs`: `REMOTE_RENDER_DELAY_MS`
 > 100 ms (provisional H-05) = `REMOTE_RENDER_DELAY_TICKS` 6.4 at 64 Hz;

@@ -2,7 +2,7 @@
 
 ## 1. Identification
 
-- ID: `14b-2` · Phase 3 · Status: ⬜ pending
+- ID: `14b-2` · Phase 3 · Status: ✅ done (repo `0.0.66`, 2026-12-24)
 - File: `tareas/fase3/14b-2_modelos_md2.md`
 - Board: `02_TAREAS.md`
 - Single session: this task and no other.
@@ -92,4 +92,81 @@ Add a "Result" section at the end of this file with: commit, CI run, files, test
 ## 15. Definition of done
 
 Scope implemented, criteria verified one by one, tests recorded, documentation updated, report written and **stop**. Do not start another task.
+
+## 16. Result
+
+```text
+RESULT  14b-2 — done
+COMMITS pending (filled by the record commit)
+FILES   crates/openstrike-core/src/md2.rs (new)
+        crates/openstrike-core/tests/md2.rs (new)
+        crates/openstrike-core/src/lib.rs (module line; outside §7)
+        crates/openstrike/src/renderer/md2.rs (new)
+        crates/openstrike/src/renderer/mod.rs (module line; outside §7)
+        crates/openstrike/tests/gl_smoke.rs (model block; outside §7, required by §11)
+        assets/models/player_ct.md2, player_t.md2, README.md (new)
+        fuzz/fuzz_targets/fuzz_md2.rs (new), fuzz/Cargo.toml, fuzz/corpus/fuzz_md2/*
+          (outside §7 bookkeeping)
+        .github/workflows/ci.yml (Miri md2 + 60 s fuzz_md2; outside §7)
+        VERSION, GUIDE_VERSION, Cargo.toml, Cargo.lock, CHANGELOG.md
+        docs/guide/** (bookkeeping + guide copy)
+TESTS   local pinned nightly-2026-10-14 (GNU windows target):
+        cargo test -p openstrike-core --locked --test md2 -> 10 passed
+        cargo test -p openstrike-core --locked -> all suites green,
+          no_alloc 7 passed, golden traces unchanged
+        cargo clippy -p openstrike-core --all-targets --locked -- -D warnings -> clean
+        cargo check -p openstrike --lib --target x86_64-pc-windows-gnu -> clean
+        gl_smoke type-checked with the Linux cfg forced on the same target;
+          its actual run is the CI gl-smoke job (Linux-only file)
+        CI: pending (Linux/Windows tests, Miri md2, fuzz_md2 60 s, gl-smoke,
+        win7-build + import gate, no-alloc)
+CRITERIA
+[x] 1. A valid MD2 loads and is drawn.
+    evidence: core test valid_team_models_load_with_four_clips (both team
+    files parse: 144 vertices, 72 triangles, 12 frames, four clips); gl_smoke
+    loads both models, draws one instance (1 draw call, 216 vertices) and
+    reads back >100 changed pixels.
+[x] 2. The four animations are seen and change with the state.
+    evidence: core tests frame_pose_interpolates_loops_and_holds_die and
+    animation_selection_follows_state; gl_smoke draws idle/run/shoot/die
+    states, each 1 draw call, >100 pixels painted and each frame differs from
+    the previous one.
+[x] 3. A corrupt file does not crash: placeholder.
+    evidence: core tests malformed_inputs_return_errors,
+    every_truncation_of_a_valid_model_is_rejected_without_panicking,
+    random_bytes_never_panic; gl_smoke rejects b"not an MD2 model",
+    is_placeholder(T) is true, one draw call, >100 placeholder pixels and
+    0 allocations over 30 steady frames.
+[ ] 4. 10 models do not sink the FPS on modern hardware.
+    evidence: gl_smoke draws ten instances = 10 draw calls (<= 150 budget),
+    2,160 vertices, 0 allocations over 30 frames; real GPU FPS was not
+    measured in CI/software GL (V-12 owns hardware measurements).
+    partial: draw-call/vertex/allocation budget verified, FPS not measured.
+[x] 5. GL 2.1/GLSL 1.20, no VAOs.
+    evidence: inline shaders start with #version 120 (attribute/varying,
+    gl_FragColor), renderer/md2.rs calls no GenVertexArrays/UBO, only the
+    existing platform/gl.rs wrappers.
+[x] 6. Common Rust gates.
+    evidence: local core clippy -D warnings clean; header GPLv3 in new files;
+    core keeps #![forbid(unsafe_code)]; no_alloc 7 passed locally; CI run
+    pending at the time of this Result (recorded in the follow-up commit).
+FINDINGS
+1. `pub mod md2;` in core/src/lib.rs and app/src/renderer/mod.rs, core/tests/md2.rs,
+   gl_smoke.rs, fuzz/Cargo.toml, fuzz/corpus/fuzz_md2 and ci.yml are outside §7
+   (same bookkeeping/test practice as previous tasks; required by §11).
+2. main.rs/client-loop wiring of Md2Instance is outside §7: the live loop
+   still draws RemoteLayer placeholders; renderer/md2.rs exposes the complete
+   API and gl_smoke proves it.
+3. The renderer computes flat face normals from frame geometry; the MD2 normal
+   byte is validated (<162) but not mapped through the standard normal table.
+4. Local `cargo clippy -p openstrike --all-targets` on the Windows GNU target
+   reports pre-existing warnings in platform/sysinfo.rs (Windows-only code not
+   compiled by the ubuntu clippy job); renderer/md2.rs and the gl_smoke block
+   themselves have no warning.
+NOT VERIFIED Real 310M GPU FPS (V-12); Linux gl-smoke execution is the CI job;
+             local gl_smoke cannot run (no display/Linux target installed).
+VERSIONS: guide 3.10.38 · repo 0.0.66+pending · builds-layout 1
+BUILD    pending (downloaded after green CI)
+NEXT     16a (bot navigation, needs M-4 ✅, 13b-1 ✅, 8e ✅); do NOT start it
+```
 

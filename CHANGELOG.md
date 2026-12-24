@@ -1,5 +1,29 @@
 # CHANGELOG
 
+## [0.0.66] — 2026-12-24
+- `14b-2`: MD2 player models. New `core/src/md2.rs`: safe bounds-checked MD2 v8
+  parser (header, skins, texture coordinates, triangles, frames) with
+  `MD2_MAX_*` caps, finite/positive frame scale and translation, MD2→game axis
+  mapping, four clips (`idle`, `run`, `shoot`, `die`),
+  `select_animation(speed, shooting, hp)` (dead → die, shooting → shoot, speed
+  > 20 u/s → run, else idle) and `frame_pose(animation, tick)` at 64 Hz (idle 16,
+  run 6, shoot 5, die 8 ticks/frame; looping clips wrap, die holds its last
+  frame), `Md2Error` on every malformed input. New `app/src/renderer/md2.rs`:
+  inline GLSL 1.20 shader, one dynamic float buffer (18,432 floats = 72 KiB),
+  flat face normals, CPU frame blending, one draw call per model with its own
+  matrix and CT/T team colour, no VAO/UBO/texture, placeholder fallback for a
+  missing or corrupt model. New generated original-GPLv3 assets
+  `assets/models/player_{ct,t}.md2` (144 vertices, 72 triangles, 12 frames) and
+  `assets/models/README.md`. New `core/tests/md2.rs` (10 tests including
+  truncation/random-byte safety and 0 allocations), fuzz target `fuzz_md2` with
+  corpus and 60 s CI step, `md2` in the Miri matrix and a `gl_smoke` model block
+  (both models load, 1 draw call per model, four animations painted and
+  different, ten models = 10 draw calls and 0 allocations over 30 frames,
+  corrupt file → placeholder, memory below 1 MiB). `pub mod md2` lines, tests,
+  `gl_smoke.rs`, `fuzz/Cargo.toml` and `ci.yml` are bookkeeping/tests outside
+  §7. `main.rs` wiring stays open; no value of `06`, invariant, tick rate or
+  frequency moved.
+
 ## [0.0.65] — 2026-12-24
 - `14b-1`: remote interpolation. New `core/src/net/interpolate.rs`:
   `REMOTE_RENDER_DELAY_MS` 100 ms (provisional H-05) = `REMOTE_RENDER_DELAY_TICKS`

@@ -2,6 +2,21 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.38] — 2026-12-24
+- `14b-2` done (repo `0.0.66`): MD2 player models. New `core/src/md2.rs`
+  (safe bounds-checked MD2 v8 parser with `MD2_MAX_*` caps, finite/positive frame
+  scale, MD2→game axis mapping, four clips `idle`/`run`/`shoot`/`die`,
+  `select_animation` by speed/shooting/hp and `frame_pose` at 64 Hz), new
+  `app/src/renderer/md2.rs` (GLSL 1.20, no VAO/UBO, one dynamic vertex buffer,
+  CPU frame interpolation, one draw call per model with its own matrix and team
+  colour, placeholder fallback for missing/corrupt files), generated assets
+  `assets/models/player_{ct,t}.md2` + README, `core/tests/md2.rs` (10 tests),
+  fuzz target `fuzz_md2` + 60 s CI step, `md2` in the Miri matrix and a
+  `gl_smoke` model block (four animations, ten models = 10 draw calls, 0
+  allocations, corrupt fallback, memory under 1 MiB). `pub mod md2` lines,
+  tests, `gl_smoke.rs`, `fuzz/Cargo.toml` and `ci.yml` are bookkeeping/tests
+  outside §7. No value of `06`, invariant, tick rate or frequency moved.
+
 ## [3.10.37] — 2026-12-24
 - `14b-1` done (repo `0.0.65`): remote interpolation in
   `core/src/net/interpolate.rs` (`REMOTE_RENDER_DELAY_MS` 100 ms = 6.4 ticks,

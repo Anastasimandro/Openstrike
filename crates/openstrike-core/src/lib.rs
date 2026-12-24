@@ -44,6 +44,7 @@ pub mod game;
 pub mod hud_state;
 pub mod map;
 pub mod math;
+pub mod md2;
 pub mod net;
 pub mod physics;
 pub mod settings;

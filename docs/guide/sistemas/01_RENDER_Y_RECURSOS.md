@@ -125,12 +125,37 @@ filtering only if measurements on the 310M allow it (V-12).
 
 ## 7. Player models
 
-- Task `14b-2` introduces an own MD2 loader and fixed arrays (parsing is safe code
-  in `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core`, drawing in `C:\Users\A\Proyectos\Openstrike\crates\openstrike`).
-- While it does not exist, remote players may be shown with a capsule/placeholder
-  to validate the network.
-- An MD2 model must fit the vertex budget and must not recompile shaders per player.
-- No complex animations in v1; a basic walk/shoot cycle if time allows.
+- Task `14b-2` (repo `0.0.66`) adds the own MD2 loader in
+  `C:\Users\A\Proyectos\Openstrike\crates\openstrike-core\src\md2.rs` and the
+  renderer in `C:\Users\A\Proyectos\Openstrike\crates\openstrike\src\renderer\md2.rs`.
+- The parser is safe code with bounds-checked reads and caps (`MD2_MAX_VERTICES`
+  512, `MD2_MAX_TRIANGLES` 1024, `MD2_MAX_FRAMES` 128, `MD2_MAX_TEXCOORDS`
+  1024); a malformed file returns `Md2Error`, never a panic. Frame scale must be
+  finite and positive; MD2 axes (+X forward, +Y left, +Z up) map to the game axes
+  (-Z forward, +X right, +Y up).
+- Two generated original-GPLv3 team models live in
+  `C:\Users\A\Proyectos\Openstrike\assets\models\player_{ct,t}.md2` (144
+  vertices, 72 triangles, 12 frames: `idle0..1`, `run0..3`, `shoot0..1`,
+  `die0..3`). Origin and licence are recorded in `assets/models/README.md`.
+- Animation selection is `select_animation(speed, shooting, hp)`: dead (`hp == 0`)
+  → `die`, shooting → `shoot`, speed > 20 u/s → `run`, else `idle`. Frames run at
+  64 Hz ticks (16/6/5/8 per frame); `die` plays once and holds the last frame.
+  Frame blending happens on the CPU between the two frames of the tick.
+- Drawing uses one inline GLSL 1.20 program (`u_proj`, `u_view`, `u_model`,
+  `u_color`), one dynamic float buffer and one draw call per model with its own
+  matrix; there are no VAOs, no UBOs and no textures. Flat face normals are
+  computed at load time and shaded with a single directional light.
+- Budgets: at most 10 instances per frame (the ten player slots), 3 072 expanded
+  vertices and 18 432 floats (72 KiB) of scratch/dynamic buffer; both loaded
+  models stay below the 1 MiB `MD2_MEMORY_BUDGET_BYTES` limit (measured in
+  `gl_smoke`). Ten models cost ten draw calls and zero allocations over steady
+  frames.
+- A missing or corrupt model never crashes: `is_placeholder(team)` is true and
+  the remote players of that team draw the `13e-1` world-space placeholder in
+  one 2D batch (`MD2_DEAD_COLOR` when `hp == 0`).
+- The client loop wiring of `main.rs` (`Md2Instance` from `RemotePlayer` poses)
+  is outside §7 of `14b-2`; remote players still use `13e-1` placeholders in the
+  live loop until a later session wires the renderer.
 
 ---
 

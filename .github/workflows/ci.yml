@@ -235,6 +235,7 @@ jobs:
           - map_golden
           - map_validation
           - math_parity
+          - md2
           - no_alloc
           - penetration
           - physics
@@ -601,6 +602,8 @@ jobs:
         run: cargo fuzz run fuzz_decode_snapshot -- -max_total_time=60 -rss_limit_mb=2048
       - name: Fuzz the event codec and window for 60 s
         run: cargo fuzz run fuzz_decode_event -- -max_total_time=60 -rss_limit_mb=2048
+      - name: Fuzz the MD2 model parser for 60 s
+        run: cargo fuzz run fuzz_md2 -- -max_total_time=60 -rss_limit_mb=2048
 
   # ------------------------------------------------------------
   # Headless GL smoke test (M-7): renders the test room with Mesa

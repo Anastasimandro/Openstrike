@@ -76,3 +76,10 @@ path = "fuzz_targets/fuzz_decode_event.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "fuzz_md2"
+path = "fuzz_targets/fuzz_md2.rs"
+test = false
+doc = false
+bench = false

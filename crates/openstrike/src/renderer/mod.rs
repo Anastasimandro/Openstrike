@@ -44,6 +44,7 @@ pub mod debug_panel;
 pub mod draw2d;
 pub mod effects;
 pub mod hud;
+pub mod md2;
 pub mod radar;
 pub mod remote;
 pub mod text;

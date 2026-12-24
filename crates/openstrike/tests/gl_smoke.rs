@@ -53,6 +53,7 @@ use openstrike::renderer::draw2d::Quad;
 use openstrike::renderer::remote::{RemoteLayer, RemotePlaceholder};
 use openstrike::renderer::{
     hud::{Hud, HudLayout},
+    md2,
     radar::{self, KillFeedLayout, RadarLayout},
     text,
     textures::{FALLBACK_INDEX, FALLBACK_SIZE},
@@ -259,6 +260,190 @@ fn the_test_room_draws_without_leaks_or_allocations() {
         allocations, 0,
         "steady remote placeholder frames made {allocations} heap allocation(s)"
     );
+
+    // ---- 14b-2: MD2 team models, animations and placeholder fallback -------
+    let mut md2_renderer = md2::Md2Renderer::new().expect("MD2 renderer");
+    md2_renderer.load_default_models();
+    assert_eq!(
+        md2_renderer.loaded_models(),
+        2,
+        "both team MD2 files must load"
+    );
+    assert!(!md2_renderer.is_placeholder(md2::Md2Team::CounterTerrorist));
+    assert!(!md2_renderer.is_placeholder(md2::Md2Team::Terrorist));
+    assert!(
+        md2_renderer.memory_bytes() <= md2::MD2_MEMORY_BUDGET_BYTES,
+        "MD2 models use {} bytes, over the {} budget",
+        md2_renderer.memory_bytes(),
+        md2::MD2_MEMORY_BUDGET_BYTES
+    );
+    eprintln!(
+        "gl-smoke: MD2 models use {} bytes (CPU + scratch + GPU buffer)",
+        md2_renderer.memory_bytes()
+    );
+    let model_instance = md2::Md2Instance {
+        team: md2::Md2Team::CounterTerrorist,
+        pos: Vec3::new(0.0, 0.0, -110.0),
+        yaw_deg: 0.0,
+        speed: 0.0,
+        shooting: false,
+        hp: 100,
+        tick: 0,
+    };
+    renderer.draw_frame(&camera, 0.0);
+    let without_model = gl::read_rgba_pixels(width, height).expect("readback without model");
+    let objects_before = gl::live_objects();
+    let calls = md2_renderer.draw(&mut renderer, &camera, &[model_instance]);
+    assert_eq!(calls, 1, "one loaded MD2 model must cost one draw call");
+    assert_eq!(md2_renderer.instances_drawn(), 1);
+    assert_eq!(md2_renderer.vertices_drawn(), 72 * 3);
+    assert!(
+        gl::draw_calls() <= DRAW_CALL_BUDGET,
+        "the MD2 model exceeded the {DRAW_CALL_BUDGET} draw-call budget"
+    );
+    assert_eq!(
+        gl::live_objects(),
+        objects_before,
+        "drawing an MD2 model must not create a GL object"
+    );
+    let with_model = gl::read_rgba_pixels(width, height).expect("readback with model");
+    let painted = changed_pixels(
+        &without_model,
+        &with_model,
+        width,
+        height,
+        0,
+        0,
+        width,
+        height,
+    );
+    assert!(painted > 100, "the MD2 model painted only {painted} pixels");
+    eprintln!("gl-smoke: MD2 model painted {painted} pixel(s)");
+
+    // Idle, run, shoot and die are all drawn (one call each) and look
+    // different from the previous state.
+    let animation_states = [
+        md2::Md2Instance {
+            speed: 0.0,
+            shooting: false,
+            hp: 100,
+            tick: 0,
+            ..model_instance
+        },
+        md2::Md2Instance {
+            speed: 250.0,
+            shooting: false,
+            hp: 100,
+            tick: 12,
+            ..model_instance
+        },
+        md2::Md2Instance {
+            speed: 0.0,
+            shooting: true,
+            hp: 100,
+            tick: 5,
+            ..model_instance
+        },
+        md2::Md2Instance {
+            speed: 0.0,
+            shooting: false,
+            hp: 0,
+            tick: 24,
+            ..model_instance
+        },
+    ];
+    let mut previous_animation: Option<Vec<u8>> = None;
+    for (index, instance) in animation_states.iter().enumerate() {
+        renderer.draw_frame(&camera, 0.0);
+        let before = gl::read_rgba_pixels(width, height).expect("readback before animation");
+        let calls = md2_renderer.draw(&mut renderer, &camera, &[*instance]);
+        assert_eq!(calls, 1, "animation {index} must cost one draw call");
+        let after = gl::read_rgba_pixels(width, height).expect("readback after animation");
+        let painted = changed_pixels(&before, &after, width, height, 0, 0, width, height);
+        assert!(
+            painted > 100,
+            "animation {index} painted only {painted} pixels"
+        );
+        if let Some(previous) = previous_animation.as_ref() {
+            let difference = changed_pixels(previous, &after, width, height, 0, 0, width, height);
+            assert!(
+                difference > 0,
+                "animation {index} looks identical to the previous animation"
+            );
+        }
+        previous_animation = Some(after);
+    }
+
+    // Ten models: ten draw calls, within the budget and zero allocations.
+    let mut ten_instances = [model_instance; 10];
+    for (index, instance) in ten_instances.iter_mut().enumerate() {
+        instance.pos = Vec3::new((index as f32 - 4.5) * 18.0, 0.0, -110.0);
+        instance.speed = 250.0;
+    }
+    renderer.draw_frame(&camera, 0.0);
+    let calls = md2_renderer.draw(&mut renderer, &camera, &ten_instances);
+    assert_eq!(calls, 10, "ten MD2 models must cost ten draw calls");
+    assert_eq!(md2_renderer.instances_drawn(), 10);
+    assert!(
+        gl::draw_calls() <= DRAW_CALL_BUDGET,
+        "ten MD2 models exceeded the {DRAW_CALL_BUDGET} draw-call budget"
+    );
+    let allocations = counting_alloc::measure_allocations(|| {
+        for frame in 0..30_u32 {
+            renderer.draw_frame(&camera, 0.0);
+            for (index, instance) in ten_instances.iter_mut().enumerate() {
+                instance.pos = Vec3::new((index as f32 - 4.5) * 18.0, 0.0, -110.0);
+                instance.tick = frame.saturating_mul(3);
+            }
+            let calls = md2_renderer.draw(&mut renderer, &camera, &ten_instances);
+            assert_eq!(calls, 10, "ten MD2 models must cost ten draw calls");
+        }
+    });
+    assert_eq!(
+        allocations, 0,
+        "steady MD2 model frames made {allocations} heap allocation(s)"
+    );
+
+    // A corrupt file switches the team to the placeholder without crashing,
+    // and the placeholder still paints pixels in at most one draw call.
+    assert!(md2_renderer
+        .load_model_bytes(md2::Md2Team::Terrorist, b"not an MD2 model")
+        .is_err());
+    assert!(md2_renderer.is_placeholder(md2::Md2Team::Terrorist));
+    let placeholder_instance = md2::Md2Instance {
+        team: md2::Md2Team::Terrorist,
+        ..model_instance
+    };
+    renderer.draw_frame(&camera, 0.0);
+    let without_fallback = gl::read_rgba_pixels(width, height).expect("readback without fallback");
+    let calls = md2_renderer.draw(&mut renderer, &camera, &[placeholder_instance]);
+    assert_eq!(calls, 1, "the placeholder fallback must cost one draw call");
+    let with_fallback = gl::read_rgba_pixels(width, height).expect("readback with fallback");
+    let painted = changed_pixels(
+        &without_fallback,
+        &with_fallback,
+        width,
+        height,
+        0,
+        0,
+        width,
+        height,
+    );
+    assert!(
+        painted > 100,
+        "the placeholder fallback painted only {painted} pixels"
+    );
+    let allocations = counting_alloc::measure_allocations(|| {
+        for _ in 0..30 {
+            renderer.draw_frame(&camera, 0.0);
+            let _ = md2_renderer.draw(&mut renderer, &camera, &[placeholder_instance]);
+        }
+    });
+    assert_eq!(
+        allocations, 0,
+        "steady placeholder fallback frames made {allocations} heap allocation(s)"
+    );
+    drop(md2_renderer);
 
     // ---- 7a-1: TTF text ---------------------------------------------------
     let line = "OpenStrike 0123";
