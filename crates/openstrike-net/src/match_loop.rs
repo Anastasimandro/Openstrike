@@ -587,9 +587,13 @@ impl HostMatch {
                 let Some(slot) = self.slot_for_peer(packet.peer) else {
                     return;
                 };
-                if let Ok(event) =
-                    self.windows
-                        .receive_packet(slot, packet.payload(), self.host_tick)
+                // `client_tick` is on the sender's clock, which starts when it
+                // joins, so the age window is measured against the tick of its
+                // last applied input and not against `host_tick`.
+                let sender_tick = self.inputs.last_input_tick(slot);
+                if let Ok(event) = self
+                    .windows
+                    .receive_packet(slot, packet.payload(), sender_tick)
                 {
                     self.validate_and_apply_event(slot, event, map);
                 }

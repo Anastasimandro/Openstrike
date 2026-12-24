@@ -80,6 +80,9 @@
 - **Non-finite inputs.** `distance_value(f32::INFINITY)` returned 0 because the finiteness guard ran
   first, so an infinitely far sound would have played at full volume (`6b`). → Test `INFINITY`, `NaN`,
   0 and negative values of every public numeric function.
+- **Host and client ticks are different clocks.** The loopback test joined at host tick 0, so it
+  passed while every late joiner had its events dropped as out of the window. → In network tests,
+  run the host for a while **before** the client connects.
 - **Resources opened and never closed in a test.** A batch was opened but `end_2d` was never called,
   so nothing flushed (`7a-2`). → Every `begin_*` in a test has its `end_*`.
 - **Measuring allocates.** Asking the font to measure an *empty* line allocates once per frame;

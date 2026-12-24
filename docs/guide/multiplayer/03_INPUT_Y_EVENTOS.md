@@ -127,6 +127,9 @@ Payload per event:
 - New `seq` → shift the bitmap and process.
 - An event whose `tick_cliente` is outside the 128-tick window is discarded: it is
   not replayed retroactively (D-24).
+- `tick_cliente` is on the **sender's** clock (it starts when the client joins), so
+  the host measures the window against that player's `last_input_tick`, never
+  against its own tick.
 
 ## 8. Action validation
 

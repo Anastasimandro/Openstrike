@@ -2,6 +2,10 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.40] — 2026-12-24
+- Event tick window measured on the sender's clock (`multiplayer/03` §7), fix in `match_loop.rs`
+  with a late-joiner test; new entry in `12_TRAMPAS_CONOCIDAS.md` (repo `0.0.68`).
+
 ## [3.10.39] — 2026-12-24
 - Error-prone steps fixed: `Cargo.lock` must follow a version bump; CI runs are selected by commit and
   branch; a download failure in CI is re-run once; warning before `git checkout -- <file>`; a guide edit

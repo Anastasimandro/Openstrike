@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.68] — 2026-12-24
+- Network: events (fire, reload, switch) of a client that joined a running match were dropped as out of the tick window; guide 3.10.40.
+
 ## [0.0.67] — 2026-12-24
 - `download_build.sh`: downloads the run of `HEAD` only and cleans up after a failed download; guide 3.10.39.
 

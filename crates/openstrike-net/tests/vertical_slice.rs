@@ -519,3 +519,57 @@ fn deterministic_update_steps_allocate_nothing() {
     });
     let _ = player;
 }
+
+// The host has been running for a while before the client joins, so the two
+// tick clocks are far apart (the client starts its own at 1).
+#[test]
+fn late_joiner_can_still_fire() {
+    let map = Map::from_json_bytes(MAP_JSON.as_bytes()).expect("test room");
+    let broadphase = Broadphase::build(&map);
+    let mut host = HostMatch::on_port(token(), 0, &map, "Host").expect("host");
+    let addr = SocketAddr::from(([127, 0, 0, 1], host.local_addr().port()));
+    let mut now = 0_u64;
+    for _ in 0..640_u32 {
+        now += 16;
+        host.tick(&map, &broadphase, now, LocalInput::default());
+    }
+    let mut client =
+        ClientMatch::connect(token(), "Late", 0, addr, now, default_client_spawn(&map))
+            .expect("client connect");
+    pump_until(
+        &mut host,
+        &mut client,
+        &map,
+        &broadphase,
+        &mut now,
+        |h, c| matches!(c.state(), ClientState::Accepted { .. }) && h.player_count() == 2,
+    );
+    for _ in 0..16_u32 {
+        run_tick(
+            &mut host,
+            &mut client,
+            &map,
+            &broadphase,
+            &mut now,
+            sample(0.0, 0.0, false),
+        );
+    }
+    let before = host.inventory(1).expect("inventory").magazine();
+    assert!(client.request_fire(), "fire request must be queued");
+    for _ in 0..32_u32 {
+        run_tick(
+            &mut host,
+            &mut client,
+            &map,
+            &broadphase,
+            &mut now,
+            sample(0.0, 0.0, false),
+        );
+    }
+    assert_eq!(
+        host.inventory(1).expect("inventory").magazine() + 1,
+        before,
+        "host dropped the shot: {:?}",
+        host.event_counters(1)
+    );
+}
