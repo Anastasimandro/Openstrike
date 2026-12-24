@@ -794,8 +794,11 @@ Rules:
 > draw calls, 0 allocations, corrupt fallback, memory under 1 MiB). `pub mod md2`
 > lines, tests, `gl_smoke.rs`, `fuzz/Cargo.toml` and `ci.yml` are bookkeeping and
 > tests outside §7 and are recorded. No value of `06`, invariant, tick rate or
-> frequency moved. Next startable unit in board order is `16a` (bot navigation,
-> needs `M-4` ✅, `13b-1` ✅ and `8e` ✅).
+> frequency moved. CI run `51631798390` on `de65523` is green in all jobs (Tests
+> Linux/Windows, GL smoke, Fuzz smoke including the 60 s `fuzz_md2`, Miri md2,
+> Windows 7 Build + import gate, Wine smoke, no-alloc); build
+> `v0.0.66_2026-12-24_run-51631798390`. Next startable unit in board order is
+> `16a` (bot navigation, needs `M-4` ✅, `13b-1` ✅ and `8e` ✅).
 >
 > **2026-12-24 — `14b-1` done (guide 3.10.37, repo `0.0.65`, thirty-third unit of `D-49`).**
 > Remote interpolation. New `core/src/net/interpolate.rs`: `REMOTE_RENDER_DELAY_MS`

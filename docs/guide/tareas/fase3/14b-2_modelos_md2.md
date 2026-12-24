@@ -97,7 +97,9 @@ Scope implemented, criteria verified one by one, tests recorded, documentation u
 
 ```text
 RESULT  14b-2 — done
-COMMITS pending (filled by the record commit)
+COMMITS de65523  ·  CI 51631798390: green (all jobs, including Tests
+        Linux/Windows, GL smoke, Fuzz smoke with 60 s fuzz_md2, Miri md2,
+        Windows 7 Build + import gate, Wine smoke, no-alloc)
 FILES   crates/openstrike-core/src/md2.rs (new)
         crates/openstrike-core/tests/md2.rs (new)
         crates/openstrike-core/src/lib.rs (module line; outside §7)
@@ -117,9 +119,9 @@ TESTS   local pinned nightly-2026-10-14 (GNU windows target):
         cargo clippy -p openstrike-core --all-targets --locked -- -D warnings -> clean
         cargo check -p openstrike --lib --target x86_64-pc-windows-gnu -> clean
         gl_smoke type-checked with the Linux cfg forced on the same target;
-          its actual run is the CI gl-smoke job (Linux-only file)
-        CI: pending (Linux/Windows tests, Miri md2, fuzz_md2 60 s, gl-smoke,
-        win7-build + import gate, no-alloc)
+          its actual run is CI run 51631798390 (job GL smoke, green)
+        CI: 51631798390 green (Linux/Windows tests, Miri md2, fuzz_md2 60 s,
+        GL smoke, Windows 7 Build + import gate, Wine smoke, no-alloc)
 CRITERIA
 [x] 1. A valid MD2 loads and is drawn.
     evidence: core test valid_team_models_load_with_four_clips (both team
@@ -149,7 +151,9 @@ CRITERIA
 [x] 6. Common Rust gates.
     evidence: local core clippy -D warnings clean; header GPLv3 in new files;
     core keeps #![forbid(unsafe_code)]; no_alloc 7 passed locally; CI run
-    pending at the time of this Result (recorded in the follow-up commit).
+    51631798390 on de65523 green in all jobs (Format, Lint, Tests Linux and
+    Windows, Miri md2, GL smoke, Fuzz smoke, Windows 7 Build + import gate,
+    Wine smoke, no-alloc).
 FINDINGS
 1. `pub mod md2;` in core/src/lib.rs and app/src/renderer/mod.rs, core/tests/md2.rs,
    gl_smoke.rs, fuzz/Cargo.toml, fuzz/corpus/fuzz_md2 and ci.yml are outside §7
@@ -163,10 +167,11 @@ FINDINGS
    reports pre-existing warnings in platform/sysinfo.rs (Windows-only code not
    compiled by the ubuntu clippy job); renderer/md2.rs and the gl_smoke block
    themselves have no warning.
-NOT VERIFIED Real 310M GPU FPS (V-12); Linux gl-smoke execution is the CI job;
-             local gl_smoke cannot run (no display/Linux target installed).
-VERSIONS: guide 3.10.38 · repo 0.0.66+pending · builds-layout 1
-BUILD    pending (downloaded after green CI)
+NOT VERIFIED Real 310M GPU FPS (V-12); local gl_smoke cannot run (no
+             display/Linux target installed); the CI GL smoke job is the
+             evidence for the Linux drawing path.
+VERSIONS: guide 3.10.38 · repo 0.0.66+de65523 · builds-layout 1
+BUILD    C:/Users/A/Proyectos/openstrike-juego/v0.0.66_2026-12-24_run-51631798390
 NEXT     16a (bot navigation, needs M-4 ✅, 13b-1 ✅, 8e ✅); do NOT start it
 ```
 
