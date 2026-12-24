@@ -14,7 +14,7 @@
 1. A test can pass for the wrong reason → **disable your fix once and see the test fail** (`HULL-1`).
 2. The first implementation is often wrong; CI finds it → **push early, read the red job, fix only that** (`M-6d`, `6b`, `7b`).
 3. `clippy -D warnings` is part of "done" → **fix the code, do not `#[allow]` it** unless you write why (`M-9`, `6b`, `7a-2`).
-4. `Cargo.lock` is committed (D-51) → **never regenerate it or run `cargo update` unless the task changes a dependency**; CI runs `--locked` and fails if it is stale.
+4. `Cargo.lock` is committed (D-51) → **change it only for a dependency of the task or for the version bump** (`cargo update --workspace`, never a plain `cargo update`); CI runs `--locked` and fails if it is stale.
 5. Golden data is the oracle → **if it fails, your code is wrong** (`M-5`, `HULL-1`).
 6. Frozen C and assets are not yours → **report defects, do not fix them** (`M-6b`, `M-8`).
 7. The tick allocates nothing → **no `Vec::push`, `Box::new`, `String`, `format!`** and check with `no_alloc` (`M-3`, `7b`).
@@ -29,7 +29,9 @@
 ## 1. Build, CI and process
 
 - **`git push` did not start CI.** On this account a push does not always trigger `ci.yml`.
-  → `gh workflow run ci.yml -R Anastasimandro/Openstrike --ref main` (`AGENTS.md` §6).
+  → `gh workflow run ci.yml -R Anastasimandro/Openstrike --ref <your branch>` (`AGENTS.md` §6).
+- **The newest run may not be yours.** Right after a push, or when it started no run, the top of
+  `gh run list` is an older commit. → Always filter with `--commit "$(git rev-parse HEAD)"`.
 - **No local linker/toolchain.** The user's machine has no MSVC/MinGW and often no `cargo`; `6b` and
   `M-6d` compiled nothing locally. → Never write "tests pass" without a CI run id or a local run you
   actually saw. Write "CI not observed" if that is the truth.

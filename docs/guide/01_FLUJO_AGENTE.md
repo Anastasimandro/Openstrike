@@ -142,14 +142,14 @@ Compilation is verified on GitHub Actions, which is the only build authority.
 ### Reference commands
 
 ```bash
-# List recent runs
-gh run list -R Anastasimandro/Openstrike --limit 10
+# List the runs of the commit you pushed (not just the newest ones)
+gh run list -R Anastasimandro/Openstrike --commit "$(git rev-parse HEAD)"
 
 # Show failures of the latest run
 gh run view -R Anastasimandro/Openstrike --log-failed
 
 # Start the workflow manually if the push does not trigger it
-gh workflow run ci.yml -R Anastasimandro/Openstrike --ref main
+gh workflow run ci.yml -R Anastasimandro/Openstrike --ref "$(git branch --show-current)"
 
 # Follow a run until the end
 gh run watch <RUN_ID> -R Anastasimandro/Openstrike
@@ -185,7 +185,7 @@ the pipeline for `legacy-c/`.
 ### Installable build — automatic, versioned download after green CI
 
 After a green CI (job `win7-build` ✅) the agent **must** run the download script of
-the repository (specified in `10_VERSIONES.md` §8). It picks the right workflow run,
+the repository (specified in `10_VERSIONES.md` §8). It picks the green run of your `HEAD` commit,
 reads the game version from the `VERSION` file of that commit and creates a
 **versioned** folder with a manifest:
 

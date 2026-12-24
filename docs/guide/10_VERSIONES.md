@@ -102,11 +102,13 @@ C:\Users\A\Proyectos\openstrike-juego\
    works differently). A difference in MINOR or PATCH is allowed; the session updates
    `GUIDE_VERSION` at the end.
 2. **Implementation task closes:** bump the repository PATCH (or MINOR at a phase
-   closing), update `Cargo.toml` if it exists, add a `CHANGELOG.md` entry
+   closing), update `Cargo.toml` if it exists, then `Cargo.lock` (`cargo update --workspace`; without
+   `cargo`, the `version` line of the three `openstrike*` entries), add a `CHANGELOG.md` entry
    `- <task ID>: <one line>`, set `GUIDE_VERSION`, commit with the version in the
    message (`<ID>: ... (0.1.7)`), wait for green CI.
 3. **Documentation-only session:** bump the guide version (§3.1) and add its
-   `CHANGELOG.md` entry; the repo is untouched.
+   `CHANGELOG.md` entry; the code is untouched. If the edit is in (or is synced to) the repo copy
+   `docs/guide/`, set `GUIDE_VERSION` to the same value: `version-check` fails when they differ.
 4. **After a green CI run:** run `scripts/download_build.sh` (§8); it creates the
    versioned build folder and the manifest.
 5. **Report:** add the line
@@ -174,7 +176,9 @@ echo "version-check OK: repo $V, guide $GV"
 
 Usage (Git Bash on Windows, `gh` logged in): `scripts/download_build.sh [workflow-file] [run-id]`.
 The workflow defaults to `ci.yml` (use `build.yml` until `M-0`/`M-1` rename it). Without a
-run id it takes the latest **successful** run on `main` of that workflow.
+run id it takes the latest **successful** run of the commit checked out in REPO (`HEAD`) and stops
+if there is none, so an older build is never downloaded by mistake. A failed download removes the
+folder it created, so the command can simply be repeated.
 
 ```bash
 #!/usr/bin/env bash
@@ -187,10 +191,11 @@ GUIDE_DIR="${OPENSTRIKE_GUIDE:-C:/Users/A/Proyectos/openstrikeguia v2/PLAN_MAEST
 WORKFLOW="${1:-ci.yml}"
 RUN_ID="${2:-}"
 if [ -z "$RUN_ID" ]; then
-  RUN_ID=$(gh run list -R "$SLUG" --workflow "$WORKFLOW" --branch main --status success \
+  HEAD_SHA=$(git -C "$REPO_DIR" rev-parse HEAD)
+  RUN_ID=$(gh run list -R "$SLUG" --workflow "$WORKFLOW" --commit "$HEAD_SHA" --status success \
            --limit 1 --json databaseId --jq '.[0].databaseId')
 fi
-{ [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ]; } || { echo "ERROR: no successful run of $WORKFLOW" >&2; exit 1; }
+{ [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ]; } || { echo "ERROR: no successful run of $WORKFLOW for HEAD (wait for CI, or pass a run id)" >&2; exit 1; }
 SHA=$(gh run view "$RUN_ID" -R "$SLUG" --json headSha --jq '.headSha')
 git -C "$REPO_DIR" fetch origin --quiet
 GAME_VERSION=$(git -C "$REPO_DIR" show "$SHA:VERSION" 2>/dev/null | tr -d ' \r\n' || true)
@@ -207,6 +212,8 @@ NAME="v${GAME_VERSION}_${DATE}_run-${RUN_ID}"
 DEST="$BUILDS_DIR/$NAME"
 [ ! -e "$DEST" ] || { echo "ERROR: $DEST already exists" >&2; exit 1; }
 mkdir -p "$DEST"
+# A half-downloaded folder would make the next attempt fail with "already exists".
+trap 'rm -rf "$DEST"' EXIT
 [ -f "$BUILDS_DIR/VERSION" ] || echo 1 > "$BUILDS_DIR/VERSION"
 gh run download "$RUN_ID" -R "$SLUG" --dir "$DEST" --name openstrike-windows-x64
 if [ -f "$DEST/openstrike.exe" ]; then
@@ -233,6 +240,7 @@ if [ ! -f "$BUILDS_DIR/INDEX.md" ]; then
   printf '# openstrike-juego index (layout 1)\n\n| Build folder | Game | Guide | Commit | Toolchain |\n|---|---|---|---|---|\n' > "$BUILDS_DIR/INDEX.md"
 fi
 echo "| $NAME | $GAME_VERSION | $GUIDE_VERSION | ${SHA:0:7} | $TOOLCHAIN |" >> "$BUILDS_DIR/INDEX.md"
+trap - EXIT
 echo "BUILD: $DEST"
 ```
 

@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.67] — 2026-12-24
+- `download_build.sh`: downloads the run of `HEAD` only and cleans up after a failed download; guide 3.10.39.
+
 ## [0.0.66] — 2026-12-24
 - `14b-2`: MD2 player models. New `core/src/md2.rs`: safe bounds-checked MD2 v8
   parser (header, skins, texture coordinates, triangles, frames) with

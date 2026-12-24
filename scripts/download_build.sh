@@ -10,11 +10,12 @@ WORKFLOW="${1:-ci.yml}"
 RUN_ID="${2:-}"
 
 if [ -z "$RUN_ID" ]; then
-  RUN_ID=$(gh run list -R "$SLUG" --workflow "$WORKFLOW" --branch main --status success \
+  HEAD_SHA=$(git -C "$REPO_DIR" rev-parse HEAD)
+  RUN_ID=$(gh run list -R "$SLUG" --workflow "$WORKFLOW" --commit "$HEAD_SHA" --status success \
            --limit 1 --json databaseId --jq '.[0].databaseId')
 fi
 
-{ [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ]; } || { echo "ERROR: no successful run of $WORKFLOW" >&2; exit 1; }
+{ [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ]; } || { echo "ERROR: no successful run of $WORKFLOW for HEAD (wait for CI, or pass a run id)" >&2; exit 1; }
 
 SHA=$(gh run view "$RUN_ID" -R "$SLUG" --json headSha --jq '.headSha')
 git -C "$REPO_DIR" fetch origin --quiet
@@ -36,6 +37,8 @@ DEST="$BUILDS_DIR/$NAME"
 
 [ ! -e "$DEST" ] || { echo "ERROR: $DEST already exists" >&2; exit 1; }
 mkdir -p "$DEST"
+# A half-downloaded folder would make the next attempt fail with "already exists".
+trap 'rm -rf "$DEST"' EXIT
 
 [ -f "$BUILDS_DIR/VERSION" ] || echo 1 > "$BUILDS_DIR/VERSION"
 
@@ -70,4 +73,5 @@ fi
 
 echo "| $NAME | $GAME_VERSION | $GUIDE_VERSION | ${SHA:0:7} | $TOOLCHAIN |" >> "$BUILDS_DIR/INDEX.md"
 
+trap - EXIT
 echo "BUILD: $DEST"

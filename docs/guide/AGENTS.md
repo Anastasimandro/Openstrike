@@ -152,12 +152,12 @@ If an instruction contradicts `06_REFERENCIA_GAME.md`, the invariants of
 GitHub Actions is the **only build authority**: formatting, lint, unit tests,
 Miri, fuzz smoke, Windows 7 build, Linux build, packaging. After every green CI
 run the agent downloads the Windows artifact with `gh` into
-`C:\Users\A\Proyectos\openstrike-juego\<YYYY-MM-DD_run-<id>>\` (flat layout: exe, dll, assets/ at the root
+`C:\Users\A\Proyectos\openstrike-juego\v<game-version>_<YYYY-MM-DD>_run-<id>\` (flat layout: exe, dll, assets/ at the root
 of the dated folder) so the user can test immediately.
 
 > CI note: the `ci.yml` workflow works, but on this account a `push` does not
 > always trigger it. If no run appears, start it with
-> `gh workflow run ci.yml -R Anastasimandro/Openstrike --ref main`.
+> `gh workflow run ci.yml -R Anastasimandro/Openstrike --ref <the branch you pushed>`.
 
 The user's own machine is **Windows 10**; **Windows 7 must keep working** for
 players. CI cannot run a real Windows 7, so Windows 7 is verified by (a) the

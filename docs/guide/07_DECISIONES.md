@@ -515,7 +515,8 @@ committed lock. Until now the guide contradicted itself: `00_CONTEXTO`, `03_CODI
 Consequences:
 
 - `Cargo.lock` is tracked. A task that adds or changes a dependency commits the lock
-  with it; any other task must leave it untouched (`git checkout -- Cargo.lock`).
+  with it; any other task must leave it untouched (`git checkout -- Cargo.lock`), except
+  for the three workspace crate versions that the version bump changes (`10_VERSIONES.md` §4).
 - The job `generate-lockfile` keeps its name (every job depends on it) but no longer
   generates anything: it fails when the lock is missing or stale (`cargo metadata
   --locked`) and publishes it as the artifact `cargo-lockfile` and as the cache key.

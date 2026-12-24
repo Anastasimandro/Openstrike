@@ -2,6 +2,12 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.39] — 2026-12-24
+- Error-prone steps fixed: `Cargo.lock` must follow a version bump; CI runs are selected by commit and
+  branch; a download failure in CI is re-run once; warning before `git checkout -- <file>`; a guide edit
+  in the repo copy also sets `GUIDE_VERSION`; build folder name in `AGENTS.md` matches `10_VERSIONES.md`;
+  `download_build.sh` takes the run of `HEAD` and removes a half-downloaded folder (repo `0.0.67`).
+
 ## [3.10.38] — 2026-12-24
 - `14b-2` done (repo `0.0.66`): MD2 player models. New `core/src/md2.rs`
   (safe bounds-checked MD2 v8 parser with `MD2_MAX_*` caps, finite/positive frame

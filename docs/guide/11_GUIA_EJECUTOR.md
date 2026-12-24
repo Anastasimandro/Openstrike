@@ -87,15 +87,18 @@ cargo test --workspace
 
 # CI cycle (the real verdict)
 git push
-gh run list -R Anastasimandro/Openstrike --limit 3
-gh workflow run ci.yml -R Anastasimandro/Openstrike --ref main   # only if no run appeared
+SHA=$(git rev-parse HEAD)
+gh run list -R Anastasimandro/Openstrike --workflow ci.yml --commit "$SHA"   # only runs of YOUR commit
+# only if that list is empty (--ref is the branch you pushed; `main` would test other code):
+gh workflow run ci.yml -R Anastasimandro/Openstrike --ref "$(git branch --show-current)"
 gh run watch <id> -R Anastasimandro/Openstrike
 gh run view <id> -R Anastasimandro/Openstrike --log-failed       # read ONLY the red jobs
 ```
 
 Loop, per piece of the plan: **(1)** write a failing test → **(2)** write the smallest code that
 passes → **(3)** run it → **(4)** run the neighbouring tests (golden, `no_alloc`) → **(5)** next piece.
-Only then push. Fix a red CI job with the smallest change to the file the log names.
+Only then push. The newest run in the list is not necessarily yours: take the `<id>` from the
+list filtered by your commit, or you will report the previous commit's green run. Fix a red CI job with the smallest change to the file the log names.
 
 ---
 
@@ -108,8 +111,14 @@ Only then push. Fix a red CI job with the smallest change to the file the log na
   with `git checkout -- <file>` and redo the edit.
 - **Do not commit formatter noise.** `cargo fmt --all` with the pinned nightly rewrites files outside
   your task; keep only the hunks of your files (`git checkout -- <other file>`).
-- **Never commit** `target/`, `golden/` (gitignored traces). `Cargo.lock` **is** committed (D-51): change it only
-  when the task changes a dependency, and then commit it with that change.
+- **`git checkout -- <file>` throws away every uncommitted change in that file**, including your own
+  good hunks and changes that were there before you. Run `git diff -- <file>` first and read it.
+- **Never commit** `target/`, `golden/` (gitignored traces). `Cargo.lock` **is** committed (D-51): it changes
+  only when (a) the task changes a dependency or (b) you bump the version (`10_VERSIONES.md` §4):
+  the lock records the version of the workspace crates, so without (b) `--locked` fails in CI.
+  For (b) run `cargo update --workspace` (without `cargo`: edit by hand the `version` line of the
+  `openstrike`, `openstrike-core` and `openstrike-net` entries). `git diff Cargo.lock` must show
+  only those three lines.
 - `.sh` files must keep LF line endings; a CRLF shebang breaks them.
 - New `.rs` files start with the GPLv3 header copied from a neighbour; identifiers and comments in English.
 
@@ -135,10 +144,12 @@ Only then push. Fix a red CI job with the smallest change to the file the log na
 ## 7. When CI is red
 
 1. `gh run view <id> --log-failed` — read **only** the failing jobs, from the first `error`.
-2. Find the cause in `12_TRAMPAS_CONOCIDAS.md` (the clippy and Miri entries cover most reds).
-3. Fix only that error, with the smallest edit. Do not "tidy" anything else.
-4. Push, watch the new run. Repeat. Record every red run (id and cause) in §16: it is a finding.
-5. A job that only fails on Linux (`gl-smoke`, ASan) is compiled out on Windows: your local/Windows
+2. If the first error is a download failure (HTTP 429/5xx, e.g. vcpkg fetching a source archive)
+   and no code of the repo is involved: `gh run rerun <id> --failed`, once. Red again → stop and report.
+3. Find the cause in `12_TRAMPAS_CONOCIDAS.md` (the clippy and Miri entries cover most reds).
+4. Fix only that error, with the smallest edit. Do not "tidy" anything else.
+5. Push, watch the new run. Repeat. Record every red run (id and cause) in §16: it is a finding.
+6. A job that only fails on Linux (`gl-smoke`, ASan) is compiled out on Windows: your local/Windows
    build will not show it. Read the Linux log.
 
 ---
@@ -185,7 +196,7 @@ NEXT    <the next unit on the board; do NOT start it>
 6. Did I use only names I found with `grep`?
 7. Are versions bumped (`10_VERSIONES.md` §4) and `scripts/check_version.sh` green?
 8. Did I update the board row, `03_CODIGO_MAP.md` and the card's §16?
-9. Did `Cargo.lock` change only because the task changed a dependency (D-51), and is `git diff --stat` what I expect?
+9. Did `Cargo.lock` change only for a dependency of the task or the version bump (D-51, §5), and is `git diff --stat` what I expect?
 10. Am I about to stop instead of starting the next task?
 
 Any "no" → fix it or write it in the report. Then **stop**.
