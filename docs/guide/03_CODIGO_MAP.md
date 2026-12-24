@@ -46,7 +46,7 @@ Openstrike/
 │   │       ├── physics/{mod,pmove,collision,broadphase,log}.rs
 │   │       ├── weapons/{table,raycast,damage,recoil,reload,inventory}.rs   (phase 2)
 │   │       ├── game/{health,rounds,economy,bomb,grenades}.rs               (phase 2)
-│   │       ├── net/{protocol,session,input_queue,snapshot,client_input,events,predict,reconcile,validate,remote}.rs (phase 3)
+│   │       ├── net/{protocol,session,input_queue,snapshot,client_input,events,predict,reconcile,validate,remote,interpolate}.rs (phase 3)
 │   │       ├── bots/…                                                       (phase 4)
 │   │       └── settings.rs, stats.rs
 │   ├── openstrike-net/         ← transport over `rusty_enet` (no SDL); created by 13a-1
@@ -153,6 +153,7 @@ Openstrike/
 | `core/src/net/events.rs` (`Event`, `EventPayload`, `EventError`, `EventReject`, `EventCounters`, `EventSeq`, `EventWindows`, `payload_len`, `EVENT_WINDOW` 64, `EVENT_TICK_WINDOW` 128), `core/src/net/protocol.rs` (`EVENT_*` constants), `core/tests/events.rs`, `fuzz/fuzz_targets/fuzz_decode_event.rs` + corpus | ✅ created / edited | `13d-1` |
 | `core/src/net/validate.rs` (`RejectReason`, `Correction`, `ValidationOutcome`, `ReasonLog`, `HostView`, `PlayerView`, `ValidationCounters`, `Validator`, pure `check_*` functions, `fire_interval_ticks`, `defuse_time_ticks`, `buy_item_id`/`buy_item_from_id`, `radio_message_valid`, `event_type_index`, `EVENT_RATE_*`, `DEFUSE_RANGE` 80.0, `GRENADE_*`, `BUY_*`, `FIRE_MODE_MAX` 1, `RADIO_MESSAGE_COUNT` 8, `REASON_LOG_CAPACITY` 64), `core/tests/validate.rs` | ✅ created | `13d-2` |
 | `core/src/net/remote.rs` (`RemotePlayer`, `RemoteSnapshot`, `REMOTE_SNAPSHOT_CAPACITY` 3, `REMOTE_UNSTABLE_MS` 500), `core/tests/remote.rs` | ✅ created | `14a` |
+| `core/src/net/interpolate.rs` (`RemoteRenderClock`, `RenderTick`, `InterpolatedPose`, `interpolate_position`, `interpolate_angle_deg`, `interpolate_between`, `interpolate_at`, `REMOTE_RENDER_DELAY_MS` 100, `REMOTE_RENDER_DELAY_TICKS` 6.4), `core/tests/interpolate.rs` | ✅ created | `14b-1` |
 | `net/src/match_loop.rs` (`HostMatch`, `ClientMatch`, `MatchError`, `starting_loadout`, `default_client_spawn`, `input_cmd_from_local`, `cycle_target`, `TICK_US`, `SENT_EVENT_SLOTS`), `net/src/{handshake,session_glue,lib}.rs` (raw match poll/send surface, `MatchPacket`, `from_host`/`sync_match`), `net/tests/vertical_slice.rs` (loopback + zero-allocation deterministic updates), `app/src/renderer/remote.rs` + `app/src/renderer/mod.rs` (fixed placeholders), `app/src/{main,ui/multiplayer_screen}.rs` (hand-off, match loops, actions/HUD/summary log), `app/tests/gl_smoke.rs` placeholder smoke | ✅ created / edited | `13e-1` |
 
 ### M-3 — core foundations (implemented, repo `0.0.5`, 2026-12-04)
@@ -588,6 +589,20 @@ Openstrike/
 | Not covered | Interpolation/extrapolation (`14b-1`), MD2 models (`14b-2`), predicting remotes, snapshot format changes, lag compensation, team identity (stays in `Session` of `13b-1`) |
 | Deviations / findings | `pub mod remote;` + re-exports in `core/src/net/mod.rs` and the `remote` entry in the Miri matrix of `ci.yml` are bookkeeping outside §7; team is not a snapshot field (comes from `Session`); `alive` is derived from `hp > 0`; frozen and unstable share one flag because v1 has no extrapolation |
 | Tests | 6 in `core/tests/remote.rs` (3-snapshot capacity and all fields including alive, `pose_at` and no interpolation, duplicate/old discard/ring overwrite/tick-ordered reinsertion, `u32` wrap insertion and queries, 499/500 ms freeze/unstable and recovery, invalid states, 1,000 cycles at 0 allocations; Miri cycles cut to 8); `remote` added to the Miri matrix |
+
+### 14b-1 — Remote interpolation (implemented, repo `0.0.65`, 2026-12-24)
+
+| Item | Real API / value |
+|---|---|
+| `core::net::interpolate` constants | `REMOTE_RENDER_DELAY_MS` 100 (provisional H-05), `REMOTE_RENDER_DELAY_TICKS` 6.4 (100 ms × 64 Hz) |
+| `RenderTick` | `{ tick: u32, fraction: f32 }`; integer part (wrapping) plus fractional part in `[0, 1)`; `RemoteRenderClock` returns it, helpers clamp invalid/non-finite fractions |
+| `RemoteRenderClock` | `new()`/`default()`, `record(server_tick, now_ms) -> bool` (only newer ticks accepted with wrap-safe signed diff), `latest_tick() -> Option<u32>`, `latest_ms() -> Option<u64>`, `render_time(now_ms) -> Option<RenderTick>` = latest tick + elapsed milliseconds − 100 ms delay, integer math in milli-ticks with `u32` wrap; never reads the local `alpha`; `Copy`, no allocation |
+| `InterpolatedPose` | `{ pos: Vec3, yaw: f32, pitch: f32 }`; `yaw` wrapped to `[-180, 180)`, angles in degrees; discrete snapshot fields stay on the `RemoteSnapshot` |
+| Pure helpers | `interpolate_position(from, to, fraction) -> Vec3` (linear, clamped, non-finite endpoints fall back); `interpolate_angle_deg(from_deg, to_deg, fraction) -> f32` (shortest path across ±180°, wrapped, non-finite fallback); `interpolate_between(&RemoteSnapshot, &RemoteSnapshot, fraction) -> InterpolatedPose` |
+| `interpolate_at` | `interpolate_at(&RemotePlayer, RenderTick) -> Option<InterpolatedPose>`: wrap-safe search of the 3 stored snapshots; blends between the surrounding pair with fractional ticks; before the oldest keeps oldest, with no next snapshot keeps last pose, no extrapolation; `None` only when empty |
+| Not covered | Extrapolation, lag compensation, MD2 models (`14b-2`), renderer/client-loop wiring (main.rs/renderer not in §7), changing the delay or the wire format |
+| Deviations / findings | `pub mod interpolate;` + re-exports in `core/src/net/mod.rs` and the `interpolate` entry in the Miri matrix of `ci.yml` are bookkeeping outside §7; with the 3-snapshot ring and the discrete 64 Hz grid a 20 Hz span can be 93.75 ms < 100 ms, so the render tick can be 0.4 tick before the oldest snapshot for one frame at arrival and clamps to it (no extrapolation) |
+| Tests | 10 in `core/tests/interpolate.rs` (100 ms/6.4 tick clock, newer-only clock and wrap, linear position continuity, shortest angles including seams, angle-seam property, no extrapolation, two-snapshot helper, 20 Hz snapshots rendered smoothly at 64 Hz, tick-wrap property, 1,000 cycles at 0 allocations with Miri cut to 8) |
 
 ### 13e-1 — App network loop wiring (host and client) (implemented, repo `0.0.64`, 2026-12-24)
 
@@ -1247,7 +1262,7 @@ opens a 6-tick (~94 ms) frictionless window. XZ cap 320 every air tick.
 | # | Finding | Status / owner |
 |---|---|---|
 | F-21 | `physics_test` left `saltar_held` uninitialised | Closed by Rust (struct init is mandatory) — checked in `M-6` |
-| F-22 | `renderer_draw_frame(alpha)` ignores `alpha`; remote interpolation (14b-1) needs its own render time | Open — task `14b-1` |
+| F-22 | `renderer_draw_frame(alpha)` ignores `alpha`; remote interpolation (14b-1) needs its own render time | Core part done by `14b-1` (`net::interpolate::RemoteRenderClock` has its own render time); wiring the client loop/renderer to it remains open (files outside the 14b-1 card) |
 | F-23 | The map does not replace the code | Rule kept |
 | F-24 | `broadphase` unused and hard-coded to 512×512×192 | Closed by `M-5` (bounds from the map, `u32` indices, every query goes through it) |
 | F-25 | Failed `audio_init()` aborts the game | **Closed by `M-8`**: `Audio::new` cannot fail, a disabled instance makes every call a no-op |

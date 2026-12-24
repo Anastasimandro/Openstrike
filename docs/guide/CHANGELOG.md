@@ -2,6 +2,20 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.37] — 2026-12-24
+- `14b-1` done (repo `0.0.65`): remote interpolation in
+  `core/src/net/interpolate.rs` (`REMOTE_RENDER_DELAY_MS` 100 ms = 6.4 ticks,
+  `RemoteRenderClock` with elapsed time and wrap-safe `u32` ticks, `RenderTick`,
+  `InterpolatedPose`, linear `interpolate_position`, shortest-path
+  `interpolate_angle_deg` across `±180°`, `interpolate_between` and
+  `interpolate_at` over `RemotePlayer` with no extrapolation), new
+  `core/tests/interpolate.rs` (10 tests including the wrap/angle-seam properties,
+  20 Hz snapshots at 64 Hz and 0 allocations) and notes in `03_CODIGO_MAP.md`
+  and `multiplayer/04_SNAPSHOTS_PREDICCION.md`. No value of `06`, invariant, tick
+  rate, frequency or wire format moved; `pub mod interpolate` + re-exports in
+  `net/mod.rs` and the `interpolate` entry in the Miri matrix are bookkeeping
+  outside §7.
+
 ## [3.10.36] — 2026-12-24
 - `13e-1` recorded as done (repo `0.0.64`): board row ✅ with its note and the §10
   block table update (the in-game wiring blocker is resolved; `13e` remains ⛔ only on

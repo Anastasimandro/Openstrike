@@ -24,6 +24,7 @@
 pub mod client_input;
 pub mod events;
 pub mod input_queue;
+pub mod interpolate;
 pub mod predict;
 pub mod protocol;
 pub mod reconcile;
@@ -41,6 +42,11 @@ pub use events::{
 pub use input_queue::{
     AppliedInput, InputCounters, InputQueues, InputReject, INPUT_MAX_AHEAD, INPUT_QUEUE_CAPACITY,
     INPUT_RATE_MAX, INPUT_RATE_WINDOW_TICKS, INPUT_REPEAT_TICKS,
+};
+pub use interpolate::{
+    interpolate_angle_deg, interpolate_at, interpolate_between, interpolate_position,
+    InterpolatedPose, RemoteRenderClock, RenderTick, REMOTE_RENDER_DELAY_MS,
+    REMOTE_RENDER_DELAY_TICKS,
 };
 pub use predict::{
     phys_input_from_cmd, Prediction, PredictionEntry, PredictionError, PREDICTION_HISTORY_LEN,

@@ -770,10 +770,32 @@ Rules:
 | `13e` | LAN vertical slice, 2 players | `13c-3`, `13d-2`, `14a`, `13e-1` | ⛔ | `tareas/fase3/13e_vertical_lan.md` |
 | `13g` | Basic reconnection | `13e`, `13b-1` | ⬜ | `tareas/fase3/13g_reconexion.md` |
 | `14a` | Remote state | `13b-3`, `8e` | ✅ | `tareas/fase3/14a_estado_remoto.md` |
-| `14b-1` | Remote interpolation | `14a` | ⬜ | `tareas/fase3/14b-1_interpolacion.md` |
+| `14b-1` | Remote interpolation | `14a` | ✅ | `tareas/fase3/14b-1_interpolacion.md` |
 | `14b-2` | MD2 models | `14b-1` | ⬜ | `tareas/fase3/14b-2_modelos_md2.md` |
 | `15` | Spectator | `13e`, `10a`, `8e` | ⬜ | `tareas/fase3/15_espectador.md` |
 
+> **2026-12-24 — `14b-1` done (guide 3.10.37, repo `0.0.65`, thirty-third unit of `D-49`).**
+> Remote interpolation. New `core/src/net/interpolate.rs`: `REMOTE_RENDER_DELAY_MS`
+> 100 ms (provisional H-05) = `REMOTE_RENDER_DELAY_TICKS` 6.4 at 64 Hz;
+> `RemoteRenderClock` estimates the render time from the latest snapshot tick,
+> injected milliseconds and the delay (never the local renderer's `alpha`), with
+> wrap-safe newer-only recording and `u32` wrap arithmetic; `RenderTick { tick,
+> fraction }`; `InterpolatedPose { pos, yaw, pitch }` in degrees; linear
+> `interpolate_position`; shortest-path `interpolate_angle_deg` across `±180°`;
+> `interpolate_between` for two `RemoteSnapshot`s and `interpolate_at` over
+> `RemotePlayer` (before the oldest snapshot keeps the oldest pose, with no next
+> snapshot keeps the last pose, nothing is extrapolated). All fixed `Copy`
+> values, no `unsafe`, no allocation. Tests: 10 in `core/tests/interpolate.rs`
+> (100 ms/6.4 ticks clock, clock wrap, continuity, shortest angles including
+> seams, property tests for the angle seam and `u32` tick wrap, no
+> extrapolation, 20 Hz snapshots rendered smoothly at 64 Hz, 1,000 cycles at
+> **0** allocations with Miri cut to 8). The `interpolate` entry in the Miri
+> matrix and `pub mod interpolate` + re-exports in `net/mod.rs` are bookkeeping
+> outside §7 and are recorded in the card. Wiring the client renderer to this
+> module stays out of scope. No value of `06`, invariant, tick rate or frequency
+> moved. Next startable unit in board order is `14b-2` (MD2 models, needs
+> `14b-1` ✅).
+>
 > **2026-12-24 — `13e-1` done (guide 3.10.36, repo `0.0.64`, thirty-second unit of `D-49`).**
 > App network loop wiring (host and client). New `net/src/match_loop.rs`: fixed-array
 > `HostMatch` (non-blocking handshake poll + `SessionGlue` joins/leaves and announcements,

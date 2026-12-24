@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## [0.0.65] — 2026-12-24
+- `14b-1`: remote interpolation. New `core/src/net/interpolate.rs`:
+  `REMOTE_RENDER_DELAY_MS` 100 ms (provisional H-05) = `REMOTE_RENDER_DELAY_TICKS`
+  6.4 at 64 Hz; `RemoteRenderClock` records only newer snapshot ticks with
+  wrap-safe `u32` comparisons and turns snapshot ticks plus injected
+  milliseconds minus the delay into `RenderTick { tick, fraction }` (never the
+  local renderer's `alpha`); `InterpolatedPose { pos, yaw, pitch }` in degrees;
+  linear `interpolate_position`, shortest-path `interpolate_angle_deg` across
+  `±180°`, `interpolate_between` and `interpolate_at` over `RemotePlayer`
+  (before the oldest snapshot keeps the oldest pose, with no next snapshot
+  keeps the last pose, no extrapolation). Fixed `Copy` values, no `unsafe`, no
+  allocations. New `core/tests/interpolate.rs`: 10 tests (clock delay and wrap,
+  linear continuity, shortest angles and seam, no extrapolation, 20 Hz
+  snapshots smooth at 64 Hz, property tests for the angle seam and tick wrap,
+  1,000 cycles at 0 allocations with Miri cut to 8). `pub mod interpolate` +
+  re-exports in `core/src/net/mod.rs` and the `interpolate` Miri matrix entry
+  are bookkeeping outside §7. Renderer/client wiring stays open; no value of
+  `06`, invariant, tick rate, frequency or wire format moved.
+
 ## [0.0.64] — 2026-12-24
 - `13e-1`: app network loop wiring (host and client). New
   `net/src/match_loop.rs`: fixed-array `HostMatch` (handshake poll, `SessionGlue`

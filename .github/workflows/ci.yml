@@ -230,6 +230,7 @@ jobs:
           - health
           - hull
           - input_queue
+          - interpolate
           - inventory
           - map_golden
           - map_validation

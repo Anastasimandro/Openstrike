@@ -206,6 +206,24 @@ without an accepted snapshot freezes the last pose and sets the unstable mark
 (`is_unstable`, `is_frozen`), which a newer accepted snapshot clears. The loop
 allocates nothing.
 
+Implementation (`14b-1`, `core/src/net/interpolate.rs`): `REMOTE_RENDER_DELAY_MS`
+is 100 ms (provisional H-05) = `REMOTE_RENDER_DELAY_TICKS` 6.4 ticks at 64 Hz.
+`RemoteRenderClock` records only newer snapshot ticks (wrap-safe signed
+difference) with their injected reception time and returns
+`RenderTick { tick, fraction }` = latest tick + elapsed milliseconds − delay,
+using integer milli-ticks and wrapping `u32` for the integer part; it never
+reads the local renderer's `alpha`. `interpolate_position` is linear clamped;
+`interpolate_angle_deg` takes the shortest path across `±180°` and returns the
+result in `[-180, 180)`; `interpolate_between` converts the snapshot angles
+from degrees ×100 to degrees; `interpolate_at(&RemotePlayer, RenderTick)`
+blends between the two stored snapshots surrounding the render tick. Before
+the oldest snapshot it keeps the oldest pose and when there is no next
+snapshot it keeps the last pose: nothing is extrapolated. All values are `Copy`
+and allocate nothing. With the 3-snapshot ring and the discrete 64 Hz snapshot
+grid some 20 Hz spans are 93.75 ms (< 100 ms), so for one frame at arrival the
+render tick can be 0.4 tick before the oldest snapshot and clamps to it.
+Renderer/client-loop wiring is outside `14b-1` and remains open.
+
 ## 8. Clock and wrap
 
 - `u32` ticks at 64 Hz.
@@ -253,7 +271,10 @@ an estimate: IPv4 + UDP are 28 B and the ENet header is variable. They are
 - Prediction: 128 ticks of history, no leaks or overflows.
 - Reconciliation: error <1.0 u does not correct; ≥1.0 u re-simulates; without
   history it snaps.
-- Interpolation: two snapshots, a gap, 100 ms delay, no extrapolation.
+- Interpolation (`14b-1`): 100 ms delay = 6.4 ticks, clock wrap, linear position,
+  shortest-path angles and angle seam property, tick wrap property, no
+  extrapolation, 20 Hz snapshots rendered smoothly at 64 Hz, 0 allocations
+  (`core/tests/interpolate.rs`, 10 tests).
 - Remote state (`14a`): 3-snapshot ring, duplicate/old discard, `pose_at`,
   `u32` wrap, 500 ms freeze/unstable and zero allocations (`core/tests/remote.rs`).
 - Fuzz target `fuzz_decode_snapshot` never panics.
@@ -261,7 +282,7 @@ an estimate: IPv4 + UDP are 28 B and the ENet header is variable. They are
 
 ## 11.1 Match loop note (`13e-1`)
 
-`HostMatch` builds one snapshot per accepted remote recipient on each due 20 Hz tick with `build_snapshot` over the authoritative `PlayerState`s (15 B header + 31 B states unchanged) and sends it on channel 1 (sequenced realtime); the recipient's `last_input_tick` comes from `InputQueues::last_input_tick`. `SnapshotHistory` has an entry at each newly applied input command tick for the recipient's checkpoint. `ClientMatch` decodes snapshots, discards stale `server_tick`, reconciles its local slot through `Reconciler::reconcile` against the loaded map/broadphase, and records every other slot into `RemotePlayer` (latest pose only; `advance_time` marks unstable/frozen after 500 ms). The client renders remotes with `renderer::remote::RemoteLayer`: one projected rectangle plus facing marker per active remote in a single `Draw2d` batch (≤1 draw call, no texture/GL object, zero steady-frame allocations, inside the 150-call budget and 512×512 texture limit). App HUD weapon/ammo/health are written from the host authoritative slot or client predicted/reconciled inventory; a F2-toggled once-per-second summary line (frame loop only, off by default, token-free) reports `NetStats` rates/discards, reconciliation corrections/snaps/mean/max, server validator accepts/rejects and unstable remotes.
+`HostMatch` builds one snapshot per accepted remote recipient on each due 20 Hz tick with `build_snapshot` over the authoritative `PlayerState`s (15 B header + 31 B states unchanged) and sends it on channel 1 (sequenced realtime); the recipient's `last_input_tick` comes from `InputQueues::last_input_tick`. `SnapshotHistory` has an entry at each newly applied input command tick for the recipient's checkpoint. `ClientMatch` decodes snapshots, discards stale `server_tick`, reconciles its local slot through `Reconciler::reconcile` against the loaded map/broadphase, and records every other slot into `RemotePlayer` (latest pose only; `advance_time` marks unstable/frozen after 500 ms; the `14b-1` interpolation module is ready in core but not wired into `ClientMatch`/renderer yet). The client renders remotes with `renderer::remote::RemoteLayer`: one projected rectangle plus facing marker per active remote in a single `Draw2d` batch (≤1 draw call, no texture/GL object, zero steady-frame allocations, inside the 150-call budget and 512×512 texture limit). App HUD weapon/ammo/health are written from the host authoritative slot or client predicted/reconciled inventory; a F2-toggled once-per-second summary line (frame loop only, off by default, token-free) reports `NetStats` rates/discards, reconciliation corrections/snaps/mean/max, server validator accepts/rejects and unstable remotes.
 
 ## 12. Related documents
 
