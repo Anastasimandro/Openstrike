@@ -313,6 +313,13 @@ impl Transport {
         Ok(())
     }
 
+    /// Smoothed round-trip time of `peer` in milliseconds, as `ENet` measures
+    /// it; `None` for an unknown peer.
+    pub fn round_trip_ms(&mut self, peer: PeerId) -> Option<u32> {
+        let entry = self.host.get_peer_mut(rusty_enet::PeerID(peer.0))?;
+        u32::try_from(entry.round_trip_time().as_millis()).ok()
+    }
+
     /// Queues a reliable packet of an event type on channel 0.
     ///
     /// The payload starts with the type byte and must match `kind`. A payload

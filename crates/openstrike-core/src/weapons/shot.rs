@@ -7,7 +7,9 @@
 
 use crate::game::Health;
 use crate::math::Vec3;
+use crate::net::interpolate::REMOTE_RENDER_DELAY_MS;
 use crate::physics::Broadphase;
+use crate::types::TICK_RATE;
 use crate::weapons::damage::{calculate, DamageResult, HitZone};
 use crate::weapons::recoil::{direction_of, Recoil};
 use crate::weapons::{raycast_bullet, weapon_data, PlayerBox, RaycastHit, RaycastKind};
@@ -178,6 +180,70 @@ impl PracticeTarget {
     }
 }
 
+/// Ticks of past positions the host keeps per player (0.5 s).
+pub const REWIND_HISTORY_TICKS: usize = 32;
+/// Longest rewind: 250 ms. A slower connection has to lead its targets, so
+/// nobody is hit long after reaching cover.
+pub const REWIND_MAX_TICKS: u32 = 16;
+
+/// How far back the targets of a remote shooter are placed: its round trip
+/// plus the delay it draws the others with.
+#[must_use]
+pub fn rewind_ticks(round_trip_ms: u32) -> u32 {
+    let delay = REMOTE_RENDER_DELAY_MS.saturating_add(round_trip_ms);
+    (delay.saturating_mul(TICK_RATE) / 1000).min(REWIND_MAX_TICKS)
+}
+
+/// Where one player was during the last [`REWIND_HISTORY_TICKS`] host ticks.
+#[derive(Clone, Copy, Debug)]
+pub struct PositionTrail {
+    samples: [(Vec3, bool); REWIND_HISTORY_TICKS],
+    next: usize,
+    len: usize,
+}
+
+impl Default for PositionTrail {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PositionTrail {
+    /// An empty trail.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            samples: [(Vec3::ZERO, false); REWIND_HISTORY_TICKS],
+            next: 0,
+            len: 0,
+        }
+    }
+
+    /// Forgets the past, for a player that has just (re)appeared.
+    pub const fn clear(&mut self) {
+        self.next = 0;
+        self.len = 0;
+    }
+
+    /// Adds the feet position and stance of the current tick.
+    pub fn push(&mut self, feet: Vec3, crouched: bool) {
+        self.samples[self.next] = (feet, crouched);
+        self.next = (self.next + 1) % REWIND_HISTORY_TICKS;
+        self.len = (self.len + 1).min(REWIND_HISTORY_TICKS);
+    }
+
+    /// Position and stance `ticks` before the newest sample, or the oldest one
+    /// kept; `None` when empty.
+    #[must_use]
+    pub fn ago(&self, ticks: u32) -> Option<(Vec3, bool)> {
+        let back = usize::try_from(ticks)
+            .unwrap_or(usize::MAX)
+            .min(self.len.checked_sub(1)?);
+        let index = (self.next + REWIND_HISTORY_TICKS - 1 - back) % REWIND_HISTORY_TICKS;
+        self.samples.get(index).copied()
+    }
+}
+
 /// The trigger of the local player: a semi-automatic weapon fires once per
 /// press.
 #[derive(Clone, Copy, Debug, Default)]
@@ -222,6 +288,23 @@ mod tests {
             assert!(!trigger.pull(false, weapon));
             assert!(trigger.pull(true, weapon));
         }
+    }
+
+    #[test]
+    fn a_trail_gives_the_past_and_the_rewind_is_capped() {
+        let mut trail = PositionTrail::new();
+        assert!(trail.ago(0).is_none());
+        for step in 0..40_u8 {
+            trail.push(Vec3::new(f32::from(step), 0.0, 0.0), false);
+        }
+        assert_eq!(trail.ago(0).map(|s| s.0.x), Some(39.0));
+        assert_eq!(trail.ago(10).map(|s| s.0.x), Some(29.0));
+        assert_eq!(trail.ago(1000).map(|s| s.0.x), Some(8.0));
+        trail.clear();
+        assert!(trail.ago(0).is_none());
+        assert_eq!(rewind_ticks(0), 6);
+        assert_eq!(rewind_ticks(50), 9);
+        assert_eq!(rewind_ticks(5000), REWIND_MAX_TICKS);
     }
 
     fn shooter(pitch: f32) -> Shooter {

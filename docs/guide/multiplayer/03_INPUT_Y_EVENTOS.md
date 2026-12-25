@@ -171,7 +171,7 @@ If an action is not valid:
 ## 9. Shots and latency
 
 - The host validates the shot against the **current** state at the tick in which
-  it processes it. There is no lag compensation in v1 (D-25).
+  it processes it. The bullet trace of a remote shot rewinds the other players (D-25, lag compensation).
 - The client may show muzzle flash and sound immediately; the impact and damage
   arrive confirmed.
 - The difference between client and host is measured in V-09/V-10 and documented

@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.72] — 2026-12-25
+- LAN lag compensation: the host judges a client shot against where that client saw the others (up to 250 ms back); guide 3.10.44.
+
 ## [0.0.71] — 2026-12-25
 - Pistols, bolt-action snipers and pump shotguns fire one shot per click; guide 3.10.43.
 

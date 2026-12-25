@@ -57,7 +57,9 @@ use openstrike_core::types::TICK_DT;
 use openstrike_core::weapons::inventory::Inventory;
 use openstrike_core::weapons::inventory::Slot;
 use openstrike_core::weapons::recoil::Recoil;
-use openstrike_core::weapons::shot::{apply_hit, fire, Shooter, RESPAWN_TICKS};
+use openstrike_core::weapons::shot::{
+    apply_hit, fire, rewind_ticks, PositionTrail, Shooter, RESPAWN_TICKS,
+};
 use openstrike_core::weapons::table::{weapon_data, WeaponCategory, WeaponId};
 use openstrike_core::weapons::PlayerBox;
 use std::net::SocketAddr;
@@ -225,6 +227,8 @@ struct HostSlot {
     dead_ticks: u32,
     /// Weapon of a shot accepted and not traced yet.
     pending_shot: Option<WeaponId>,
+    /// Past positions, to judge remote shots as their shooter saw them.
+    trail: PositionTrail,
 }
 
 impl HostSlot {
@@ -244,6 +248,7 @@ impl HostSlot {
             recoil: Recoil::default(),
             dead_ticks: 0,
             pending_shot: None,
+            trail: PositionTrail::new(),
         }
     }
 
@@ -256,6 +261,7 @@ impl HostSlot {
         self.dead_ticks += 1;
         if self.dead_ticks >= RESPAWN_TICKS {
             self.dead_ticks = 0;
+            self.trail.clear();
             self.health = Health::new();
             self.inventory = starting_loadout();
             self.player = PhysPlayer::at(self.spawn);
@@ -487,6 +493,11 @@ impl HostMatch {
             self.slots[index].tick_life();
         }
 
+        for slot in &mut self.slots {
+            if slot.active && slot.health.is_alive() {
+                slot.trail.push(slot.player.pos, slot.player.crouched);
+            }
+        }
         for index in 0..MAX_PLAYERS {
             self.resolve_shot(index, broadphase);
         }
@@ -589,6 +600,7 @@ impl HostMatch {
                             recoil: Recoil::new(self.host_tick, u32::from(slot_id)),
                             dead_ticks: 0,
                             pending_shot: None,
+                            trail: PositionTrail::new(),
                         };
                     }
                 }
@@ -793,16 +805,29 @@ impl HostMatch {
     }
 
     /// Traces the shot of `index` against the living players and hurts the one
-    /// it reaches. There is no lag compensation yet: targets are where they are.
+    /// it reaches. For a remote shooter the others are put back where it saw
+    /// them (lag compensation); the host player sees the present.
     fn resolve_shot(&mut self, index: usize, broadphase: &Broadphase) {
         let Some(weapon) = self.slots[index].pending_shot.take() else {
             return;
+        };
+        let rewind = match u8::try_from(index) {
+            Ok(slot) if slot != HOST_SLOT => self
+                .glue
+                .host_mut()
+                .round_trip_ms(slot)
+                .map_or(0, rewind_ticks),
+            _ => 0,
         };
         let mut targets = [PlayerBox::new(0, Vec3::ZERO, false); MAX_PLAYERS];
         let mut count = 0_usize;
         for (id, slot) in (0_u32..).zip(self.slots.iter()) {
             if slot.active && slot.health.is_alive() {
-                targets[count] = PlayerBox::new(id, slot.player.pos, slot.player.crouched);
+                let (pos, crouched) = slot
+                    .trail
+                    .ago(rewind)
+                    .unwrap_or((slot.player.pos, slot.player.crouched));
+                targets[count] = PlayerBox::new(id, pos, crouched);
                 count += 1;
             }
         }

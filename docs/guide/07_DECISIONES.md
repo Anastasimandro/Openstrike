@@ -149,10 +149,11 @@ An event outside the deduplication window is discarded; the simulation is not
 rewound. Discrete actions are validated when they arrive and applied to the
 current state. Source: `multiplayer/03_INPUT_Y_EVENTOS.md`.
 
-### D-25 — No lag compensation in v1
-The host uses the current state when processing the shot. It is documented as a
-limitation; latency compensation is a future improvement. Source:
-`multiplayer/03_INPUT_Y_EVENTOS.md`.
+### D-25 — Lag compensation on the host (replaces "No lag compensation in v1")
+For a remote shooter the host places the other players where that client saw
+them: its round trip plus the 100 ms interpolation delay, capped at 250 ms.
+Damage still uses the current health; the host player is not compensated.
+Events stay validated against the current state. Code: `weapons/shot.rs`.
 
 ### D-26 — Own assets
 Models, textures, sounds and maps are own or CC0/CC-BY compatible with GPLv3. No
@@ -453,7 +454,7 @@ None is a measurement. They are not used to block tasks.
 | F-01 | Own ENet allocator/pool | No measurements justify it |
 | F-02 | Snapshot delta compression | 10 players fit without it |
 | F-03 | Interest management | Small map and players in v1 |
-| F-04 | Lag compensation | High complexity; validate the feel first |
+| F-04 | Lag compensation | Done in repo `0.0.72` (D-25) |
 | F-05 | Remote extrapolation | Hold-last is enough in v1 |
 | F-06 | NAT punch / UPnP / NAT-PMP / PCP / STUN | LAN/Radmin/port forwarding first |
 | F-07 | Discovery server and server list | Not mandatory in v1 |

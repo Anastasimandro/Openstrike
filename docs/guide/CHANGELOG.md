@@ -2,6 +2,9 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.44] — 2026-12-25
+- Lag compensation (repo `0.0.72`): `shot::PositionTrail` and `rewind_ticks`; replaces D-25 (F-04 done).
+
 ## [3.10.43] — 2026-12-25
 - Semi-automatic fire: `WeaponId::is_automatic` and `shot::Trigger` (repo `0.0.71`).
   The host does not enforce it on remote clients; it only limits the rate.

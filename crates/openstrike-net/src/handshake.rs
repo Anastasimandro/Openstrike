@@ -408,6 +408,12 @@ impl HostSession {
         self.players.get(index).copied().flatten()
     }
 
+    /// Round-trip time of the player in `slot`, in milliseconds.
+    pub fn round_trip_ms(&mut self, slot: u8) -> Option<u32> {
+        let peer = self.remote_player(slot)?.peer;
+        self.server.round_trip_ms(peer)
+    }
+
     /// Services the host once without blocking and checks handshake timeouts.
     ///
     /// # Errors
