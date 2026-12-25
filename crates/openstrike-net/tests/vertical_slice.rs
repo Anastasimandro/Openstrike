@@ -49,6 +49,7 @@ use openstrike_core::net::snapshot::{
 use openstrike_core::net::validate::{HostView, PlayerView, Validator};
 use openstrike_core::physics::{Broadphase, PhysPlayer};
 use openstrike_core::weapons::inventory::Slot;
+use openstrike_core::weapons::recoil::angles_of;
 use openstrike_net::match_loop::{default_client_spawn, ClientMatch, HostMatch, TICK_US};
 use openstrike_net::ClientState;
 
@@ -606,13 +607,13 @@ fn a_shot_hurts_the_other_player() {
     }
     let from = host.local_player().expect("host player");
     let to = host.player(1).expect("client player");
-    let (dx, dz) = (to.pos.x - from.pos.x, to.pos.z - from.pos.z);
-    let mut aim = sample(0.0, 0.0, false);
-    aim.yaw_degrees = dx.atan2(-dz).to_degrees();
     // From the eye down to the middle of the body.
-    aim.pitch_degrees = (to.pos.y + 36.0 - from.pos.y - from.view_height())
-        .atan2(dx.hypot(dz))
-        .to_degrees();
+    let mut towards = to.pos;
+    towards.y += 36.0 - from.view_height();
+    let (yaw, pitch) = angles_of(towards.sub(from.pos));
+    let mut aim = sample(0.0, 0.0, false);
+    aim.yaw_degrees = yaw;
+    aim.pitch_degrees = pitch;
     for _ in 0..640_u32 {
         now += 16;
         host.service(now, &map).expect("host service");
