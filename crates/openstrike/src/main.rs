@@ -83,7 +83,7 @@ use openstrike_core::settings::{Action, Key as BoundKey, Settings, SETTINGS_PATH
 use openstrike_core::types::{TICK_DT, TICK_RATE};
 use openstrike_core::weapons::inventory::{Inventory, Slot};
 use openstrike_core::weapons::recoil::Recoil;
-use openstrike_core::weapons::shot::{PracticeTarget, Shooter};
+use openstrike_core::weapons::shot::{PracticeTarget, Shooter, Trigger};
 use openstrike_core::weapons::WeaponId;
 use openstrike_net::match_loop::{self, ClientMatch, HostMatch, TICK_US};
 use openstrike_net::ClientState;
@@ -288,6 +288,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // shot and a dummy to hit while there are no bots.
     let mut recoil = Recoil::new(1, 0);
     let mut fire_cooldown = 0_u32;
+    let mut trigger = Trigger::default();
     let mut dummy: Option<PracticeTarget> = None;
     let mut hud_state = HudState::stub();
     inventory.write_hud(&mut hud_state);
@@ -754,8 +755,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         elapsed_ms(&net_clock),
                         sample,
                     );
-                    if input.fire_held {
-                        let _ = host.local_fire(&simulation.map);
+                    if let Some(weapon) = host.local_inventory().and_then(|i| i.active_weapon()) {
+                        if trigger.pull(input.fire_held, weapon) && host.local_fire(&simulation.map)
+                        {
+                            trigger.fired();
+                        }
                     }
                     if reload {
                         let _ = host.local_reload(&simulation.map);
@@ -783,8 +787,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let sample = local_input_sample(&input, look, reload);
                     let slot_request = input.take_slot_request();
                     let notches = input.take_wheel();
-                    if input.fire_held {
-                        let _ = client.request_fire();
+                    if let Some(weapon) = client.local_inventory().active_weapon() {
+                        if trigger.pull(input.fire_held, weapon) && client.request_fire() {
+                            trigger.fired();
+                        }
                     }
                     if reload {
                         let _ = client.request_reload();
@@ -824,7 +830,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     if let Some(target) = dummy.as_mut() {
                         target.tick();
                     }
-                    if input.fire_held && fire_cooldown == 0 && inventory.consume_round() {
+                    let pulled = inventory
+                        .active_weapon()
+                        .is_some_and(|weapon| trigger.pull(input.fire_held, weapon));
+                    if pulled && fire_cooldown == 0 && inventory.consume_round() {
+                        trigger.fired();
                         if let (Some(weapon), Some(target)) =
                             (inventory.active_weapon(), dummy.as_mut())
                         {

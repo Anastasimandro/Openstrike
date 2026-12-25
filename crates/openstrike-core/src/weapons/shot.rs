@@ -178,6 +178,28 @@ impl PracticeTarget {
     }
 }
 
+/// The trigger of the local player: a semi-automatic weapon fires once per
+/// press.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Trigger {
+    spent: bool,
+}
+
+impl Trigger {
+    /// Whether `weapon` may try to fire this tick. Releasing resets it.
+    pub const fn pull(&mut self, held: bool, weapon: WeaponId) -> bool {
+        if !held {
+            self.spent = false;
+        }
+        held && (weapon.is_automatic() || !self.spent)
+    }
+
+    /// Records that a shot left the weapon during this press.
+    pub const fn fired(&mut self) {
+        self.spent = true;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,6 +210,18 @@ mod tests {
     fn room() -> Box<Map> {
         Map::from_json_bytes(include_bytes!("../../../../assets/maps/sala_prueba.json"))
             .expect("test room")
+    }
+
+    #[test]
+    fn a_pistol_fires_once_per_press_and_a_rifle_keeps_firing() {
+        for (weapon, again) in [(WeaponId::Glock, false), (WeaponId::Ak47, true)] {
+            let mut trigger = Trigger::default();
+            assert!(trigger.pull(true, weapon));
+            trigger.fired();
+            assert_eq!(trigger.pull(true, weapon), again);
+            assert!(!trigger.pull(false, weapon));
+            assert!(trigger.pull(true, weapon));
+        }
     }
 
     fn shooter(pitch: f32) -> Shooter {

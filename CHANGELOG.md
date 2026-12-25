@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.71] — 2026-12-25
+- Pistols, bolt-action snipers and pump shotguns fire one shot per click; guide 3.10.43.
+
 ## [0.0.70] — 2026-12-25
 - Hit marker: an X around the crosshair that pops and fades when your shot hurts, white for a hit and larger and red for a kill (offline and LAN host).
 - Network: shots that arrive slightly early (jitter) are no longer dropped; guide 3.10.42.

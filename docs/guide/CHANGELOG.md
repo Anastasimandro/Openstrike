@@ -2,6 +2,10 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.43] — 2026-12-25
+- Semi-automatic fire: `WeaponId::is_automatic` and `shot::Trigger` (repo `0.0.71`).
+  The host does not enforce it on remote clients; it only limits the rate.
+
 ## [3.10.42] — 2026-12-25
 - `multiplayer/03`: fire interval tolerance (`FIRE_JITTER_TICKS`); hit marker (repo `0.0.70`).
   The LAN client has no hit marker yet (needs a wire format change).

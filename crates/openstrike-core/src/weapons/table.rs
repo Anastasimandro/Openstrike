@@ -206,6 +206,27 @@ impl WeaponId {
         Self::C4,
     ];
 
+    /// `true` when holding the trigger keeps firing. Pistols, bolt-action
+    /// snipers and pump shotguns need one click per shot.
+    #[must_use]
+    pub const fn is_automatic(self) -> bool {
+        !matches!(
+            self,
+            Self::Glock
+                | Self::UspS
+                | Self::P2000
+                | Self::P250
+                | Self::FiveSeven
+                | Self::Tec9
+                | Self::Deagle
+                | Self::Awp
+                | Self::Ssg08
+                | Self::Nova
+                | Self::Mag7
+                | Self::SawedOff
+        )
+    }
+
     /// Position of the weapon in the table, `0..WeaponId::COUNT`.
     #[inline]
     #[must_use]
