@@ -2,6 +2,10 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.41] — 2026-12-25
+- Shooting wired into the matches (`weapons/shot.rs`, repo `0.0.69`); `03_CODIGO_MAP.md` row added.
+  Not done: lag compensation, weapon model, muzzle flash, tracers, hit marker.
+
 ## [3.10.40] — 2026-12-24
 - Event tick window measured on the sender's clock (`multiplayer/03` §7), fix in `match_loop.rs`
   with a late-joiner test; new entry in `12_TRAMPAS_CONOCIDAS.md` (repo `0.0.68`).

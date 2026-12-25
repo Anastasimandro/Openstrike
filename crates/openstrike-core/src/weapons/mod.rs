@@ -38,6 +38,7 @@ pub mod inventory;
 pub mod raycast;
 pub mod recoil;
 pub mod reload;
+pub mod shot;
 pub mod table;
 
 pub use damage::{

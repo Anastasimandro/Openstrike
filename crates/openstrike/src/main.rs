@@ -77,10 +77,13 @@ use openstrike_core::net::client_input::LocalInput;
 use openstrike_core::net::protocol::{
     INPUT_FLAG_CROUCH, INPUT_FLAG_FIRE, INPUT_FLAG_JUMP, INPUT_FLAG_RELOAD, INPUT_FLAG_WALK,
 };
+use openstrike_core::net::validate::fire_interval_ticks;
 use openstrike_core::physics::{Broadphase, PhysInput, PhysPlayer};
 use openstrike_core::settings::{Action, Key as BoundKey, Settings, SETTINGS_PATH};
 use openstrike_core::types::{TICK_DT, TICK_RATE};
 use openstrike_core::weapons::inventory::{Inventory, Slot};
+use openstrike_core::weapons::recoil::Recoil;
+use openstrike_core::weapons::shot::{PracticeTarget, Shooter};
 use openstrike_core::weapons::WeaponId;
 use openstrike_net::match_loop::{self, ClientMatch, HostMatch, TICK_US};
 use openstrike_net::ClientState;
@@ -281,6 +284,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // The inventory of `8d` owns the slots and the ammo; health, money and the
     // round (`8e`, `10b`, `10a`) still come from the documented placeholder.
     let mut inventory = starting_loadout();
+    // Offline shooting: the recoil of the trigger, the ticks until the next
+    // shot and a dummy to hit while there are no bots.
+    let mut recoil = Recoil::new(1, 0);
+    let mut fire_cooldown = 0_u32;
+    let mut dummy: Option<PracticeTarget> = None;
     let mut hud_state = HudState::stub();
     inventory.write_hud(&mut hud_state);
     let mut pump = window.event_pump()?;
@@ -607,9 +615,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     renderer.batch_count()
                 );
                 previous_eye = simulation.eye();
+                dummy = Some(practice_target(&simulation));
+                recoil = Recoil::new(1, 0);
+                fire_cooldown = 0;
                 game = Some(simulation);
                 input.release_all();
-                look = Look::default();
+                // Facing the dummy, which stands behind the CT spawn's view.
+                look = Look {
+                    yaw: 180.0,
+                    pitch: 0.0,
+                };
                 clock = Clock::new();
                 inventory = starting_loadout();
                 hud_state = HudState::stub();
@@ -798,12 +813,48 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         let _ = inventory.cycle(notches < 0);
                     }
                     inventory.tick();
+                    if input.take_reload_edge() {
+                        let _ = inventory.start_reload();
+                    }
+                    recoil.tick();
+                    fire_cooldown = fire_cooldown.saturating_sub(1);
+                    if let Some(target) = dummy.as_mut() {
+                        target.tick();
+                    }
+                    if input.fire_held && fire_cooldown == 0 && inventory.consume_round() {
+                        if let (Some(weapon), Some(target)) =
+                            (inventory.active_weapon(), dummy.as_mut())
+                        {
+                            fire_cooldown = fire_interval_ticks(weapon);
+                            let shooter = Shooter {
+                                id: 0,
+                                eye: simulation.eye(),
+                                yaw: look.yaw,
+                                pitch: look.pitch,
+                                speed: simulation.horizontal_speed(),
+                                airborne: !simulation.player.on_ground,
+                                crouched: simulation.player.crouched,
+                            };
+                            if let Some(damage) = target.take_shot(
+                                weapon,
+                                &shooter,
+                                &mut recoil,
+                                &simulation.broadphase,
+                            ) {
+                                log::info!(
+                                    "dummy hit ({:?}): {} damage, {} hp left",
+                                    damage.zone,
+                                    damage.damage,
+                                    target.health.hp()
+                                );
+                            }
+                        }
+                    }
                     // The HUD reads the confirmed state: the crouch flag is the one the
                     // physics produced (`M-6`, `M-9`) and the weapon and the ammo are
-                    // the ones of the inventory. Nothing is shooting yet (`8b-1`), so
-                    // the crosshair only follows the movement.
+                    // the ones of the inventory.
                     hud_state.crouched = simulation.player.crouched;
-                    hud_state.tick(simulation.horizontal_speed(), false);
+                    hud_state.tick(simulation.horizontal_speed(), input.fire_held);
                     inventory.write_hud(&mut hud_state);
                 }
             }
@@ -898,6 +949,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             }
                         }
                         let _ = remote_layer.draw(&mut renderer, &camera, &placeholders[..count]);
+                    } else if let Some(target) = dummy.as_ref() {
+                        let placeholder = RemotePlaceholder {
+                            slot: 1,
+                            pos: target.feet,
+                            yaw: 0,
+                            pitch: 0,
+                            alive: target.health.is_alive(),
+                            unstable: false,
+                        };
+                        let _ = remote_layer.draw(&mut renderer, &camera, &[placeholder]);
                     }
                     hud.draw(&mut renderer, &hud_state);
                     settings_screen.draw(&mut renderer, &settings);
@@ -1061,6 +1122,15 @@ fn interpolate(from: Vec3, to: Vec3, alpha: f32) -> Vec3 {
         1.0
     };
     from.add(to.sub(from).scale(alpha))
+}
+
+/// The dummy of the offline match, standing on the floor at the first T spawn.
+fn practice_target(simulation: &Simulation) -> PracticeTarget {
+    let spawn = match_loop::default_client_spawn(&simulation.map);
+    let mut body = PhysPlayer::at(spawn);
+    body.on_ground = true;
+    body.resolve_penetration(&simulation.broadphase);
+    PracticeTarget::new(body.pos)
 }
 
 /// The weapons the local player owns until the economy of `10b` gives them.

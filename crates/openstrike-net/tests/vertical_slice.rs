@@ -573,3 +573,65 @@ fn late_joiner_can_still_fire() {
         host.event_counters(1)
     );
 }
+
+// A shot of the host has to take health from the client, and the client has to
+// learn it from the snapshot.
+#[test]
+fn a_shot_hurts_the_other_player() {
+    let map = Map::from_json_bytes(MAP_JSON.as_bytes()).expect("test room");
+    let broadphase = Broadphase::build(&map);
+    let mut host = HostMatch::on_port(token(), 0, &map, "Host").expect("host");
+    let addr = SocketAddr::from(([127, 0, 0, 1], host.local_addr().port()));
+    let mut now = 0_u64;
+    let mut client =
+        ClientMatch::connect(token(), "Target", 0, addr, now, default_client_spawn(&map))
+            .expect("client connect");
+    pump_until(
+        &mut host,
+        &mut client,
+        &map,
+        &broadphase,
+        &mut now,
+        |h, c| matches!(c.state(), ClientState::Accepted { .. }) && h.player_count() == 2,
+    );
+    for _ in 0..64_u32 {
+        run_tick(
+            &mut host,
+            &mut client,
+            &map,
+            &broadphase,
+            &mut now,
+            sample(0.0, 0.0, false),
+        );
+    }
+    let from = host.local_player().expect("host player");
+    let to = host.player(1).expect("client player");
+    let (dx, dz) = (to.pos.x - from.pos.x, to.pos.z - from.pos.z);
+    let mut aim = sample(0.0, 0.0, false);
+    aim.yaw_degrees = dx.atan2(-dz).to_degrees();
+    // From the eye down to the middle of the body.
+    aim.pitch_degrees = (to.pos.y + 36.0 - from.pos.y - from.view_height())
+        .atan2(dx.hypot(dz))
+        .to_degrees();
+    for _ in 0..640_u32 {
+        now += 16;
+        host.service(now, &map).expect("host service");
+        client
+            .service(now, &map, &broadphase)
+            .expect("client service");
+        host.tick(&map, &broadphase, now, aim);
+        let _ = host.local_fire(&map);
+        client.tick(&map, &broadphase, 15_625, sample(0.0, 0.0, false));
+        if client.local_health().hp() < 100 {
+            break;
+        }
+    }
+    assert!(
+        client.local_health().hp() < 100,
+        "from {:?} to {:?}, host sees hp {:?}, ammo {:?}",
+        from.pos,
+        to.pos,
+        host.health(1).map(|h| h.hp()),
+        host.local_inventory().map(|i| i.magazine()),
+    );
+}

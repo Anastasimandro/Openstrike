@@ -515,10 +515,22 @@ impl Recoil {
     /// The arguments are those of [`shot_direction`] minus the seed and the
     /// index, which the state owns.
     pub fn shot(&mut self, weapon: WeaponId, aim: Vec3, speed: f32, airborne: bool) -> Vec3 {
+        self.shot_stance(weapon, aim, speed, airborne, false)
+    }
+
+    /// [`Self::shot`] with the stance: crouching narrows the spread cone.
+    pub fn shot_stance(
+        &mut self,
+        weapon: WeaponId,
+        aim: Vec3,
+        speed: f32,
+        airborne: bool,
+        crouched: bool,
+    ) -> Vec3 {
         let index = self.burst;
         self.burst = self.burst.saturating_add(1);
         self.idle_ticks = 0;
-        shot_direction(weapon, aim, index, speed, airborne, false, self.seed)
+        shot_direction(weapon, aim, index, speed, airborne, crouched, self.seed)
     }
 }
 

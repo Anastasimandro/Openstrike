@@ -56,7 +56,10 @@ use openstrike_core::physics::{Broadphase, PhysPlayer};
 use openstrike_core::types::TICK_DT;
 use openstrike_core::weapons::inventory::Inventory;
 use openstrike_core::weapons::inventory::Slot;
+use openstrike_core::weapons::recoil::Recoil;
+use openstrike_core::weapons::shot::{apply_hit, fire, Shooter, RESPAWN_TICKS};
 use openstrike_core::weapons::table::{weapon_data, WeaponCategory, WeaponId};
+use openstrike_core::weapons::PlayerBox;
 use std::net::SocketAddr;
 
 use crate::handshake::{
@@ -161,6 +164,13 @@ fn apply_event_effect(inventory: &mut Inventory, event: &Event) -> bool {
     }
 }
 
+/// Removes movement and actions from the command of a dead player.
+fn still(cmd: &mut InputCmd) {
+    cmd.wish_x = 0.0;
+    cmd.wish_z = 0.0;
+    cmd.flags = 0;
+}
+
 /// Next owned slot in the cycle order (mouse wheel), or `None` when empty.
 #[must_use]
 pub fn cycle_target(inventory: &Inventory, forward: bool) -> Option<Slot> {
@@ -210,6 +220,11 @@ struct HostSlot {
     last_input_tick: u32,
     yaw: i16,
     pitch: i16,
+    spawn: Vec3,
+    recoil: Recoil,
+    dead_ticks: u32,
+    /// Weapon of a shot accepted and not traced yet.
+    pending_shot: Option<WeaponId>,
 }
 
 impl HostSlot {
@@ -225,6 +240,26 @@ impl HostSlot {
             last_input_tick: 0,
             yaw: 0,
             pitch: 0,
+            spawn: Vec3::ZERO,
+            recoil: Recoil::default(),
+            dead_ticks: 0,
+            pending_shot: None,
+        }
+    }
+
+    /// Advances the recoil recovery and, for a dead player, the respawn timer.
+    fn tick_life(&mut self) {
+        self.recoil.tick();
+        if self.health.is_alive() {
+            return;
+        }
+        self.dead_ticks += 1;
+        if self.dead_ticks >= RESPAWN_TICKS {
+            self.dead_ticks = 0;
+            self.health = Health::new();
+            self.inventory = starting_loadout();
+            self.player = PhysPlayer::at(self.spawn);
+            self.player.on_ground = true;
         }
     }
 }
@@ -395,7 +430,10 @@ impl HostMatch {
         let tick = self.host_tick;
 
         if self.slots[usize::from(HOST_SLOT)].active {
-            let cmd = input_cmd_from_local(tick, local_input);
+            let mut cmd = input_cmd_from_local(tick, local_input);
+            if !self.slots[usize::from(HOST_SLOT)].health.is_alive() {
+                still(&mut cmd);
+            }
             let slot = &mut self.slots[usize::from(HOST_SLOT)];
             slot.yaw = cmd.yaw;
             slot.pitch = cmd.pitch;
@@ -409,6 +447,7 @@ impl HostMatch {
                 self.slots[usize::from(HOST_SLOT)].player.vel,
             );
             self.slots[usize::from(HOST_SLOT)].inventory.tick();
+            self.slots[usize::from(HOST_SLOT)].tick_life();
         }
 
         for index in 1..MAX_PLAYERS {
@@ -417,7 +456,10 @@ impl HostMatch {
             }
             let slot_id = u8::try_from(index).unwrap_or(u8::MAX);
             let applied = self.inputs.apply_tick(slot_id, tick);
-            let cmd = applied.cmd;
+            let mut cmd = applied.cmd;
+            if !self.slots[index].health.is_alive() {
+                still(&mut cmd);
+            }
             let slot = &mut self.slots[index];
             slot.yaw = cmd.yaw;
             slot.pitch = cmd.pitch;
@@ -435,6 +477,11 @@ impl HostMatch {
                 );
             }
             self.slots[index].inventory.tick();
+            self.slots[index].tick_life();
+        }
+
+        for index in 0..MAX_PLAYERS {
+            self.resolve_shot(index, broadphase);
         }
 
         let mut states = [PlayerState::ZERO; MAX_PLAYERS];
@@ -531,6 +578,10 @@ impl HostMatch {
                             last_input_tick: 0,
                             yaw: 0,
                             pitch: 0,
+                            spawn: player.spawn(),
+                            recoil: Recoil::new(self.host_tick, u32::from(slot_id)),
+                            dead_ticks: 0,
+                            pending_shot: None,
                         };
                     }
                 }
@@ -609,9 +660,7 @@ impl HostMatch {
             .validator
             .validate_event(self.host_tick, slot, &event, &host, &player);
         if outcome.is_accepted() {
-            if let Some(entry) = self.slots.get_mut(usize::from(slot)) {
-                let _ = apply_event_effect(&mut entry.inventory, &event);
-            }
+            self.apply_accepted(slot, &event);
             self.broadcast_event(&event);
         } else {
             // `Correction::NextSnapshot`: make the next snapshot immediate.
@@ -704,8 +753,64 @@ impl HostMatch {
         if !outcome.is_accepted() {
             return false;
         }
-        let slot = &mut self.slots[usize::from(HOST_SLOT)];
-        apply_event_effect(&mut slot.inventory, &event)
+        self.apply_accepted(HOST_SLOT, &event)
+    }
+
+    /// Applies an accepted event of `slot`; a shot also traces its bullet.
+    fn apply_accepted(&mut self, slot: u8, event: &Event) -> bool {
+        let Some(entry) = self.slots.get_mut(usize::from(slot)) else {
+            return false;
+        };
+        let applied = apply_event_effect(&mut entry.inventory, event);
+        if applied && matches!(event.payload, EventPayload::Fire { .. }) {
+            // Traced in the next tick, which has the collision of the map.
+            entry.pending_shot = entry.inventory.active_weapon();
+        }
+        applied
+    }
+
+    /// Traces the shot of `index` against the living players and hurts the one
+    /// it reaches. There is no lag compensation yet: targets are where they are.
+    fn resolve_shot(&mut self, index: usize, broadphase: &Broadphase) {
+        let Some(weapon) = self.slots[index].pending_shot.take() else {
+            return;
+        };
+        let mut targets = [PlayerBox::new(0, Vec3::ZERO, false); MAX_PLAYERS];
+        let mut count = 0_usize;
+        for (id, slot) in (0_u32..).zip(self.slots.iter()) {
+            if slot.active && slot.health.is_alive() {
+                targets[count] = PlayerBox::new(id, slot.player.pos, slot.player.crouched);
+                count += 1;
+            }
+        }
+        let shooter = &mut self.slots[index];
+        let body = shooter.player;
+        let aim = Shooter {
+            id: u32::try_from(index).unwrap_or(u32::MAX),
+            eye: Vec3::new(body.pos.x, body.pos.y + body.view_height(), body.pos.z),
+            yaw: f32::from(shooter.yaw) / 100.0,
+            pitch: f32::from(shooter.pitch) / 100.0,
+            speed: Vec3::new(body.vel.x, 0.0, body.vel.z).length(),
+            airborne: !body.on_ground,
+            crouched: body.crouched,
+        };
+        let Some(hit) = fire(
+            weapon,
+            &aim,
+            &mut shooter.recoil,
+            broadphase,
+            &targets[..count],
+        ) else {
+            return;
+        };
+        if let Some(victim) = usize::try_from(hit.id)
+            .ok()
+            .and_then(|id| self.slots.get_mut(id))
+        {
+            let _ = apply_hit(&mut victim.health, weapon, &hit);
+            // The new health reaches the clients without waiting for 20 Hz.
+            self.force_snapshot = true;
+        }
     }
 
     fn slot_state(&self, index: usize) -> PlayerState {
@@ -1058,10 +1163,28 @@ impl ClientMatch {
             }
         }
         if let Some(local) = local_state {
+            self.sync_health(local.hp);
             let outcome = self
                 .reconciler
                 .reconcile(&snapshot.header, &local, map, broadphase);
             self.last_reconcile = Some(outcome);
+        }
+    }
+
+    /// Follows the authoritative health; a dead player that comes back also
+    /// gets the loadout the host gave it.
+    fn sync_health(&mut self, hp: u8) {
+        let current = self.local_health.hp();
+        if hp > current {
+            if !self.local_health.is_alive() {
+                self.local_inventory = starting_loadout();
+                self.fire_cooldown = 0;
+            }
+            self.local_health = Health::new();
+        }
+        let lost = self.local_health.hp().saturating_sub(hp);
+        if lost > 0 {
+            let _ = self.local_health.take_damage(u16::from(lost));
         }
     }
 
@@ -1106,7 +1229,14 @@ impl ClientMatch {
             return false;
         }
         let tick = self.client_input.local_tick();
-        let cmd = input_cmd_from_local(tick, sample);
+        let mut cmd = input_cmd_from_local(tick, sample);
+        let mut sample = sample;
+        if !self.local_health.is_alive() {
+            still(&mut cmd);
+            sample.wish_x = 0.0;
+            sample.wish_z = 0.0;
+            sample.flags = 0;
+        }
         let _ = self.reconciler.predict(cmd, map, broadphase);
 
         let mut wire = [0_u8; INPUT_PACKET_LEN];
@@ -1170,7 +1300,10 @@ impl ClientMatch {
 
     /// Sends a reliable fire event for the local weapon when it can fire.
     pub fn request_fire(&mut self) -> bool {
-        if self.fire_cooldown > 0 || !self.local_inventory.can_fire() {
+        if self.fire_cooldown > 0
+            || !self.local_health.is_alive()
+            || !self.local_inventory.can_fire()
+        {
             return false;
         }
         let Some(weapon) = self.local_inventory.active_weapon() else {

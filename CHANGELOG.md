@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.69] — 2026-12-25
+- Shooting: bullets hit and damage players, in the offline match (against a practice dummy) and in LAN (the host decides); dead players come back after 3 s; recoil and crouch accuracy apply; offline fire spends ammo and R reloads.
+
 ## [0.0.68] — 2026-12-24
 - Network: events (fire, reload, switch) of a client that joined a running match were dropped as out of the tick window; guide 3.10.40.
 

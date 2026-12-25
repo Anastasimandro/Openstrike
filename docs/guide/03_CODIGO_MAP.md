@@ -118,6 +118,7 @@ Openstrike/
 | `core/src/weapons/raycast.rs` (bullet trace: map through the broadphase plus the player boxes), `core/tests/raycast.rs` | ✅ created | `8b-1` |
 | `core/src/weapons/damage.rs` (damage: zone, distance fall-off, penetration and armour), `core/tests/damage.rs` | ✅ created | `8b-2` |
 | `core/src/weapons/recoil.rs` (fixed recoil pattern per weapon, spread cone, xorshift32, burst recovery), `core/tests/recoil.rs` | ✅ created | `8b-3` |
+| `core/src/weapons/shot.rs` (one shot from trigger to health: stance recoil, trace, zone, damage, practice dummy; TUNING range and respawn) | ✅ created | fix 0.0.69 |
 | `core/src/weapons/reload.rs` (reload, draw and switch state machine in ticks), `core/tests/reload.rs` | ✅ created | `8c` |
 | `core/src/game/{mod,health}.rs` (HP, armour, helmet, death, respawn, fall and explosion damage), `core/tests/health.rs` | ✅ created | `8e` |
 | `core/src/game/grenades.rs` (flight, bounce, rest and the fixed 16-slot table of the six grenades), `core/tests/grenades_physics.rs` | ✅ created | `9a` |
