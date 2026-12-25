@@ -768,6 +768,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     input.clear_jump_edge();
                     host.write_local_hud(&mut hud_state);
+                    if host.take_local_hit() {
+                        hud_state.hit_marker.mark();
+                    }
                     let speed = host.local_player().as_ref().map_or(0.0, horizontal_speed);
                     hud_state.tick(speed, input.fire_held);
                 }
@@ -841,6 +844,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 &mut recoil,
                                 &simulation.broadphase,
                             ) {
+                                hud_state.hit_marker.mark();
                                 log::info!(
                                     "dummy hit ({:?}): {} damage, {} hp left",
                                     damage.zone,

@@ -321,6 +321,26 @@ pub fn shared_baseline_top(big_top: f32, big_height: u32, small_height: u32) -> 
     0.8_f32.mul_add(big_height as f32 - small_height as f32, big_top)
 }
 
+/// Colour of the hit marker.
+const HUD_HIT_MARKER_COLOR: [f32; 4] = [1.0, 0.25, 0.2, 1.0];
+/// Distance from the centre to the inner end of the hit marker, in pixels.
+const HUD_HIT_MARKER_INNER: f32 = 6.0;
+/// Distance from the centre to the outer end of the hit marker, in pixels.
+const HUD_HIT_MARKER_OUTER: f32 = 14.0;
+
+/// The four diagonal strokes of the hit marker, as `[x0, y0, x1, y1]`.
+fn hit_marker_arms(centre: (f32, f32)) -> [[f32; 4]; 4] {
+    let (cx, cy) = centre;
+    [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)].map(|(dx, dy): (f32, f32)| {
+        [
+            dx.mul_add(HUD_HIT_MARKER_INNER, cx),
+            dy.mul_add(HUD_HIT_MARKER_INNER, cy),
+            dx.mul_add(HUD_HIT_MARKER_OUTER, cx),
+            dy.mul_add(HUD_HIT_MARKER_OUTER, cy),
+        ]
+    })
+}
+
 /// The four arms of the crosshair as segments: up, down, left and right.
 ///
 /// `gap` is the distance from the centre to the inner end of an arm, in pixels;
@@ -626,6 +646,19 @@ impl Hud {
                     HUD_CROSSHAIR_THICKNESS,
                     HUD_CROSSHAIR_COLOR,
                 );
+            }
+
+            if state.hit_marker.visible() {
+                for arm in hit_marker_arms(layout.centre) {
+                    shapes.line(
+                        arm[0],
+                        arm[1],
+                        arm[2],
+                        arm[3],
+                        HUD_CROSSHAIR_THICKNESS,
+                        HUD_HIT_MARKER_COLOR,
+                    );
+                }
             }
 
             if state.bomb_active {

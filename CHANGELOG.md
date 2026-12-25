@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [0.0.70] — 2026-12-25
+- Hit marker: a red X around the crosshair when your shot hurts (offline and LAN host).
+- Network: shots that arrive slightly early (jitter) are no longer dropped; guide 3.10.42.
+
 ## [0.0.69] — 2026-12-25
 - Shooting: bullets hit and damage players, in the offline match (against a practice dummy) and in LAN (the host decides); dead players come back after 3 s; recoil and crouch accuracy apply; offline fire spends ammo and R reloads.
 

@@ -177,6 +177,39 @@ impl Default for Crosshair {
     }
 }
 
+/// Ticks the hit marker stays on screen (about 0.2 s).
+pub const HIT_MARKER_TICKS: u8 = 12;
+
+/// The "you hit someone" marker around the crosshair.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HitMarker {
+    ticks_left: u8,
+}
+
+impl HitMarker {
+    /// No marker.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { ticks_left: 0 }
+    }
+
+    /// Shows — or restarts — the marker.
+    pub fn mark(&mut self) {
+        self.ticks_left = HIT_MARKER_TICKS;
+    }
+
+    /// Advances the timer by one 64 Hz tick.
+    pub fn tick(&mut self) {
+        self.ticks_left = self.ticks_left.saturating_sub(1);
+    }
+
+    /// `true` while the marker must be drawn.
+    #[must_use]
+    pub const fn visible(&self) -> bool {
+        self.ticks_left > 0
+    }
+}
+
 /// Red damage flash (`7b`): a timer the health system triggers and the HUD
 /// fades out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -649,6 +682,8 @@ pub struct HudState {
     pub crosshair: Crosshair,
     /// Damage flash timer.
     pub flash: DamageFlash,
+    /// Marker shown when a shot of the local player hurts someone.
+    pub hit_marker: HitMarker,
     /// Team radar: map bounds and the blips of the confirmed players (`7c-1`).
     pub radar: Radar,
     /// Kill feed ring of the last five kills (`7c-1`).
@@ -677,6 +712,7 @@ impl Default for HudState {
             bomb_progress: 0.0,
             crosshair: Crosshair::new(),
             flash: DamageFlash::new(),
+            hit_marker: HitMarker::new(),
             radar: Radar::new(),
             kill_feed: KillFeed::new(),
         }
@@ -723,6 +759,7 @@ impl HudState {
             bomb_progress: 0.0,
             crosshair: Crosshair::new(),
             flash: DamageFlash::new(),
+            hit_marker: HitMarker::new(),
             radar: Radar::new(),
             kill_feed: KillFeed::new(),
         }
@@ -761,6 +798,7 @@ impl HudState {
     pub fn tick(&mut self, speed: f32, shooting: bool) {
         self.crosshair.update(speed, shooting);
         self.flash.tick();
+        self.hit_marker.tick();
         self.kill_feed.tick();
     }
 

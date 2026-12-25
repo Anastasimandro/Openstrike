@@ -635,4 +635,6 @@ fn a_shot_hurts_the_other_player() {
         host.health(1).map(|h| h.hp()),
         host.local_inventory().map(|i| i.magazine()),
     );
+    assert!(host.take_local_hit(), "the host must learn that it hit");
+    assert!(!host.take_local_hit(), "and only once");
 }

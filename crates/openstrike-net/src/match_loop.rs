@@ -281,6 +281,10 @@ pub struct HostMatch {
     ann_head: usize,
     ann_len: usize,
     snapshot_discards: u32,
+    /// Ticks until the host player may fire again.
+    local_fire_cooldown: u32,
+    /// A shot of the host player hurt someone and the app has not read it yet.
+    local_hit: bool,
 }
 
 impl HostMatch {
@@ -333,6 +337,8 @@ impl HostMatch {
             ann_head: 0,
             ann_len: 0,
             snapshot_discards: 0,
+            local_fire_cooldown: 0,
+            local_hit: false,
         };
         host.sync_players(map)?;
         Ok(host)
@@ -428,6 +434,7 @@ impl HostMatch {
     ) {
         self.host_tick = self.host_tick.wrapping_add(1);
         let tick = self.host_tick;
+        self.local_fire_cooldown = self.local_fire_cooldown.saturating_sub(1);
 
         if self.slots[usize::from(HOST_SLOT)].active {
             let mut cmd = input_cmd_from_local(tick, local_input);
@@ -703,7 +710,13 @@ impl HostMatch {
     }
 
     /// Submits a host-local fire action through the validator and inventory.
+    ///
+    /// Calls made before the weapon is ready again do nothing, so holding the
+    /// trigger fires at the rate of the weapon and never uses the network slack.
     pub fn local_fire(&mut self, map: &Map) -> bool {
+        if self.local_fire_cooldown > 0 {
+            return false;
+        }
         let Some(weapon) = self.slots[usize::from(HOST_SLOT)].inventory.active_weapon() else {
             return false;
         };
@@ -711,7 +724,16 @@ impl HostMatch {
             weapon: u8::try_from(weapon.index()).unwrap_or(0),
             mode: 0,
         };
-        self.local_event(map, payload)
+        let fired = self.local_event(map, payload);
+        if fired {
+            self.local_fire_cooldown = fire_interval_ticks(weapon);
+        }
+        fired
+    }
+
+    /// `true` once after a shot of the host player hurt someone.
+    pub fn take_local_hit(&mut self) -> bool {
+        std::mem::take(&mut self.local_hit)
     }
 
     /// Submits a host-local reload action through the validator and inventory.
@@ -808,6 +830,9 @@ impl HostMatch {
             .and_then(|id| self.slots.get_mut(id))
         {
             let _ = apply_hit(&mut victim.health, weapon, &hit);
+            if index == usize::from(HOST_SLOT) {
+                self.local_hit = true;
+            }
             // The new health reaches the clients without waiting for 20 Hz.
             self.force_snapshot = true;
         }

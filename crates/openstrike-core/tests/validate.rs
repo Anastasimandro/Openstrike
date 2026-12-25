@@ -39,7 +39,7 @@ use openstrike_core::net::validate::{
     check_radio, check_reload, check_switch, defuse_time_ticks, event_type_index,
     fire_interval_ticks, radio_message_valid, Correction, HostView, PlayerView, RejectReason,
     ValidationCounters, ValidationOutcome, Validator, BUY_EQUIPMENT_ID_BASE, BUY_ITEM_COUNT,
-    BUY_MAX_QUANTITY, DEFUSE_RANGE, EVENT_RATE_WINDOW_TICKS, FIRE_MODE_MAX,
+    BUY_MAX_QUANTITY, DEFUSE_RANGE, EVENT_RATE_WINDOW_TICKS, FIRE_JITTER_TICKS, FIRE_MODE_MAX,
     GRENADE_PER_ROUND_LIMIT, GRENADE_THROW_TICKS, RADIO_MESSAGE_COUNT, RADIO_RATE_WINDOW_TICKS,
     REASON_LOG_CAPACITY,
 };
@@ -241,22 +241,24 @@ fn fire_checks_active_weapon_ammo_rate_alive_and_phase() {
 
     // Fire interval derived from the weapon table.
     let interval = fire_interval_ticks(WeaponId::Glock);
-    assert!(interval > 1);
+    assert!(interval > FIRE_JITTER_TICKS);
+    // A shot may arrive early by the network slack, no more.
+    let earliest = interval - FIRE_JITTER_TICKS;
     assert_eq!(
-        check_fire(&gunner, &active, glock, 0, 100 + interval - 1, Some(100)),
+        check_fire(&gunner, &active, glock, 0, 100 + earliest - 1, Some(100)),
         Err(RejectReason::FireRateLimited)
     );
     assert_eq!(
-        check_fire(&gunner, &active, glock, 0, 100 + interval, Some(100)),
+        check_fire(&gunner, &active, glock, 0, 100 + earliest, Some(100)),
         Ok(())
     );
     // The host tick comparison wraps cleanly.
-    let wrap_last = u32::MAX.wrapping_sub(interval - 2);
+    let wrap_last = u32::MAX.wrapping_sub(earliest - 2);
     assert_eq!(
         check_fire(&gunner, &active, glock, 0, 0, Some(wrap_last)),
         Err(RejectReason::FireRateLimited)
     );
-    let wrap_ok = u32::MAX.wrapping_sub(interval - 1);
+    let wrap_ok = u32::MAX.wrapping_sub(earliest - 1);
     assert_eq!(
         check_fire(&gunner, &active, glock, 0, 0, Some(wrap_ok)),
         Ok(())

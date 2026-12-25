@@ -713,7 +713,12 @@ impl Validator {
                 if let Some(track) = self.players.get_mut(slot_index) {
                     track.accepted = track.accepted.saturating_add(1);
                     match event.payload {
-                        EventPayload::Fire { .. } => track.last_fire_tick = Some(host_tick),
+                        EventPayload::Fire { .. } => {
+                            track.last_fire_tick =
+                                Some(player.inventory.active_weapon().map_or(host_tick, |w| {
+                                    next_fire_credit(w, host_tick, track.last_fire_tick)
+                                }));
+                        }
                         EventPayload::Grenade { .. } => {
                             track.last_throw_tick = Some(host_tick);
                             track.thrown_this_round = track.thrown_this_round.saturating_add(1);
@@ -847,11 +852,38 @@ pub fn radio_message_valid(message: u8) -> bool {
     message < RADIO_MESSAGE_COUNT
 }
 
+/// TUNING: how many ticks early a shot may arrive and still be accepted (about
+/// 63 ms), so network jitter does not drop shots. The long-run rate of fire
+/// does not grow, see [`next_fire_credit`].
+pub const FIRE_JITTER_TICKS: u32 = 4;
+
+/// The slack for an interval: always shorter than the interval itself, so two
+/// shots are never accepted on the same tick.
+fn fire_slack(interval: u32) -> u32 {
+    FIRE_JITTER_TICKS.min(interval.saturating_sub(1))
+}
+
+/// The tick to remember after accepting a shot at `host_tick`: an early shot
+/// is charged to the tick it was due, not to the tick it arrived.
+#[must_use]
+pub fn next_fire_credit(weapon: WeaponId, host_tick: u32, last_fire_tick: Option<u32>) -> u32 {
+    let Some(last) = last_fire_tick else {
+        return host_tick;
+    };
+    let due = last.wrapping_add(fire_interval_ticks(weapon));
+    // Early: `due` is ahead of `host_tick`, by no more than the slack.
+    if due.wrapping_sub(host_tick) <= FIRE_JITTER_TICKS {
+        due
+    } else {
+        host_tick
+    }
+}
+
 /// Checks `DISPARO` (`Fire`): alive, phase, active weapon and mode, ammo,
 /// fire interval.
 ///
-/// `last_fire_tick` is the host tick of the last accepted shot of the player,
-/// or `None`; `host_tick` is the current host tick. The check never reads
+/// `last_fire_tick` is what [`next_fire_credit`] returned for the last accepted
+/// shot of the player, or `None`; `host_tick` is the current host tick. The check never reads
 /// `event.client_tick` (`D-24`, `D-25`).
 pub fn check_fire(
     player: &PlayerView,
@@ -890,7 +922,11 @@ pub fn check_fire(
         return Err(RejectReason::NoAmmo);
     }
     if let Some(last) = last_fire_tick {
-        if host_tick.wrapping_sub(last) < fire_interval_ticks(active) {
+        let interval = fire_interval_ticks(active);
+        let elapsed = host_tick
+            .wrapping_add(fire_slack(interval))
+            .wrapping_sub(last);
+        if elapsed < interval {
             return Err(RejectReason::FireRateLimited);
         }
     }
@@ -1081,5 +1117,25 @@ pub fn check_radio(message: u8) -> Result<(), RejectReason> {
         Ok(())
     } else {
         Err(RejectReason::InvalidRadioMessage)
+    }
+}
+
+#[cfg(test)]
+mod fire_credit_tests {
+    use super::*;
+
+    #[test]
+    fn early_shots_keep_the_schedule() {
+        let interval = fire_interval_ticks(WeaponId::Ak47);
+        let first = next_fire_credit(WeaponId::Ak47, 100, None);
+        assert_eq!(first, 100);
+        // Arrives early by the whole slack: charged to the tick it was due.
+        let early = 100 + interval - FIRE_JITTER_TICKS;
+        assert_eq!(
+            next_fire_credit(WeaponId::Ak47, early, Some(first)),
+            100 + interval
+        );
+        // A late shot restarts the schedule at its own tick.
+        assert_eq!(next_fire_credit(WeaponId::Ak47, 500, Some(first)), 500);
     }
 }

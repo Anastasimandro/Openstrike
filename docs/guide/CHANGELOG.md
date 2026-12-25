@@ -2,6 +2,10 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.42] — 2026-12-25
+- `multiplayer/03`: fire interval tolerance (`FIRE_JITTER_TICKS`); hit marker (repo `0.0.70`).
+  The LAN client has no hit marker yet (needs a wire format change).
+
 ## [3.10.41] — 2026-12-25
 - Shooting wired into the matches (`weapons/shot.rs`, repo `0.0.69`); `03_CODIGO_MAP.md` row added.
   Not done: lag compensation, weapon model, muzzle flash, tracers, hit marker.
