@@ -178,24 +178,31 @@ impl Default for Crosshair {
 }
 
 /// Ticks the hit marker stays on screen (about 0.2 s).
-pub const HIT_MARKER_TICKS: u8 = 12;
+pub const HIT_MARKER_TICKS: u8 = 14;
+/// Ticks the marker of a kill stays on screen (about 0.45 s).
+pub const KILL_MARKER_TICKS: u8 = 28;
 
 /// The "you hit someone" marker around the crosshair.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HitMarker {
     ticks_left: u8,
+    kill: bool,
 }
 
 impl HitMarker {
     /// No marker.
     #[must_use]
     pub const fn new() -> Self {
-        Self { ticks_left: 0 }
+        Self {
+            ticks_left: 0,
+            kill: false,
+        }
     }
 
-    /// Shows — or restarts — the marker.
-    pub fn mark(&mut self) {
-        self.ticks_left = HIT_MARKER_TICKS;
+    /// Shows — or restarts — the marker; `kill` when the shot killed.
+    pub fn mark(&mut self, kill: bool) {
+        self.kill = kill;
+        self.ticks_left = self.duration();
     }
 
     /// Advances the timer by one 64 Hz tick.
@@ -207,6 +214,26 @@ impl HitMarker {
     #[must_use]
     pub const fn visible(&self) -> bool {
         self.ticks_left > 0
+    }
+
+    /// `true` when the marker reports a kill.
+    #[must_use]
+    pub const fn is_kill(&self) -> bool {
+        self.kill
+    }
+
+    /// Time left, from `1.0` (just hit) down to `0.0` (gone).
+    #[must_use]
+    pub fn life(&self) -> f32 {
+        f32::from(self.ticks_left) / f32::from(self.duration())
+    }
+
+    const fn duration(self) -> u8 {
+        if self.kill {
+            KILL_MARKER_TICKS
+        } else {
+            HIT_MARKER_TICKS
+        }
     }
 }
 

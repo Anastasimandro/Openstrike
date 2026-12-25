@@ -284,7 +284,7 @@ pub struct HostMatch {
     /// Ticks until the host player may fire again.
     local_fire_cooldown: u32,
     /// A shot of the host player hurt someone and the app has not read it yet.
-    local_hit: bool,
+    local_hit: Option<bool>,
 }
 
 impl HostMatch {
@@ -338,7 +338,7 @@ impl HostMatch {
             ann_len: 0,
             snapshot_discards: 0,
             local_fire_cooldown: 0,
-            local_hit: false,
+            local_hit: None,
         };
         host.sync_players(map)?;
         Ok(host)
@@ -731,8 +731,9 @@ impl HostMatch {
         fired
     }
 
-    /// `true` once after a shot of the host player hurt someone.
-    pub fn take_local_hit(&mut self) -> bool {
+    /// Reports, once, that a shot of the host player hurt someone; the value
+    /// is `true` when it killed.
+    pub fn take_local_hit(&mut self) -> Option<bool> {
         std::mem::take(&mut self.local_hit)
     }
 
@@ -831,7 +832,7 @@ impl HostMatch {
         {
             let _ = apply_hit(&mut victim.health, weapon, &hit);
             if index == usize::from(HOST_SLOT) {
-                self.local_hit = true;
+                self.local_hit = Some(!victim.health.is_alive());
             }
             // The new health reaches the clients without waiting for 20 Hz.
             self.force_snapshot = true;

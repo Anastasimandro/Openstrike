@@ -1,7 +1,7 @@
 # CHANGELOG
 
 ## [0.0.70] — 2026-12-25
-- Hit marker: a red X around the crosshair when your shot hurts (offline and LAN host).
+- Hit marker: an X around the crosshair that pops and fades when your shot hurts, white for a hit and larger and red for a kill (offline and LAN host).
 - Network: shots that arrive slightly early (jitter) are no longer dropped; guide 3.10.42.
 
 ## [0.0.69] — 2026-12-25

@@ -321,22 +321,29 @@ pub fn shared_baseline_top(big_top: f32, big_height: u32, small_height: u32) -> 
     0.8_f32.mul_add(big_height as f32 - small_height as f32, big_top)
 }
 
-/// Colour of the hit marker.
-const HUD_HIT_MARKER_COLOR: [f32; 4] = [1.0, 0.25, 0.2, 1.0];
+/// Colour of the marker of a hit.
+const HUD_HIT_COLOR: [f32; 3] = [1.0, 1.0, 1.0];
+/// Colour of the marker of a kill.
+const HUD_KILL_COLOR: [f32; 3] = [1.0, 0.2, 0.15];
 /// Distance from the centre to the inner end of the hit marker, in pixels.
 const HUD_HIT_MARKER_INNER: f32 = 6.0;
-/// Distance from the centre to the outer end of the hit marker, in pixels.
-const HUD_HIT_MARKER_OUTER: f32 = 14.0;
+/// Length of each stroke of the hit marker, in pixels.
+const HUD_HIT_MARKER_LENGTH: f32 = 7.0;
+/// Length of each stroke of the kill marker, in pixels.
+const HUD_KILL_MARKER_LENGTH: f32 = 11.0;
+/// How far the marker starts outwards before it settles, in pixels.
+const HUD_HIT_MARKER_POP: f32 = 4.0;
 
 /// The four diagonal strokes of the hit marker, as `[x0, y0, x1, y1]`.
-fn hit_marker_arms(centre: (f32, f32)) -> [[f32; 4]; 4] {
+fn hit_marker_arms(centre: (f32, f32), inner: f32, length: f32) -> [[f32; 4]; 4] {
     let (cx, cy) = centre;
+    let outer = inner + length;
     [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)].map(|(dx, dy): (f32, f32)| {
         [
-            dx.mul_add(HUD_HIT_MARKER_INNER, cx),
-            dy.mul_add(HUD_HIT_MARKER_INNER, cy),
-            dx.mul_add(HUD_HIT_MARKER_OUTER, cx),
-            dy.mul_add(HUD_HIT_MARKER_OUTER, cy),
+            dx.mul_add(inner, cx),
+            dy.mul_add(inner, cy),
+            dx.mul_add(outer, cx),
+            dy.mul_add(outer, cy),
         ]
     })
 }
@@ -649,14 +656,37 @@ impl Hud {
             }
 
             if state.hit_marker.visible() {
-                for arm in hit_marker_arms(layout.centre) {
+                let marker = state.hit_marker;
+                let life = marker.life();
+                let (rgb, length) = if marker.is_kill() {
+                    (HUD_KILL_COLOR, HUD_KILL_MARKER_LENGTH)
+                } else {
+                    (HUD_HIT_COLOR, HUD_HIT_MARKER_LENGTH)
+                };
+                // Starts wide, snaps in, then fades during the second half.
+                let pop = ((life - 0.7) / 0.3).max(0.0) * HUD_HIT_MARKER_POP;
+                let alpha = (life * 2.0).min(1.0);
+                let arms = hit_marker_arms(layout.centre, HUD_HIT_MARKER_INNER + pop, length);
+                let mut shadow = HUD_CROSSHAIR_SHADOW;
+                shadow[3] *= alpha;
+                for arm in arms {
+                    shapes.line(
+                        arm[0],
+                        arm[1],
+                        arm[2],
+                        arm[3],
+                        HUD_CROSSHAIR_THICKNESS + HUD_CROSSHAIR_OUTLINE,
+                        shadow,
+                    );
+                }
+                for arm in arms {
                     shapes.line(
                         arm[0],
                         arm[1],
                         arm[2],
                         arm[3],
                         HUD_CROSSHAIR_THICKNESS,
-                        HUD_HIT_MARKER_COLOR,
+                        [rgb[0], rgb[1], rgb[2], alpha],
                     );
                 }
             }
