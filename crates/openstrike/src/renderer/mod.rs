@@ -49,6 +49,7 @@ pub mod radar;
 pub mod remote;
 pub mod text;
 pub mod textures;
+pub mod viewmodel;
 
 use core::ffi::CStr;
 use core::fmt;

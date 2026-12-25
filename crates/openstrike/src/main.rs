@@ -68,6 +68,7 @@ use openstrike::platform::window::Window;
 use openstrike::renderer::debug_panel;
 use openstrike::renderer::hud::Hud;
 use openstrike::renderer::remote::{RemoteLayer, RemotePlaceholder, MAX_REMOTE_PLACEHOLDERS};
+use openstrike::renderer::viewmodel::ViewModel;
 use openstrike::renderer::{Camera, Renderer};
 use openstrike::telemetry::{FrameSample, Telemetry, TelemetryConfig};
 use openstrike_core::hud_state::HudState;
@@ -271,6 +272,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut net_summary_enabled = false;
     let mut net_summary_clock = Instant::now();
     let mut remote_layer = RemoteLayer::new();
+    let mut view_model = ViewModel::default();
+    if let Err(error) = view_model.load() {
+        log::warn!("first-person weapons disabled: {error}");
+    }
     let mut input = InputState::default();
     let mut look = Look::default();
     let mut clock = Clock::new();
@@ -759,9 +764,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         if trigger.pull(input.fire_held, weapon) && host.local_fire(&simulation.map)
                         {
                             trigger.fired();
+                            view_model.shoot();
                         }
                     }
-                    if reload {
+                    let empty = input.fire_held
+                        && host.local_inventory().is_some_and(|i| i.magazine() == 0);
+                    if reload || empty {
                         let _ = host.local_reload(&simulation.map);
                     }
                     if let Some(slot) = slot_request {
@@ -777,6 +785,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     let speed = host.local_player().as_ref().map_or(0.0, horizontal_speed);
                     hud_state.tick(speed, input.fire_held);
+                    if let Some(hands) = host.local_inventory() {
+                        view_model.tick(
+                            hands.active_weapon(),
+                            hands.reload_ticks_left(),
+                            speed,
+                            (look.yaw, look.pitch),
+                        );
+                    }
                 }
             } else if let Some(client) = net_client.as_mut() {
                 // `13e-1` client loop: predict every 64 Hz tick, send input at
@@ -790,9 +806,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     if let Some(weapon) = client.local_inventory().active_weapon() {
                         if trigger.pull(input.fire_held, weapon) && client.request_fire() {
                             trigger.fired();
+                            view_model.shoot();
                         }
                     }
-                    if reload {
+                    if reload || input.fire_held && client.local_inventory().magazine() == 0 {
                         let _ = client.request_reload();
                     }
                     if let Some(slot) = slot_request {
@@ -806,6 +823,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     client.write_local_hud(&mut hud_state);
                     let speed = horizontal_speed(&client.local_player());
                     hud_state.tick(speed, input.fire_held);
+                    let hands = client.local_inventory();
+                    view_model.tick(
+                        hands.active_weapon(),
+                        hands.reload_ticks_left(),
+                        speed,
+                        (look.yaw, look.pitch),
+                    );
                 }
             } else {
                 for _ in 0..ticks {
@@ -833,12 +857,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let pulled = inventory
                         .active_weapon()
                         .is_some_and(|weapon| trigger.pull(input.fire_held, weapon));
+                    if pulled && inventory.magazine() == 0 {
+                        let _ = inventory.start_reload();
+                    }
                     if pulled && fire_cooldown == 0 && inventory.consume_round() {
                         trigger.fired();
+                        view_model.shoot();
+                        fire_cooldown = inventory.active_weapon().map_or(0, fire_interval_ticks);
                         if let (Some(weapon), Some(target)) =
                             (inventory.active_weapon(), dummy.as_mut())
                         {
-                            fire_cooldown = fire_interval_ticks(weapon);
                             let shooter = Shooter {
                                 id: 0,
                                 eye: simulation.eye(),
@@ -870,6 +898,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     hud_state.crouched = simulation.player.crouched;
                     hud_state.tick(simulation.horizontal_speed(), input.fire_held);
                     inventory.write_hud(&mut hud_state);
+                    view_model.tick(
+                        inventory.active_weapon(),
+                        inventory.reload_ticks_left(),
+                        simulation.horizontal_speed(),
+                        (look.yaw, look.pitch),
+                    );
                 }
             }
         }
@@ -973,6 +1007,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             unstable: false,
                         };
                         let _ = remote_layer.draw(&mut renderer, &camera, &[placeholder]);
+                    }
+                    if hud_state.hp > 0 {
+                        view_model.draw(&mut renderer);
                     }
                     hud.draw(&mut renderer, &hud_state);
                     settings_screen.draw(&mut renderer, &settings);

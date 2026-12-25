@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [0.0.72] — 2026-12-25
+- First-person weapons and hands (own models, CS:S-like), muzzle flash, tracer, cases, recoil, sway, draw and magazine reload animations, auto-reload when empty; guide 3.10.44.
+- Fixed: offline fire rate was not limited without a practice target.
+
 ## [0.0.71] — 2026-12-25
 - Pistols, bolt-action snipers and pump shotguns fire one shot per click; guide 3.10.43.
 

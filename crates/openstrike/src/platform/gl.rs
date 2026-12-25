@@ -675,6 +675,13 @@ pub fn begin_frame(width: u32, height: u32, clear_color: [f32; 4]) {
     }
 }
 
+/// Clears only the depth buffer, so the first-person weapon is drawn over the
+/// world and never sinks into a wall.
+pub fn clear_depth() {
+    // SAFETY: `glClear` takes one bitmask of the GL 2.1 core.
+    unsafe { gl::Clear(gl::DEPTH_BUFFER_BIT) };
+}
+
 /// Applies the fixed 3D state of the renderer: depth test and back-face
 /// culling, both constant for every frame.
 pub fn configure_3d_state() {

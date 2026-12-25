@@ -416,6 +416,11 @@ impl Draw2d {
         self.flushes
     }
 
+    /// Appends one free-form quad (the faces of the first-person weapon).
+    pub fn quad(&mut self, quad: Quad, color: [f32; 4]) {
+        self.push_quad(quad, color);
+    }
+
     /// A solid rectangle; a negative width or height extends left or up.
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: [f32; 4]) {
         self.push_quad(rect_quad(x, y, w, h), color);

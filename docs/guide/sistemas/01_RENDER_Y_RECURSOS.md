@@ -123,6 +123,17 @@ filtering only if measurements on the 310M allow it (V-12).
 
 ---
 
+### First-person weapons
+
+- `renderer/viewmodel` (repo `0.0.72`): own models (`D-26`) generated in code at
+  load from side profiles and tubes; one static buffer per weapon.
+- One inline GLSL 1.20 program (per-pixel light, procedural grain), depth
+  cleared before drawing so the weapon never sinks into walls.
+- One draw call, plus one 2D batch for the muzzle flash and tracer; under 6 000
+  triangles per weapon; no texture, no file, no per-frame allocation.
+
+---
+
 ## 7. Player models
 
 - Task `14b-2` (repo `0.0.66`) adds the own MD2 loader in

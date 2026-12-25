@@ -52,7 +52,7 @@
 
 use crate::fixed::FixedStr;
 use crate::hud_state::HudState;
-use crate::weapons::reload::{Reload, DRAW_TICKS, SWITCH_TICKS};
+use crate::weapons::reload::{Reload, WeaponState, DRAW_TICKS, SWITCH_TICKS};
 use crate::weapons::table::{weapon_data, WeaponCategory, WeaponId};
 
 /// Number of slots of the inventory: primary, secondary, knife, grenades, C4.
@@ -258,6 +258,19 @@ impl Inventory {
     #[must_use]
     pub const fn is_switching(&self) -> bool {
         self.switch_ticks > 0
+    }
+
+    /// Ticks left of the reload of the weapon in hand; `0` when none runs.
+    #[must_use]
+    pub fn reload_ticks_left(&self) -> u32 {
+        self.active.map_or(0, |slot| {
+            let reload = self.state(slot).reload;
+            if reload.state() == WeaponState::Reloading {
+                reload.ticks_left()
+            } else {
+                0
+            }
+        })
     }
 
     /// Rounds in the magazine of the weapon in hand; `0` when there is none.
