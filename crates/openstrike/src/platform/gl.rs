@@ -476,6 +476,12 @@ pub fn create_text_texture(width: u32, height: u32, rgba: &[u8]) -> Result<u32, 
     sampled_texture(width, height, rgba, gl::NEAREST, gl::CLAMP_TO_EDGE)
 }
 
+/// Creates the smoothly filtered, repeating RGBA texture of the first-person
+/// detail: it is seen at one fixed distance, so it needs no mipmaps.
+pub fn create_smooth_texture(width: u32, height: u32, rgba: &[u8]) -> Result<u32, GlError> {
+    sampled_texture(width, height, rgba, gl::LINEAR, gl::REPEAT)
+}
+
 /// Uploads one RGBA texture with the given `filter` and `wrap` parameters.
 fn sampled_texture(
     width: u32,
@@ -636,6 +642,19 @@ pub fn set_matrix(location: i32, matrix: &[f32; 16]) {
     // SAFETY: `matrix` is 16 floats, the size of one `mat4`, and `location`
     // came from `uniform_location` on the program in use.
     unsafe { gl::UniformMatrix4fv(location, 1, gl::FALSE, matrix.as_ptr()) };
+}
+
+/// Uploads an array of column-major matrices to a `mat4[]` uniform.
+pub fn set_matrices(location: i32, matrices: &[[f32; 16]]) {
+    let Ok(count) = i32::try_from(matrices.len()) else {
+        return;
+    };
+    if location < 0 || count == 0 {
+        return;
+    }
+    // SAFETY: `matrices` is `count` contiguous 16-float matrices and
+    // `location` is the first element of an array of at least that size.
+    unsafe { gl::UniformMatrix4fv(location, count, gl::FALSE, matrices.as_ptr().cast::<f32>()) };
 }
 
 /// Uploads an integer to a `sampler2D`/`int` uniform.

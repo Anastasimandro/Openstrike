@@ -130,11 +130,16 @@ filtering only if measurements on the 310M allow it (V-12).
 - Hands (repo `0.0.73`): tapered bones meshed once with surface nets (`sdf.rs`,
   `hands.rs`), digits kept apart, ambient occlusion baked into vertex colours.
   Five hand meshes serve every weapon.
-- One inline GLSL 1.20 program (per-pixel light, procedural grain), depth
-  cleared before drawing so the weapon never sinks into walls.
+- Finger skinning (repo `0.0.74`, `anim.rs`): each hand has a root and three
+  bones per digit; vertices blend two of them in the vertex shader. Poses are
+  one curl angle per digit, so a frame sends 16 matrices per hand.
+- One inline GLSL 1.20 program (per-pixel light) and one 256x256 detail texture
+  generated at load (`texture.rs`): mottling, scratches, wood grain, pores.
+  Depth is cleared before drawing so the weapon never sinks into walls.
 - A few draw calls (one per moving piece), plus one 2D batch for the muzzle
-  flash and tracer; under 20 000 triangles per weapon with its hands; no
-  texture, no file, no per-frame allocation. Not yet measured on the 310M.
+  flash and tracer; under 20 000 triangles per weapon with its hands; one vertex
+  buffer of about 15 MB; no file, no per-frame allocation. Not yet measured on
+  the 310M.
 
 ---
 

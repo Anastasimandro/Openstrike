@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [0.0.74] — 2026-12-26
+- Fingers are animated (skinned on the GPU): grab, slap and charging-handle poses on reload, shell loading, trigger pull and closing on the grip when drawn.
+- Every weapon has its own model; bare forearms and brown fingerless gloves, a small procedural texture (worn metal, wood, suede, skin) and worn metal edges; guide 3.10.46.
+
 ## [0.0.73] — 2026-12-26
 - First-person hands remade: one smooth surface with separate jointed fingers, palm and thumb, baked ambient occlusion, stitched fingerless gloves, wrist straps and creased sleeves; guns sit a little higher so the hands show; guide 3.10.45.
 

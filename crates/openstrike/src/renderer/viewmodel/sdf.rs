@@ -32,10 +32,11 @@
 
 use openstrike_core::math::Vec3;
 
+use super::anim::{Skeleton, DIGITS};
 use super::mesh::{add, scale, sub, unit, Mesh, Paint, V3};
 
 /// Side of a grid cell, in model units.
-const CELL: f32 = 0.115;
+const CELL: f32 = 0.126;
 /// Blend between the bones of one digit, and between a digit and the palm.
 const JOINT: f32 = 0.07;
 const WEB: f32 = 0.2;
@@ -53,6 +54,8 @@ pub struct Bone {
     pub rb: f32,
     /// Colour and material.
     pub paint: Paint,
+    /// Joint of its digit that moves it, `0..3`; unused in the palm.
+    pub joint: usize,
 }
 
 /// A palm and the digits that grow from it.
@@ -102,6 +105,75 @@ impl Shape {
             .iter()
             .map(|digit| smooth_min(palm, blend(digit), WEB))
             .fold(palm, f32::min)
+    }
+
+    /// The two bones a surface point follows, packed, and the weight of the
+    /// first. A digit only ever blends with itself and the palm.
+    fn skin(&self, p: V3) -> [f32; 2] {
+        /// Half width of the blend across a joint.
+        const SOFT: f32 = 0.16;
+        let nearest = |bones: &[Bone], joint: Option<usize>| {
+            bones
+                .iter()
+                .filter(|b| joint.is_none_or(|j| b.joint == j))
+                .map(|b| distance(b, p))
+                .fold(f32::MAX, f32::min)
+        };
+        let id = |digit: usize, joint: usize| 1 + digit * 3 + joint;
+        let mut first = (nearest(&self.palm, None), 0);
+        let mut owner = None;
+        for (d, digit) in self.digits.iter().enumerate().take(DIGITS) {
+            for j in 0..3 {
+                let found = nearest(digit, Some(j));
+                if found < first.0 {
+                    first = (found, id(d, j));
+                    owner = Some((d, j));
+                }
+            }
+        }
+        let mut second = (f32::MAX, first.1);
+        let mut consider = |distance: f32, bone: usize| {
+            if distance < second.0 {
+                second = (distance, bone);
+            }
+        };
+        match owner {
+            Some((d, j)) => {
+                if j == 0 {
+                    consider(nearest(&self.palm, None), 0);
+                } else {
+                    consider(nearest(&self.digits[d], Some(j - 1)), id(d, j - 1));
+                }
+                if j < 2 {
+                    consider(nearest(&self.digits[d], Some(j + 1)), id(d, j + 1));
+                }
+            }
+            None => {
+                for (d, digit) in self.digits.iter().enumerate().take(DIGITS) {
+                    consider(nearest(digit, Some(0)), id(d, 0));
+                }
+            }
+        }
+        let weight = (0.5 + (second.0 - first.0) / (2.0 * SOFT)).clamp(0.5, 1.0);
+        [(first.1 + 16 * second.1) as f32, weight]
+    }
+
+    /// The joints of every digit, in the mesh's mirrored space.
+    #[must_use]
+    pub fn skeleton(&self) -> Skeleton {
+        let mut skeleton = Skeleton::default();
+        for (joints, digit) in skeleton.joints.iter_mut().zip(&self.digits) {
+            let at = |joint: usize, end: bool| {
+                let mut found = digit.iter().filter(|b| b.joint == joint);
+                let bone = if end { found.next_back() } else { found.next() };
+                bone.map_or([0.0; 3], |b| {
+                    let p = if end { b.b } else { b.a };
+                    [p[0], p[1], -p[2]]
+                })
+            };
+            *joints = [at(0, false), at(1, false), at(2, false), at(2, true)];
+        }
+        skeleton
     }
 
     fn normal(&self, p: V3) -> V3 {
@@ -157,7 +229,7 @@ impl Shape {
         let values: Vec<f32> = (0..cells).map(|i| self.field(point(cell_of(i)))).collect();
 
         // One vertex in every cell the surface crosses.
-        let mut vertices: Vec<(V3, V3, Paint)> = Vec::new();
+        let mut vertices: Vec<(V3, V3, Paint, [f32; 2])> = Vec::new();
         let mut index = vec![usize::MAX; cells];
         for (i, slot) in index.iter_mut().enumerate() {
             let c = cell_of(i);
@@ -187,7 +259,7 @@ impl Shape {
                 let p = scale(sum, 1.0 / crossings);
                 let n = self.normal(p);
                 *slot = vertices.len();
-                vertices.push((p, n, self.paint(p, n)));
+                vertices.push((p, n, self.paint(p, n), self.skin(p)));
             }
         }
 
@@ -215,7 +287,12 @@ impl Shape {
                 }
                 let q = around.map(|k| vertices[k]);
                 for t in [[0, 1, 2], [0, 2, 3]] {
-                    mesh.painted(t.map(|k| q[k].0), t.map(|k| q[k].1), t.map(|k| q[k].2));
+                    mesh.skinned(
+                        t.map(|k| q[k].0),
+                        t.map(|k| q[k].1),
+                        t.map(|k| q[k].2),
+                        t.map(|k| q[k].3),
+                    );
                 }
             }
         }
@@ -238,6 +315,7 @@ mod tests {
             ra: 0.25,
             rb: 0.25,
             paint: PLAIN,
+            joint: 0,
         }])
     }
 

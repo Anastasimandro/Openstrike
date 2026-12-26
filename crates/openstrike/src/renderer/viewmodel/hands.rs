@@ -19,32 +19,29 @@
 // The lists grow only while the hands are built at load.
 #![allow(clippy::disallowed_methods)]
 
+use super::anim::Skeleton;
 use super::mesh::{Mesh, Paint, V3};
 use super::sdf::{Bone, Shape};
 
 const GLOVE: Paint = Paint {
-    rgb: [0.21, 0.175, 0.145],
+    rgb: [0.25, 0.175, 0.095],
     kind: 2.0,
 };
 const HEM: Paint = Paint {
-    rgb: [0.31, 0.245, 0.175],
+    rgb: [0.33, 0.24, 0.135],
     kind: 2.0,
 };
+const STRAP: Paint = Paint {
+    rgb: [0.16, 0.11, 0.065],
+    kind: 3.0,
+};
 const PAD: Paint = Paint {
-    rgb: [0.085, 0.08, 0.08],
+    rgb: [0.15, 0.105, 0.06],
     kind: 3.0,
 };
 const SKIN: Paint = Paint {
-    rgb: [0.68, 0.46, 0.34],
+    rgb: [0.62, 0.43, 0.31],
     kind: 2.5,
-};
-const SLEEVE: Paint = Paint {
-    rgb: [0.30, 0.29, 0.19],
-    kind: 2.0,
-};
-const CUFF: Paint = Paint {
-    rgb: [0.21, 0.205, 0.14],
-    kind: 2.0,
 };
 
 /// Which hand mesh a model wears.
@@ -80,12 +77,17 @@ impl Hand {
 }
 
 fn bone(a: V3, b: V3, ra: f32, rb: f32, paint: Paint) -> Bone {
+    joint_bone(0, [a, b], ra, rb, paint)
+}
+
+fn joint_bone(joint: usize, [a, b]: [V3; 2], ra: f32, rb: f32, paint: Paint) -> Bone {
     Bone {
         a,
         b,
         ra,
         rb,
         paint,
+        joint,
     }
 }
 
@@ -97,59 +99,44 @@ fn digit(joints: [V3; 4], r: f32, cover: f32) -> Vec<Bone> {
     let mix = |a: V3, b: V3, t: f32| -> V3 { core::array::from_fn(|i| a[i] + (b[i] - a[i]) * t) };
     let hem = mix(first, second, cover);
     Vec::from([
-        bone(knuckle, first, r, r * 0.9, GLOVE),
-        bone(first, hem, r * 0.92, r * 0.86, GLOVE),
+        joint_bone(0, [knuckle, first], r, r * 0.9, GLOVE),
+        joint_bone(1, [first, hem], r * 0.92, r * 0.86, GLOVE),
         // The stitched hem stands a little proud of the finger.
-        bone(
-            mix(first, second, cover - 0.1),
-            hem,
+        joint_bone(
+            1,
+            [mix(first, second, cover - 0.1), hem],
             r * 0.96,
             r * 0.94,
             HEM,
         ),
-        bone(hem, second, r * 0.82, r * 0.83, SKIN),
-        bone(second, tip, r * 0.83, r * 0.66, SKIN),
+        joint_bone(1, [hem, second], r * 0.82, r * 0.83, SKIN),
+        joint_bone(2, [second, tip], r * 0.83, r * 0.66, SKIN),
     ])
 }
 
-/// The wrist, its strap and the sleeve that leaves the screen.
+/// The glove cuff with its strap and the bare forearm that leaves the screen.
 fn arm(mesh: &mut Mesh, wrist: V3, elbow: V3, shoulder: V3) {
-    let along = |a: V3, b: V3, t: f32| -> V3 { core::array::from_fn(|i| a[i] + (b[i] - a[i]) * t) };
+    let along = |t: f32| -> V3 { core::array::from_fn(|i| wrist[i] + (elbow[i] - wrist[i]) * t) };
+    mesh.sweep(&[(along(-0.04), 0.62), (along(0.17), 0.66)], GLOVE, 0.015);
+    mesh.sweep(&[(along(0.035), 0.69), (along(0.105), 0.7)], STRAP, 0.0);
+    mesh.sweep(&[(along(0.165), 0.68), (along(0.19), 0.68)], HEM, 0.0);
+    let far = core::array::from_fn(|i| f32::midpoint(elbow[i], shoulder[i]));
     mesh.sweep(
         &[
-            (along(wrist, elbow, -0.02), 0.63),
-            (along(wrist, elbow, 0.16), 0.66),
+            (along(0.1), 0.58),
+            (along(0.4), 0.7),
+            (along(0.75), 0.96),
+            (elbow, 1.08),
+            (far, 1.2),
+            (shoulder, 1.28),
         ],
-        HEM,
-        0.0,
-    );
-    mesh.sweep(
-        &[(wrist, 0.57), (along(wrist, elbow, 0.55), 0.68)],
         SKIN,
         0.0,
-    );
-    mesh.sweep(
-        &[
-            (along(wrist, elbow, 0.4), 0.84),
-            (along(wrist, elbow, 0.62), 0.86),
-        ],
-        CUFF,
-        0.03,
-    );
-    mesh.sweep(
-        &[
-            (along(wrist, elbow, 0.55), 0.8),
-            (elbow, 1.08),
-            (along(elbow, shoulder, 0.5), 1.34),
-            (shoulder, 1.55),
-        ],
-        SLEEVE,
-        0.038,
     );
 }
 
 /// The right hand on the pistol grip.
-fn grip(mesh: &mut Mesh) {
+fn grip(mesh: &mut Mesh) -> Skeleton {
     // The front strap slants back as it goes down.
     let front = |y: f32| -0.35 + (y + 0.45) * 0.38;
     let mut shape = Shape {
@@ -202,16 +189,18 @@ fn grip(mesh: &mut Mesh) {
         0.45,
     ));
     shape.mesh_into(mesh);
+    let skeleton = shape.skeleton();
     arm(
         mesh,
         [1.0, -2.5, -3.05],
         [3.4, -5.0, -5.4],
         [7.0, -10.0, -7.5],
     );
+    skeleton
 }
 
 /// The left hand under a handguard centred on the origin.
-fn support(mesh: &mut Mesh) {
+fn support(mesh: &mut Mesh) -> Skeleton {
     let mut shape = Shape {
         palm: Vec::from([
             bone([-0.55, -0.9, -0.55], [-0.35, -1.0, 0.95], 0.34, 0.3, GLOVE),
@@ -250,16 +239,18 @@ fn support(mesh: &mut Mesh) {
         0.45,
     ));
     shape.mesh_into(mesh);
+    let skeleton = shape.skeleton();
     arm(
         mesh,
         [-1.15, -1.32, -1.8],
         [-3.6, -3.5, -4.4],
         [-7.0, -8.0, -7.0],
     );
+    skeleton
 }
 
 /// The left hand wrapped round the fingers of the pistol hand.
-fn cup(mesh: &mut Mesh) {
+fn cup(mesh: &mut Mesh) -> Skeleton {
     let front = |y: f32| -0.35 + (y + 0.45) * 0.38;
     let mut shape = Shape {
         palm: Vec::from([
@@ -292,16 +283,18 @@ fn cup(mesh: &mut Mesh) {
         0.45,
     ));
     shape.mesh_into(mesh);
+    let skeleton = shape.skeleton();
     arm(
         mesh,
         [-1.25, -2.55, -2.65],
         [-3.8, -5.0, -4.8],
         [-7.0, -10.0, -7.0],
     );
+    skeleton
 }
 
 /// The fist round a knife handle that runs along the barrel axis.
-fn fist(mesh: &mut Mesh) {
+fn fist(mesh: &mut Mesh) -> Skeleton {
     let mut shape = Shape {
         palm: Vec::from([
             bone([0.72, 0.2, -1.95], [0.72, 0.2, -0.45], 0.4, 0.38, GLOVE),
@@ -332,12 +325,14 @@ fn fist(mesh: &mut Mesh) {
         0.45,
     ));
     shape.mesh_into(mesh);
+    let skeleton = shape.skeleton();
     arm(
         mesh,
         [0.95, -0.6, -2.9],
         [3.3, -3.5, -5.0],
         [7.0, -9.0, -6.0],
     );
+    skeleton
 }
 
 /// Both hands on the sides of the bomb.
@@ -395,16 +390,19 @@ fn bomb(mesh: &mut Mesh) {
     }
 }
 
-/// Builds one hand with its arm.
+/// Builds one hand with its arm, and the joints of its digits.
 #[must_use]
-pub fn build(hand: Hand) -> Mesh {
+pub fn build(hand: Hand) -> (Mesh, Skeleton) {
     let mut mesh = Mesh::default();
-    match hand {
+    let skeleton = match hand {
         Hand::Grip => grip(&mut mesh),
         Hand::Support => support(&mut mesh),
         Hand::Cup => cup(&mut mesh),
         Hand::Knife => fist(&mut mesh),
-        Hand::Bomb => bomb(&mut mesh),
-    }
-    mesh
+        Hand::Bomb => {
+            bomb(&mut mesh);
+            Skeleton::default()
+        }
+    };
+    (mesh, skeleton)
 }

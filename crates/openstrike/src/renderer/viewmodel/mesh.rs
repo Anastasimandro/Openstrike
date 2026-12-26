@@ -27,8 +27,11 @@
 
 use openstrike_core::math::Vec3;
 
-/// Floats per vertex: position, normal, colour and material.
-pub const VERTEX_FLOATS: usize = 10;
+/// Floats per vertex: position, normal, colour, material, and the two bones
+/// it follows with the weight of the first.
+pub const VERTEX_FLOATS: usize = 12;
+/// A vertex that never moves: the root bone alone.
+const RIGID: [f32; 2] = [0.0, 1.0];
 /// Sides of a tube or a limb.
 const SIDES: u16 = 14;
 /// Width of the bevel of a profile.
@@ -62,7 +65,7 @@ fn dot(a: V3, b: V3) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn cross(a: V3, b: V3) -> V3 {
+pub(super) fn cross(a: V3, b: V3) -> V3 {
     [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
@@ -76,6 +79,17 @@ pub(super) fn unit(a: V3) -> V3 {
         scale(a, 1.0 / length)
     } else {
         [0.0, 1.0, 0.0]
+    }
+}
+
+/// Bare metal shows where an edge has been handled.
+fn worn(paint: Paint) -> Paint {
+    if paint.kind > 0.5 {
+        return paint;
+    }
+    Paint {
+        rgb: paint.rgb.map(|c| c * 1.7 + 0.05),
+        kind: paint.kind,
     }
 }
 
@@ -99,12 +113,24 @@ impl Mesh {
     }
 
     /// The same with a colour per corner.
-    pub fn painted(&mut self, mut p: [V3; 3], mut n: [V3; 3], mut paint: [Paint; 3]) {
+    pub fn painted(&mut self, p: [V3; 3], n: [V3; 3], paint: [Paint; 3]) {
+        self.skinned(p, n, paint, [RIGID; 3]);
+    }
+
+    /// The same with bones per corner.
+    pub fn skinned(
+        &mut self,
+        mut p: [V3; 3],
+        mut n: [V3; 3],
+        mut paint: [Paint; 3],
+        mut skin: [[f32; 2]; 3],
+    ) {
         let face = cross(sub(p[1], p[0]), sub(p[2], p[0]));
         if dot(face, add(add(n[0], n[1]), n[2])) < 0.0 {
             p.swap(1, 2);
             n.swap(1, 2);
             paint.swap(1, 2);
+            skin.swap(1, 2);
         }
         // Mirroring `z` flips the winding, so the last two swap once more.
         for i in [0, 2, 1] {
@@ -119,6 +145,8 @@ impl Mesh {
                 paint[i].rgb[1],
                 paint[i].rgb[2],
                 paint[i].kind,
+                skin[i][0],
+                skin[i][1],
             ]);
         }
     }
@@ -177,7 +205,7 @@ impl Mesh {
                         [shoulder, points[i][1], points[i][0]],
                     ],
                     [n; 4],
-                    paint,
+                    worn(paint),
                 );
             }
         }

@@ -27,10 +27,12 @@
 // Keyframe times read best with one letter.
 #![allow(clippy::many_single_char_names)]
 
+pub mod anim;
 pub mod hands;
 pub mod mesh;
 pub mod models;
 pub mod sdf;
+pub mod texture;
 
 use openstrike_core::math::{cos_deg, sin_deg, Mat4};
 use openstrike_core::weapons::{weapon_data, WeaponCategory, WeaponId};
@@ -38,6 +40,7 @@ use openstrike_core::weapons::{weapon_data, WeaponCategory, WeaponId};
 use crate::platform::gl;
 use crate::renderer::draw2d::Quad;
 use crate::renderer::Renderer;
+use anim::{Pose, Skeleton, BONES, IDENTITY};
 use hands::Hand;
 use mesh::{Mesh, VERTEX_FLOATS};
 
@@ -47,70 +50,92 @@ const FLASH_TICKS: u8 = 3;
 const TRACER_TICKS: u8 = 5;
 /// Ticks of the knife swing and of the recoil recovery.
 const KICK_TICKS: u8 = 9;
-/// Vertical field of view of the weapon, narrower than the world's.
-const VIEW_FOV_DEG: f32 = 62.0;
+/// Vertical field of view of the weapon, narrower than the world's, as in the
+/// reference games.
+const VIEW_FOV_DEG: f32 = 56.0;
 
 const VERTEX_SOURCE: &str = "#version 120
 uniform mat4 u_proj;
 uniform mat4 u_model;
+uniform mat4 u_bones[16];
 attribute vec3 a_pos;
 attribute vec3 a_normal;
 attribute vec4 a_paint;
+attribute vec2 a_skin;
 varying vec3 v_normal;
 varying vec3 v_local;
+varying vec3 v_face;
 varying vec3 v_eye;
 varying vec4 v_paint;
 void main() {
-    vec4 eye = u_model * vec4(a_pos, 1.0);
+    float first = mod(a_skin.x, 16.0);
+    float second = floor(a_skin.x / 16.0);
+    mat4 skin = u_bones[int(first + 0.5)] * a_skin.y
+        + u_bones[int(second + 0.5)] * (1.0 - a_skin.y);
+    vec4 eye = u_model * (skin * vec4(a_pos, 1.0));
     v_eye = eye.xyz;
     v_local = a_pos;
-    v_normal = mat3(u_model[0].xyz, u_model[1].xyz, u_model[2].xyz) * a_normal;
+    v_face = a_normal;
+    vec3 bent = mat3(skin[0].xyz, skin[1].xyz, skin[2].xyz) * a_normal;
+    v_normal = mat3(u_model[0].xyz, u_model[1].xyz, u_model[2].xyz) * bent;
     v_paint = a_paint;
     gl_Position = u_proj * eye;
 }
 ";
 
-// Warm key light from the upper left, cool fill, gloss on metal, grain on wood
-// and weave on cloth: the whole look without a single texture.
+// Warm sun from the upper left, cool sky, and one small detail texture: worn
+// metal, grained wood, suede and skin.
 const FRAGMENT_SOURCE: &str = "#version 120
+uniform sampler2D u_detail;
 varying vec3 v_normal;
 varying vec3 v_local;
+varying vec3 v_face;
 varying vec3 v_eye;
 varying vec4 v_paint;
-float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 void main() {
     vec3 n = normalize(v_normal);
     vec3 v = normalize(-v_eye);
     vec3 key = normalize(vec3(-0.45, 0.8, 0.45));
     float kind = v_paint.a;
     vec3 base = v_paint.rgb;
-    float grain = hash(floor(v_local * 22.0));
+    vec3 f = abs(v_face);
+    vec2 uv = f.x > max(f.y, f.z) ? v_local.zy : (f.y > f.z ? v_local.zx : v_local.xy);
+    vec4 d = texture2D(u_detail, uv * 0.21);
+    float gloss = 0.05;
+    float power = 10.0;
     if (kind < 0.5) {
-        float scratch = hash(floor(vec3(v_local.x * 30.0, v_local.y * 30.0, v_local.z * 3.0)));
-        base *= 0.90 + 0.12 * grain + step(0.965, scratch) * 0.45;
+        base *= 0.62 + 0.76 * d.r;
+        base += d.g * 0.22;
+        gloss = 0.25 + 0.7 * d.r;
+        power = 34.0;
     } else if (kind < 1.5) {
-        float ring = sin((v_local.y * 7.0 + sin(v_local.z * 1.3 + v_local.x * 3.0) * 1.6) * 2.0);
-        base *= 0.86 + 0.20 * ring * ring + 0.08 * grain;
+        base *= (0.72 + 0.48 * d.b) * (0.8 + 0.4 * d.r);
+        gloss = 0.3;
+        power = 22.0;
     } else if (kind < 2.25) {
-        float weave = hash(floor(v_local * 38.0));
-        base *= 0.90 + 0.12 * weave + 0.08 * grain;
+        base *= (0.7 + 0.6 * d.r) * (0.78 + 0.44 * d.a);
+        base += d.g * 0.06;
     } else if (kind < 2.75) {
-        base *= 0.96 + 0.08 * hash(floor(v_local * 14.0));
+        vec4 wide = texture2D(u_detail, uv * 0.09);
+        base *= 0.86 + 0.28 * wide.r;
+        base *= vec3(1.0, 0.95 + 0.1 * d.r, 0.95 + 0.1 * d.r) * (0.93 + 0.14 * d.a);
+        gloss = 0.1;
+        power = 14.0;
     } else if (kind < 3.5) {
-        base *= 0.92 + 0.16 * grain;
+        base *= 0.85 + 0.3 * d.a;
+        gloss = 0.14;
     }
-    float diffuse = max(dot(n, key), 0.0);
-    vec3 ambient = mix(vec3(0.34, 0.31, 0.30), vec3(0.52, 0.55, 0.62), n.y * 0.5 + 0.5);
-    vec3 color = base * (ambient + vec3(1.0, 0.92, 0.80) * diffuse * 0.85);
-    // Light bleeds a little red through skin into its shadows.
+    float facing = dot(n, key);
+    float diffuse = max(facing, 0.0);
+    vec3 sky = mix(vec3(0.36, 0.30, 0.25), vec3(0.50, 0.54, 0.62), n.y * 0.5 + 0.5);
+    vec3 color = base * (sky + vec3(1.05, 0.93, 0.76) * diffuse * 0.9);
     if (kind > 2.25 && kind < 2.75) {
-        color += base * vec3(0.22, 0.05, 0.02) * (1.0 - diffuse);
+        color += base * vec3(0.24, 0.06, 0.02) * (1.0 - diffuse);
     }
     vec3 h = normalize(key + v);
-    float gloss = kind < 0.5 ? 0.55 : (kind < 1.5 ? 0.18 : 0.06);
-    color += vec3(1.0, 0.93, 0.85) * pow(max(dot(n, h), 0.0), kind < 0.5 ? 28.0 : 12.0) * gloss;
-    color += base * pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.45;
-    color *= 0.82 + 0.18 * smoothstep(-6.0, 1.0, v_local.y);
+    color += vec3(1.0, 0.93, 0.82) * pow(max(dot(n, h), 0.0), power) * gloss * 0.6;
+    float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+    color += (kind < 0.5 ? vec3(0.16, 0.18, 0.22) : base * 0.4) * rim;
     if (kind > 3.5) { color = v_paint.rgb; }
     gl_FragColor = vec4(color, 1.0);
 }
@@ -123,6 +148,8 @@ const PIECES: usize = 6;
 #[derive(Debug)]
 struct Loaded {
     weapon: WeaponId,
+    trigger: Hand,
+    free: Option<Hand>,
     /// `(first, count)` of each piece in the shared buffer.
     pieces: [(i32, i32); PIECES],
     rig: Rig,
@@ -158,8 +185,11 @@ struct Gpu {
     program: u32,
     projection: i32,
     model: i32,
-    attributes: [i32; 3],
+    bones: i32,
+    attributes: [i32; 4],
     buffer: u32,
+    detail: u32,
+    skeletons: [Skeleton; Hand::ALL.len()],
     loaded: Vec<Loaded>,
 }
 
@@ -176,7 +206,12 @@ impl Gpu {
             range
         };
         // The hands once, for every weapon to share.
-        let hands = Hand::ALL.map(|hand| add(&hands::build(hand)));
+        let mut skeletons = [Skeleton::default(); Hand::ALL.len()];
+        let hands = Hand::ALL.map(|hand| {
+            let (mesh, skeleton) = hands::build(hand);
+            skeletons[hand.index()] = skeleton;
+            add(&mesh)
+        });
         let casing = add(&models::casing());
         let mut loaded = Vec::with_capacity(WeaponId::COUNT);
         for weapon in WeaponId::ALL {
@@ -194,19 +229,29 @@ impl Gpu {
             #[allow(clippy::disallowed_methods)]
             loaded.push(Loaded {
                 weapon,
+                trigger: model.trigger,
+                free: model.free,
                 pieces,
                 rig: Rig::of(&model),
             });
         }
         let buffer = gl::create_float_buffer(&data)?;
+        let detail = gl::create_smooth_texture(texture::SIZE, texture::SIZE, &texture::detail())?;
+        gl::use_program(program);
+        gl::set_int(gl::uniform_location(program, c"u_detail"), 0);
+        gl::use_program(0);
         Ok(Self {
             program,
+            bones: gl::uniform_location(program, c"u_bones"),
+            detail,
+            skeletons,
             projection: gl::uniform_location(program, c"u_proj"),
             model: gl::uniform_location(program, c"u_model"),
             attributes: [
                 gl::attribute_location(program, c"a_pos"),
                 gl::attribute_location(program, c"a_normal"),
                 gl::attribute_location(program, c"a_paint"),
+                gl::attribute_location(program, c"a_skin"),
             ],
             buffer,
             loaded,
@@ -219,8 +264,15 @@ impl Gpu {
         gl::use_program(self.program);
         gl::set_matrix(self.projection, projection);
         gl::bind_array_buffer(self.buffer);
+        gl::bind_texture(0, self.detail);
+        // Guns follow the root bone, which every pose leaves still.
+        gl::set_matrices(self.bones, &[IDENTITY; BONES]);
         let stride = VERTEX_FLOATS * size_of::<f32>();
-        for (location, (size, first)) in self.attributes.iter().zip([(3, 0), (3, 3), (4, 6)]) {
+        for (location, (size, first)) in
+            self.attributes
+                .iter()
+                .zip([(3, 0), (3, 3), (4, 6), (2, 10)])
+        {
             gl::enable_interleaved_vertex_attribute(
                 *location,
                 size,
@@ -231,6 +283,15 @@ impl Gpu {
         for &(piece, matrix) in &scene.items[..scene.len] {
             let (first, count) = item.pieces[piece];
             if count > 0 {
+                let posed = match piece {
+                    TRIGGER => Some((Some(item.trigger), &scene.poses[0])),
+                    HAND => Some((item.free, &scene.poses[1])),
+                    _ => None,
+                };
+                if let Some((Some(hand), pose)) = posed {
+                    let bones = self.skeletons[hand.index()].bones(pose);
+                    gl::set_matrices(self.bones, &bones);
+                }
                 gl::set_matrix(self.model, &matrix);
                 gl::draw_arrays(first, count);
             }
@@ -246,6 +307,7 @@ impl Gpu {
 impl Drop for Gpu {
     fn drop(&mut self) {
         gl::delete_buffer(self.buffer);
+        gl::delete_texture(self.detail);
         gl::delete_program(self.program);
     }
 }
@@ -297,6 +359,8 @@ const TRIGGER: usize = 5;
 struct Scene {
     items: [(usize, [f32; 16]); MAX_ITEMS],
     len: usize,
+    /// Finger poses of the trigger hand and of the free one.
+    poses: [Pose; 2],
 }
 
 impl Scene {
@@ -446,13 +510,83 @@ impl ViewModel {
         (self.reload_total > 0).then(|| 1.0 - self.reload_left as f32 / self.reload_total as f32)
     }
 
+    /// The finger poses of this frame: `[trigger hand, free hand]`.
+    ///
+    /// Trigger hand digits are middle, ring, little, index and thumb; the free
+    /// hand has its fingers first and the thumb after them.
+    fn poses(&self, weapon: WeaponId) -> [Pose; 2] {
+        let breath = 1.5 * sin_deg(self.breath);
+        let mut trigger = [breath * 0.3; 5];
+        let mut free = [breath; 5];
+        let knife = weapon == WeaponId::Knife;
+        let category = weapon_data(weapon).category;
+        let pistol = category == WeaponCategory::Pistol;
+        let thumb = if pistol { 3 } else { 4 };
+
+        // Fingers close onto the weapon one after another as it is drawn.
+        let drawn = f32::from(self.age) / DRAW_TICKS;
+        for (digit, (a, b)) in trigger.iter_mut().zip(free.iter_mut()).enumerate() {
+            let late = digit as f32 * 0.035;
+            let open = 1.0 - ease(0.25 + late, 0.6 + late, drawn);
+            if !knife {
+                *a -= 30.0 * open;
+            }
+            *b -= 55.0 * open;
+        }
+
+        if knife {
+            let swing = f32::from(self.kick) / f32::from(KICK_TICKS);
+            trigger = trigger.map(|curl| curl + 10.0 * swing);
+        } else {
+            // The index squeezes the trigger.
+            let t = f32::from(self.since_shot);
+            trigger[3] += 24.0 * window(t, 0.0, 1.0, 3.0, 9.0);
+        }
+
+        let Some(t) = self.reloading() else {
+            return [trigger, free];
+        };
+        // Index off the trigger, thumb to the magazine release.
+        trigger[3] -= 22.0 * window(t, 0.02, 0.12, 0.82, 0.95);
+        trigger[4] -= 28.0 * window(t, 0.14, 0.2, 0.3, 0.36);
+        if category == WeaponCategory::Shotgun && weapon != WeaponId::Mag7 {
+            // Pinch each shell and push it home with the thumb.
+            let loading = window(t, 0.08, 0.14, 0.8, 0.86);
+            let shell = ((t - 0.12) / 0.17).clamp(0.0, 3.999).fract();
+            let push = window(shell, 0.5, 0.7, 0.8, 0.95);
+            for curl in &mut free[..4] {
+                *curl += loading * (-15.0 + 35.0 * window(shell, 0.0, 0.2, 0.7, 0.85));
+            }
+            free[4] += loading * 30.0 * push;
+            return [trigger, free];
+        }
+        for (digit, curl) in free.iter_mut().enumerate() {
+            let t = t - digit as f32 * 0.008;
+            // Let go, close round the old magazine, drop it, take the new one.
+            *curl -= 45.0 * window(t, 0.02, 0.09, 0.14, 0.21);
+            *curl += 16.0 * window(t, 0.17, 0.23, 0.4, 0.45);
+            *curl -= 35.0 * window(t, 0.42, 0.46, 0.48, 0.52);
+            *curl += 16.0 * window(t, 0.5, 0.54, 0.6, 0.64);
+            // A flat palm slaps it home.
+            *curl -= 60.0 * window(t, 0.63, 0.68, 0.71, 0.76);
+            // Two fingers hook the charging handle, the rest stay out.
+            let rack = window(t, 0.77, 0.83, 0.9, 0.97);
+            *curl += if digit < 2 { 28.0 } else { -28.0 } * rack;
+        }
+        // The thumb is the last digit of the hand.
+        free[thumb] += 14.0 * window(t, 0.18, 0.24, 0.58, 0.64);
+        [trigger, free]
+    }
+
     /// Every piece of this frame for a model with the points of `rig`.
     #[allow(clippy::too_many_lines)] // the keyframes of one pose read together
     fn scene(&self, weapon: WeaponId, rig: &Rig) -> Scene {
         let kick = f32::from(self.kick) / f32::from(KICK_TICKS);
         let punch = kick * kick;
         let knife = weapon == WeaponId::Knife;
-        let shotgun = weapon_data(weapon).category == WeaponCategory::Shotgun;
+        // The MAG-7 is the one shotgun fed by a box.
+        let shotgun =
+            weapon_data(weapon).category == WeaponCategory::Shotgun && weapon != WeaponId::Mag7;
         let pump = matches!(weapon, WeaponId::Nova | WeaponId::Mag7 | WeaponId::SawedOff);
         let bolt_action = matches!(weapon, WeaponId::Awp | WeaponId::Ssg08);
 
@@ -560,6 +694,7 @@ impl ViewModel {
         let mut scene = Scene {
             items: [(GUN, base); MAX_ITEMS],
             len: 1,
+            poses: self.poses(weapon),
         };
         if show_mag {
             scene.push(MAG, moved(&base, mag));
@@ -756,7 +891,7 @@ mod tests {
 
     #[test]
     fn every_weapon_builds_a_sound_mesh_within_budget() {
-        let hands = Hand::ALL.map(hands::build);
+        let hands = Hand::ALL.map(|hand| hands::build(hand).0);
         for weapon in WeaponId::ALL {
             let model = models::build(weapon);
             let parts = &model.parts;
@@ -791,6 +926,24 @@ mod tests {
         }
         let after = place(&view, weapon, MAG).expect("magazine");
         assert!((after[13] - rest.expect("magazine")[13]).abs() < 0.1);
+    }
+
+    #[test]
+    fn the_fingers_move_during_a_reload_and_on_a_shot() {
+        let weapon = WeaponId::Ak47;
+        let mut view = held(weapon);
+        let rest = view.poses(weapon);
+        view.shoot();
+        view.tick(Some(weapon), 0, 0.0, STILL);
+        view.tick(Some(weapon), 0, 0.0, STILL);
+        assert!(
+            view.poses(weapon)[0][3] > rest[0][3] + 10.0,
+            "trigger pulled"
+        );
+        for left in (90..=100).rev() {
+            view.tick(Some(weapon), left, 0.0, STILL);
+        }
+        assert!(view.poses(weapon)[1][0] < rest[1][0] - 20.0, "hand opened");
     }
 
     #[test]
