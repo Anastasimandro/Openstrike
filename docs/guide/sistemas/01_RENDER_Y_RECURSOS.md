@@ -140,6 +140,20 @@ filtering only if measurements on the 310M allow it (V-12).
   flash and tracer; under 20 000 triangles per weapon with its hands; one vertex
   buffer of about 15 MB; no file, no per-frame allocation. Not yet measured on
   the 310M.
+- Since repo `0.0.75` (`pack.rs`): 20-byte vertices and 16-bit indices in
+  vertex-cache order, about 2.5 MB in all; drawn with `glDrawElements`. Test
+  budget: under 60 000 vertices for the arms and any weapon.
+- Look and framing follow CS:S as a visual reference only; every model is our
+  own and nothing from the original game is in the repo (`D-26`).
+
+### Fields of view (repo `0.0.75`)
+
+- Both are player settings (Video tab), in degrees across a 4:3 screen as in
+  CS; wider screens see more to the sides.
+- `fov` (game): 70..=110, default 90 (73.74° vertical).
+- `weapon_fov` (viewmodel lens, independent): 54..=68, default 54.
+- A test projects the arms at 54 and 68 on 5:4, 4:3, 16:9 and 21:9 through
+  draw, idle, reload and shot: the cut end of an arm must never be visible.
 
 ---
 

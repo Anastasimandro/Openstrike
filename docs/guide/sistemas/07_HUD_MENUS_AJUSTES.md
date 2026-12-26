@@ -162,7 +162,7 @@ the clear.
 
 ## 8. Settings (11)
 
-- Video: resolution, fullscreen, vsync.
+- Video: resolution, fullscreen, vsync, field of view, weapon field of view.
 - Audio: master/effects volume.
 - Mouse: sensitivity, inversion, raw input if feasible.
 - Keyboard: rebinding.
@@ -177,7 +177,7 @@ the clear.
 
 **Implemented in `11` (repo `0.0.47`).** `core/src/settings.rs` holds `Settings` and the
 `config/settings.cfg` format (`version=1`, `key=value`, own parser, no extra crate): video
-(`video_width`/`video_height` 640..=3840 × 480..=2160, `fullscreen`, `vsync`), audio
+(`video_width`/`video_height` 640..=3840 × 480..=2160, `fullscreen`, `vsync`, and since repo `0.0.75` `fov` 70..=110 and `weapon_fov` 54..=68), audio
 (`master_volume`/`effects_volume` 0..=100), mouse (`mouse_sensitivity` 0.01..=1.0,
 `mouse_invert`, `mouse_raw`), the 12 `Action` bindings (`key_*`, canonical names of the
 `KEY_NAMES` table shared by Windows and Linux), crosshair (`crosshair_size` 1..=24,

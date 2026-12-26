@@ -19,7 +19,7 @@
 use openstrike_core::weapons::WeaponId;
 
 use super::parts::{front_sight, pins, pistol_grip, poly, rail, rings, slab, trigger, wire_stock};
-use super::{Layout, Parts, AMBER, BLUED, CHROME, OLIVE, POLYMER, STEEL, TAN};
+use super::{Layout, Parts, AMBER, BLUED, CHROME, LENS, OLIVE, POLYMER, STEEL};
 
 fn mac10(p: &mut Parts) -> Layout {
     slab(&mut p.gun, 0.6, [-2.4, 3.4], [-0.45, 1.05], STEEL);
@@ -225,10 +225,18 @@ fn p90(p: &mut Parts) -> Layout {
         BLUED,
     );
     pistol_grip(&mut p.gun, POLYMER);
-    // The flat magazine on top, with the rounds showing through.
-    slab(&mut p.mag, 0.42, [-3.6, 3.4], [0.62, 1.02], AMBER);
-    rings(&mut p.mag, 1.0, [-3.2, 3.0], 0.55, 0.1, TAN);
-    slab(&mut p.gun, 0.2, [3.4, 4.4], [0.6, 1.45], BLUED);
+    // The flat magazine on top, dark enough to read as smoked plastic.
+    slab(&mut p.mag, 0.42, [-3.6, 2.2], [0.62, 1.02], POLYMER);
+    rings(&mut p.mag, 1.0, [-3.2, 1.8], 0.55, 0.1, AMBER);
+    // The tall sight bridge: two legs and the optic on top of them.
+    for side in [-0.34, 0.34] {
+        p.gun
+            .limb([side, 0.6, 2.5], [side * 0.7, 1.75, 3.0], 0.13, 0.13, BLUED);
+        p.gun
+            .limb([side, 0.6, 4.3], [side * 0.7, 1.75, 3.8], 0.13, 0.13, BLUED);
+    }
+    slab(&mut p.gun, 0.34, [2.6, 4.2], [1.65, 2.15], BLUED);
+    p.gun.tube(0.0, 2.3, 2.8, 4.0, 0.24, LENS);
     p.gun.tube(0.0, 1.5, 3.3, 4.5, 0.26, STEEL);
     p.gun.tube(0.0, 0.0, 5.4, 6.6, 0.22, STEEL);
     trigger(&mut p.gun);

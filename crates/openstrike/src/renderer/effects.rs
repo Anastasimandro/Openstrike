@@ -42,10 +42,10 @@
 use openstrike_core::game::grenade_effects::{
     GrenadeEffects, DECOY_SLOTS, FIRE_RADIUS, FIRE_SLOTS, SMOKE_RADIUS, SMOKE_SLOTS,
 };
-use openstrike_core::math::{Mat4, Vec3};
+use openstrike_core::math::Vec3;
 
 use crate::renderer::draw2d::Draw2d;
-use crate::renderer::{Camera, Renderer, FAR_Z, FOV_DEG, NEAR_Z};
+use crate::renderer::{perspective_4_3, Camera, Renderer, FAR_Z, NEAR_Z};
 
 /// Base colour of a smoke volume (translucent grey).
 pub const SMOKE_COLOR: [f32; 4] = [0.68, 0.70, 0.72, 0.55];
@@ -85,7 +85,7 @@ pub fn project_point(
     let width_f = width.max(1) as f32;
     let height_f = height.max(1) as f32;
     let aspect = width_f / height_f;
-    let view_projection = Mat4::perspective(FOV_DEG, aspect, NEAR_Z, FAR_Z).mul(camera.view());
+    let view_projection = perspective_4_3(camera.fov_deg, aspect, NEAR_Z, FAR_Z).mul(camera.view());
     let m = &view_projection.m;
     let clip_x = m[0] * world.x + m[4] * world.y + m[8] * world.z + m[12];
     let clip_y = m[1] * world.x + m[5] * world.y + m[9] * world.z + m[13];
@@ -328,7 +328,8 @@ mod tests {
         let far = pixel_radius(&camera(), Vec3::new(0.0, 0.0, -200.0), 144.0, 1280, 720)
             .expect("a point ahead is visible");
         assert!(near > far);
-        assert!((near - 518.4).abs() < 0.01, "half a 720 px view per 100 u");
+        // 90 degrees across 4:3 is a focal length of 4/3 half heights.
+        assert!((near - 691.2).abs() < 0.01, "96% of a 720 px view at 100 u");
         assert!(pixel_radius(&camera(), Vec3::ZERO, 0.0, 1280, 720).is_none());
     }
 }

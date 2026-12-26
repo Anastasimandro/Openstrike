@@ -31,18 +31,21 @@ pub mod anim;
 pub mod hands;
 pub mod mesh;
 pub mod models;
+pub mod pack;
 pub mod sdf;
 pub mod texture;
 
-use openstrike_core::math::{cos_deg, sin_deg, Mat4};
+use openstrike_core::math::{cos_deg, sin_deg};
+use openstrike_core::settings::{MAX_WEAPON_FOV, MIN_WEAPON_FOV};
 use openstrike_core::weapons::{weapon_data, WeaponCategory, WeaponId};
 
-use crate::platform::gl;
+use crate::platform::gl::{self, Component};
 use crate::renderer::draw2d::Quad;
-use crate::renderer::Renderer;
+use crate::renderer::{focal, perspective_4_3, Renderer};
 use anim::{Pose, Skeleton, BONES, IDENTITY};
 use hands::Hand;
-use mesh::{Mesh, VERTEX_FLOATS};
+use mesh::Mesh;
+use pack::{Packed, Range, POSITION_STEPS, STRIDE};
 
 /// Ticks the muzzle flash lasts.
 const FLASH_TICKS: u8 = 3;
@@ -50,9 +53,10 @@ const FLASH_TICKS: u8 = 3;
 const TRACER_TICKS: u8 = 5;
 /// Ticks of the knife swing and of the recoil recovery.
 const KICK_TICKS: u8 = 9;
-/// Vertical field of view of the weapon, narrower than the world's, as in the
-/// reference games.
-const VIEW_FOV_DEG: f32 = 56.0;
+/// Where the reference games hold the weapon: the whole view shifted right and
+/// down, in clip units of a 4:3 screen. Wider screens keep the same distance
+/// in pixels per screen height.
+const LENS_SHIFT: [f32; 2] = [0.24, -0.20];
 
 const VERTEX_SOURCE: &str = "#version 120
 uniform mat4 u_proj;
@@ -62,6 +66,7 @@ attribute vec3 a_pos;
 attribute vec3 a_normal;
 attribute vec4 a_paint;
 attribute vec2 a_skin;
+uniform float u_step;
 varying vec3 v_normal;
 varying vec3 v_local;
 varying vec3 v_face;
@@ -70,15 +75,17 @@ varying vec4 v_paint;
 void main() {
     float first = mod(a_skin.x, 16.0);
     float second = floor(a_skin.x / 16.0);
-    mat4 skin = u_bones[int(first + 0.5)] * a_skin.y
-        + u_bones[int(second + 0.5)] * (1.0 - a_skin.y);
-    vec4 eye = u_model * (skin * vec4(a_pos, 1.0));
+    float weight = a_skin.y / 255.0;
+    mat4 skin = u_bones[int(first + 0.5)] * weight
+        + u_bones[int(second + 0.5)] * (1.0 - weight);
+    vec3 position = a_pos * u_step;
+    vec4 eye = u_model * (skin * vec4(position, 1.0));
     v_eye = eye.xyz;
-    v_local = a_pos;
+    v_local = position;
     v_face = a_normal;
     vec3 bent = mat3(skin[0].xyz, skin[1].xyz, skin[2].xyz) * a_normal;
     v_normal = mat3(u_model[0].xyz, u_model[1].xyz, u_model[2].xyz) * bent;
-    v_paint = a_paint;
+    v_paint = vec4(a_paint.rgb, a_paint.a * 4.0);
     gl_Position = u_proj * eye;
 }
 ";
@@ -150,8 +157,8 @@ struct Loaded {
     weapon: WeaponId,
     trigger: Hand,
     free: Option<Hand>,
-    /// `(first, count)` of each piece in the shared buffer.
-    pieces: [(i32, i32); PIECES],
+    /// Each piece in the shared buffers.
+    pieces: [Range; PIECES],
     rig: Rig,
 }
 
@@ -188,6 +195,7 @@ struct Gpu {
     bones: i32,
     attributes: [i32; 4],
     buffer: u32,
+    indices: u32,
     detail: u32,
     skeletons: [Skeleton; Hand::ALL.len()],
     loaded: Vec<Loaded>,
@@ -196,15 +204,10 @@ struct Gpu {
 impl Gpu {
     fn new() -> Result<Self, gl::GlError> {
         let program = gl::program_from_sources(VERTEX_SOURCE, FRAGMENT_SOURCE)?;
-        let mut data = Vec::new();
-        let mut add = |mesh: &Mesh| {
-            let range = (
-                i32::try_from(data.len() / VERTEX_FLOATS).unwrap_or(0),
-                i32::try_from(mesh.vertices()).unwrap_or(0),
-            );
-            data.extend_from_slice(&mesh.data);
-            range
-        };
+        let mut packed = Packed::default();
+        // A test holds every mesh inside the range of the indices; one that
+        // were not would be left out rather than drawn wrong.
+        let mut add = |mesh: &Mesh| packed.add(mesh).unwrap_or_default();
         // The hands once, for every weapon to share.
         let mut skeletons = [Skeleton::default(); Hand::ALL.len()];
         let hands = Hand::ALL.map(|hand| {
@@ -220,7 +223,9 @@ impl Gpu {
             let pieces = [
                 add(&parts.gun),
                 add(&parts.mag),
-                model.free.map_or((0, 0), |hand| hands[hand.index()]),
+                model
+                    .free
+                    .map_or_else(Range::default, |hand| hands[hand.index()]),
                 add(&parts.bolt),
                 casing,
                 hands[model.trigger.index()],
@@ -235,10 +240,15 @@ impl Gpu {
                 rig: Rig::of(&model),
             });
         }
-        let buffer = gl::create_float_buffer(&data)?;
+        let buffer = gl::create_byte_buffer(&packed.vertices)?;
+        let indices = gl::create_index_buffer(&packed.indices)?;
         let detail = gl::create_smooth_texture(texture::SIZE, texture::SIZE, &texture::detail())?;
         gl::use_program(program);
         gl::set_int(gl::uniform_location(program, c"u_detail"), 0);
+        gl::set_float(
+            gl::uniform_location(program, c"u_step"),
+            1.0 / POSITION_STEPS,
+        );
         gl::use_program(0);
         Ok(Self {
             program,
@@ -254,6 +264,7 @@ impl Gpu {
                 gl::attribute_location(program, c"a_skin"),
             ],
             buffer,
+            indices,
             loaded,
         })
     }
@@ -267,22 +278,10 @@ impl Gpu {
         gl::bind_texture(0, self.detail);
         // Guns follow the root bone, which every pose leaves still.
         gl::set_matrices(self.bones, &[IDENTITY; BONES]);
-        let stride = VERTEX_FLOATS * size_of::<f32>();
-        for (location, (size, first)) in
-            self.attributes
-                .iter()
-                .zip([(3, 0), (3, 3), (4, 6), (2, 10)])
-        {
-            gl::enable_interleaved_vertex_attribute(
-                *location,
-                size,
-                stride,
-                first * size_of::<f32>(),
-            );
-        }
+        gl::bind_index_buffer(self.indices);
         for &(piece, matrix) in &scene.items[..scene.len] {
-            let (first, count) = item.pieces[piece];
-            if count > 0 {
+            let range = item.pieces[piece];
+            if range.count > 0 {
                 let posed = match piece {
                     TRIGGER => Some((Some(item.trigger), &scene.poses[0])),
                     HAND => Some((item.free, &scene.poses[1])),
@@ -293,23 +292,56 @@ impl Gpu {
                     gl::set_matrices(self.bones, &bones);
                 }
                 gl::set_matrix(self.model, &matrix);
-                gl::draw_arrays(first, count);
+                self.point_at(range.base);
+                gl::draw_elements(range.first, range.count);
             }
         }
         for location in self.attributes {
             gl::disable_vertex_attribute(location);
         }
+        gl::bind_index_buffer(0);
         gl::bind_array_buffer(0);
         gl::use_program(0);
+    }
+
+    /// Points the attributes at the mesh whose vertices start at `base`, so
+    /// that 16-bit indices reach every mesh of the shared buffer.
+    fn point_at(&self, base: usize) {
+        let fields = [
+            (3, Component::Short, 0),
+            (3, Component::UnitByte, 8),
+            (4, Component::UnitUnsignedByte, 12),
+            (2, Component::UnsignedByte, 16),
+        ];
+        for (location, (size, component, offset)) in self.attributes.iter().zip(fields) {
+            gl::enable_packed_vertex_attribute(
+                *location,
+                size,
+                component,
+                STRIDE,
+                base * STRIDE + offset,
+            );
+        }
     }
 }
 
 impl Drop for Gpu {
     fn drop(&mut self) {
         gl::delete_buffer(self.buffer);
+        gl::delete_buffer(self.indices);
         gl::delete_texture(self.detail);
         gl::delete_program(self.program);
     }
+}
+
+/// The off-centre projection of the weapon for a field of `fov` degrees across
+/// 4:3 and a screen of `aspect`.
+fn lens(fov: f32, aspect: f32) -> [f32; 16] {
+    let mut m = perspective_4_3(fov, aspect, 0.5, 80.0).m;
+    // Column 2 is divided by `-z`, so it moves the whole picture.
+    m[8] = -LENS_SHIFT[0] * (4.0 / 3.0) / aspect;
+    m[9] = -LENS_SHIFT[1];
+    m
 }
 
 /// Column-major rigid transform: roll, then pitch, then yaw, then translation.
@@ -406,6 +438,9 @@ fn towards(to: [f32; 3], from: [f32; 3]) -> [f32; 3] {
 pub struct ViewModel {
     gpu: Option<Gpu>,
     weapon: Option<WeaponId>,
+    /// Field of view chosen by the player; `0` until then, which is the
+    /// narrowest.
+    fov: u8,
     kick: u8,
     flash: u8,
     tracer: u8,
@@ -437,6 +472,11 @@ impl ViewModel {
     pub fn load(&mut self) -> Result<(), gl::GlError> {
         self.gpu = Some(Gpu::new()?);
         Ok(())
+    }
+
+    /// Sets the field of view of the weapon, in degrees across 4:3.
+    pub fn set_fov(&mut self, degrees: u8) {
+        self.fov = degrees;
     }
 
     /// Advances one 64 Hz tick. `reload_left` is the ticks left of a running
@@ -612,14 +652,20 @@ impl ViewModel {
         let mut show_mag = !shotgun;
         let to_handle = towards(rig.handle, rig.grip);
 
+        if weapon == WeaponId::C4 {
+            // Tipped back so the keypad faces the player.
+            pitch += 30.0;
+            yaw -= 6.5;
+        }
+
         if knife {
             // A slash across the view; the resting blade tilts inwards, and
             // drawing it twirls it once.
             position[0] -= 2.6 * kick;
             position[2] += 2.0 * kick;
-            pitch += 14.0 - 24.0 * kick;
-            yaw += 12.0 + 38.0 * kick;
-            roll += 20.0 + 45.0 * kick + 360.0 * (1.0 - ease(0.1, 0.9, drawn));
+            pitch += 58.0 - 62.0 * kick;
+            yaw += 20.0 + 34.0 * kick;
+            roll += -8.0 + 62.0 * kick + 360.0 * (1.0 - ease(0.1, 0.9, drawn));
         } else {
             position[1] += 0.12 * punch;
             position[2] -= 1.1 * punch;
@@ -647,12 +693,12 @@ impl ViewModel {
 
         if let Some(t) = self.reloading() {
             let tilt = window(t, 0.0, 0.14, 0.86, 1.0);
-            position[0] -= 1.2 * tilt;
-            position[1] += 1.9 * tilt;
-            position[2] += 0.8 * tilt;
-            pitch += 10.0 * tilt;
-            yaw += 3.0 * tilt;
-            roll += 24.0 * tilt;
+            position[0] -= 1.5 * tilt;
+            position[1] += 3.0 * tilt;
+            position[2] += 1.0 * tilt;
+            pitch += 9.0 * tilt;
+            yaw += 2.0 * tilt;
+            roll += 14.0 * tilt;
             let to_well = towards(rig.well, rig.grip);
             if shotgun {
                 // Four shells, one after the other, then the pump.
@@ -744,7 +790,8 @@ impl ViewModel {
         };
         let (width, height) = renderer.size();
         let aspect = width.max(1) as f32 / height.max(1) as f32;
-        let projection = Mat4::perspective(VIEW_FOV_DEG, aspect, 0.5, 80.0).m;
+        let fov = f32::from(self.fov.clamp(MIN_WEAPON_FOV, MAX_WEAPON_FOV));
+        let projection = lens(fov, aspect);
         let scene = self.scene(item.weapon, &item.rig);
         gpu.draw(item, &projection, &scene);
 
@@ -763,8 +810,8 @@ impl ViewModel {
         });
         let depth = (-eye[2]).max(0.5);
         let tip = [
-            width as f32 * 0.5 * (1.0 + projection[0] * eye[0] / depth),
-            height as f32 * 0.5 * (1.0 - projection[5] * eye[1] / depth),
+            width as f32 * 0.5 * (1.0 + projection[0] * eye[0] / depth - projection[8]),
+            height as f32 * 0.5 * (1.0 - projection[5] * eye[1] / depth + projection[9]),
         ];
         let centre = [width as f32 * 0.5, height as f32 * 0.5];
         let quiet = matches!(
@@ -777,7 +824,9 @@ impl ViewModel {
         }
         if self.flash > 0 {
             let strength = f32::from(self.flash) / f32::from(FLASH_TICKS);
-            let size = height as f32 * if quiet { 0.025 } else { 0.07 };
+            // A wider lens shows the muzzle smaller, and its flash with it.
+            let lens = focal(fov) / focal(f32::from(MIN_WEAPON_FOV));
+            let size = height as f32 * lens * if quiet { 0.025 } else { 0.07 };
             flash(&mut frame, tip, size * (0.6 + 0.4 * strength), self.shots);
         }
         let shapes = renderer.begin_2d();
@@ -926,6 +975,77 @@ mod tests {
         }
         let after = place(&view, weapon, MAG).expect("magazine");
         assert!((after[13] - rest.expect("magazine")[13]).abs() < 0.1);
+    }
+
+    /// `true` if a ball of `radius` at `p` of a piece drawn with `matrix` is
+    /// wholly outside the picture.
+    fn unseen(p: [f32; 3], radius: f32, matrix: &[f32; 16], lens: &[f32; 16]) -> bool {
+        let local = [p[0], p[1], -p[2]];
+        let eye: [f32; 3] = core::array::from_fn(|row| {
+            matrix[row] * local[0]
+                + matrix[row + 4] * local[1]
+                + matrix[row + 8] * local[2]
+                + matrix[row + 12]
+        });
+        // Behind the near plane, or far enough past an edge.
+        let depth = -eye[2];
+        if depth + radius < 0.5 {
+            return true;
+        }
+        let depth = depth.max(0.5);
+        let x = lens[0] * eye[0] / depth - lens[8];
+        let y = lens[5] * eye[1] / depth - lens[9];
+        x.abs() > 1.0 + lens[0] * radius / depth || y.abs() > 1.0 + lens[5] * radius / depth
+    }
+
+    #[test]
+    fn no_field_of_view_or_screen_shows_where_an_arm_ends() {
+        let lenses: Vec<[f32; 16]> = [MIN_WEAPON_FOV, MAX_WEAPON_FOV]
+            .into_iter()
+            .flat_map(|fov| {
+                [5.0 / 4.0, 4.0 / 3.0, 16.0 / 9.0, 21.0 / 9.0].map(|a| lens(f32::from(fov), a))
+            })
+            .collect();
+        for weapon in WeaponId::ALL {
+            let model = models::build(weapon);
+            let rig = Rig::of(&model);
+            let mut view = ViewModel::default();
+            // Drawing it, standing, shooting and reloading.
+            for tick in 0..420_u32 {
+                // The knife and the bomb have nothing to reload.
+                let fed = !matches!(weapon, WeaponId::Knife | WeaponId::C4);
+                let reload = if fed && (100..260).contains(&tick) {
+                    260 - tick
+                } else {
+                    0
+                };
+                view.tick(Some(weapon), reload, 250.0, (0.0, 0.0));
+                if tick == 300 {
+                    view.shoot();
+                }
+                let scene = view.scene(weapon, &rig);
+                for &(piece, matrix) in &scene.items[..scene.len] {
+                    let hand = match piece {
+                        TRIGGER => model.trigger,
+                        HAND => match model.free {
+                            Some(hand) => hand,
+                            None => continue,
+                        },
+                        _ => continue,
+                    };
+                    let (ends, radius) = hands::arm_ends(hand);
+                    for (end, lens) in ends.iter().flat_map(|e| lenses.iter().map(move |l| (e, l)))
+                    {
+                        assert!(
+                            unseen(*end, radius, &matrix, lens),
+                            "{weapon:?} {hand:?} tick {tick} lens {} {}",
+                            lens[5],
+                            lens[0],
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

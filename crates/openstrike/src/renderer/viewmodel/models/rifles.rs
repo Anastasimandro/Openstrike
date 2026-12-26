@@ -21,7 +21,7 @@ use openstrike_core::weapons::WeaponId;
 use super::parts::{
     front_sight, pins, pistol_grip, poly, rail, rings, scope, slab, trigger, wire_stock,
 };
-use super::{Layout, Parts, AMBER, BLUED, CHROME, LENS, OLIVE, POLYMER, STEEL, TAN, WOOD};
+use super::{Layout, Parts, AMBER, BLUED, CHROME, GUNMETAL, LENS, POLYMER, STEEL, WOOD};
 
 /// The curved magazine of the AK family with its pressed ribs.
 fn banana(p: &mut Parts) {
@@ -56,17 +56,24 @@ fn banana(p: &mut Parts) {
     }
 }
 
-/// The charging handle on the right of the AK action.
+/// The charging handle and bright carrier of the AK action, mirrored to the
+/// side the player sees, as the reference games do.
 fn ak_handle(p: &mut Parts) {
     p.bolt
-        .limb([0.5, 0.55, 1.4], [1.05, 0.55, 1.4], 0.13, 0.17, CHROME);
+        .limb([-0.5, 0.55, 1.4], [-1.05, 0.55, 1.4], 0.13, 0.17, CHROME);
+    p.bolt.profile(
+        -0.51,
+        0.04,
+        &[[0.1, 0.3], [2.0, 0.3], [2.4, 0.66], [0.1, 0.66]],
+        CHROME,
+    );
 }
 
 const AK_LAYOUT: Layout = Layout {
     muzzle: [0.0, 0.3, 15.5],
     support: [-0.1, 6.6],
     well: [0.0, -2.4, 2.6],
-    handle: [0.5, 0.55, 1.4],
+    handle: [-0.5, 0.55, 1.4],
 };
 
 fn ak47(p: &mut Parts) -> Layout {
@@ -141,14 +148,14 @@ fn ak47(p: &mut Parts) -> Layout {
     pistol_grip(&mut p.gun, WOOD);
     poly(
         &mut p.gun,
-        0.41,
+        0.3,
         &[
-            [-3.0, 0.68],
-            [-3.0, -0.4],
-            [-3.8, -0.65],
-            [-5.8, -1.6],
-            [-6.1, -0.1],
-            [-4.4, 0.45],
+            [-3.0, 0.55],
+            [-3.0, -0.35],
+            [-3.7, -0.55],
+            [-5.3, -1.45],
+            [-5.55, -0.35],
+            [-4.2, 0.3],
         ],
         WOOD,
     );
@@ -171,7 +178,7 @@ fn galil(p: &mut Parts) -> Layout {
             [9.2, 0.55],
             [4.6, 0.6],
         ],
-        OLIVE,
+        AMBER,
     );
     rings(&mut p.gun, 0.1, [5.4, 8.6], 0.8, 0.66, BLUED);
     p.gun.tube(0.0, 0.95, 4.6, 10.4, 0.22, STEEL);
@@ -279,9 +286,9 @@ fn m4a4(p: &mut Parts) -> Layout {
         ],
         BLUED,
     );
-    p.gun.tube(0.0, 0.25, 4.2, 9.2, 0.54, POLYMER);
-    rings(&mut p.gun, 0.25, [4.6, 8.8], 0.7, 0.62, POLYMER);
-    p.gun.tube(0.0, 0.25, 9.2, 9.6, 0.68, BLUED);
+    p.gun.tube(0.0, 0.25, 4.2, 9.2, 0.62, POLYMER);
+    rings(&mut p.gun, 0.25, [4.6, 8.8], 0.7, 0.72, POLYMER);
+    p.gun.tube(0.0, 0.25, 9.2, 9.6, 0.78, BLUED);
     p.gun.tube(0.0, 0.25, 9.6, 13.6, 0.19, BLUED);
     poly(
         &mut p.gun,
@@ -346,7 +353,7 @@ fn famas(p: &mut Parts) -> Layout {
             [-1.8, -1.0],
             [-3.6, -1.0],
         ],
-        TAN,
+        GUNMETAL,
     );
     slab(&mut p.gun, 0.5, [-3.4, 5.2], [0.75, 1.0], BLUED);
     // The tall arched carrying handle.
@@ -369,7 +376,7 @@ fn famas(p: &mut Parts) -> Layout {
     }
     p.gun.tube(0.0, 0.25, 6.4, 10.2, 0.2, BLUED);
     p.gun.tube(0.0, 0.25, 10.2, 11.2, 0.32, STEEL);
-    pistol_grip(&mut p.gun, TAN);
+    pistol_grip(&mut p.gun, GUNMETAL);
     trigger(&mut p.gun);
     pins(&mut p.gun, 0.48, &[[-4.4, 0.0], [-1.0, 0.1], [2.2, 0.1]]);
     slab(&mut p.mag, 0.31, [-3.8, -2.4], [-4.0, -0.8], BLUED);
@@ -397,7 +404,7 @@ fn aug(p: &mut Parts) -> Layout {
             [-1.8, -0.9],
             [-3.6, -1.1],
         ],
-        OLIVE,
+        GUNMETAL,
     );
     slab(&mut p.gun, 0.42, [-1.0, 4.2], [0.2, 0.9], STEEL);
     // The guard that runs the whole hand.
@@ -405,7 +412,7 @@ fn aug(p: &mut Parts) -> Layout {
         &[[0.0, -0.4, 1.4], [0.0, -3.0, 0.2], [0.0, -3.1, -1.6]],
         0.14,
         0.14,
-        OLIVE,
+        GUNMETAL,
     );
     scope(&mut p.gun, [-1.4, 4.4], 1.95, 0.4, 0.8);
     p.gun.tube(0.0, 0.3, 4.2, 12.0, 0.21, BLUED);
@@ -413,8 +420,8 @@ fn aug(p: &mut Parts) -> Layout {
     p.gun.tube(0.0, 0.3, 12.0, 13.0, 0.33, STEEL);
     // Folding forward grip.
     p.gun
-        .chain(&[[0.0, 0.0, 4.8], [0.0, -1.7, 4.3]], 0.3, 0.34, OLIVE);
-    pistol_grip(&mut p.gun, OLIVE);
+        .chain(&[[0.0, 0.0, 4.8], [0.0, -1.7, 4.3]], 0.3, 0.34, GUNMETAL);
+    pistol_grip(&mut p.gun, GUNMETAL);
     trigger(&mut p.gun);
     pins(&mut p.gun, 0.49, &[[-4.4, -0.2], [-0.6, 0.0]]);
     poly(
@@ -434,13 +441,13 @@ fn aug(p: &mut Parts) -> Layout {
 }
 
 fn sg553(p: &mut Parts) -> Layout {
-    slab(&mut p.gun, 0.5, [-2.8, 4.4], [-0.45, 0.85], TAN);
+    slab(&mut p.gun, 0.5, [-2.8, 4.4], [-0.45, 0.85], GUNMETAL);
     slab(&mut p.gun, 0.4, [-2.4, 4.0], [0.85, 1.05], BLUED);
     poly(
         &mut p.gun,
         0.6,
         &[[4.4, -0.65], [9.0, -0.45], [9.0, 0.55], [4.4, 0.65]],
-        TAN,
+        GUNMETAL,
     );
     rings(&mut p.gun, 0.05, [5.2, 8.6], 0.85, 0.63, BLUED);
     p.gun.tube(0.0, 0.95, 4.4, 10.0, 0.24, STEEL);
@@ -461,8 +468,8 @@ fn sg553(p: &mut Parts) -> Layout {
         ],
         AMBER,
     );
-    pistol_grip(&mut p.gun, TAN);
-    wire_stock(&mut p.gun, [-2.8, -4.9], [0.6, -1.4], TAN);
+    pistol_grip(&mut p.gun, GUNMETAL);
+    wire_stock(&mut p.gun, [-2.8, -4.9], [0.6, -1.4], GUNMETAL);
     pins(&mut p.gun, 0.5, &[[-2.0, 0.2], [0.4, -0.1], [3.6, 0.2]]);
     trigger(&mut p.gun);
     ak_handle(p);

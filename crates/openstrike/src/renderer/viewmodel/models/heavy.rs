@@ -21,7 +21,9 @@ use openstrike_core::weapons::WeaponId;
 use super::parts::{
     front_sight, pins, pistol_grip, poly, rail, rings, scope, slab, trigger, wire_stock,
 };
-use super::{Layout, Parts, BLUED, BRASS, CHROME, OLIVE, ORANGE, POLYMER, SHELL, STEEL, TAN, WOOD};
+use super::{
+    Layout, Parts, BLUED, BRASS, CHROME, GUNMETAL, OLIVE, ORANGE, POLYMER, SHELL, STEEL, TAN, WOOD,
+};
 
 /// The bolt handle of the manual snipers, on the right.
 fn bolt_handle(p: &mut Parts) {
@@ -74,7 +76,7 @@ fn awp(p: &mut Parts) -> Layout {
     p.gun.tube(0.0, 0.55, 4.6, 16.4, 0.29, BLUED);
     p.gun.tube(0.0, 0.55, 16.4, 18.0, 0.46, STEEL);
     rings(&mut p.gun, 0.55, [16.6, 17.8], 0.5, 0.49, BLUED);
-    scope(&mut p.gun, [-2.4, 5.8], 1.9, 0.42, 0.9);
+    scope(&mut p.gun, [-2.4, 5.8], 2.0, 0.52, 0.9);
     pins(&mut p.gun, 0.6, &[[-1.4, 0.0], [3.4, 0.0], [7.6, 0.0]]);
     slab(&mut p.mag, 0.36, [1.4, 3.2], [-1.9, -0.5], BLUED);
     trigger(&mut p.gun);
@@ -88,12 +90,12 @@ fn ssg08(p: &mut Parts) -> Layout {
         &mut p.gun,
         0.5,
         &[[3.2, -0.55], [8.0, -0.3], [8.0, 0.35], [3.2, 0.45]],
-        TAN,
+        GUNMETAL,
     );
     rail(&mut p.gun, [-1.8, 4.0], 0.95, 0.22);
-    pistol_grip(&mut p.gun, TAN);
-    wire_stock(&mut p.gun, [-2.2, -5.2], [0.35, -1.6], TAN);
-    slab(&mut p.gun, 0.26, [-4.6, -3.0], [0.2, 0.6], TAN);
+    pistol_grip(&mut p.gun, GUNMETAL);
+    wire_stock(&mut p.gun, [-2.2, -5.2], [0.35, -1.6], GUNMETAL);
+    slab(&mut p.gun, 0.26, [-4.6, -3.0], [0.2, 0.6], GUNMETAL);
     p.gun.tube(0.0, 0.65, -2.0, 4.2, 0.33, STEEL);
     p.gun.tube(0.0, 0.55, 4.2, 15.4, 0.2, BLUED);
     p.gun.tube(0.0, 0.55, 15.4, 16.0, 0.27, STEEL);
@@ -113,7 +115,7 @@ fn g3sg1(p: &mut Parts) -> Layout {
         &mut p.gun,
         0.66,
         &[[4.6, -0.75], [9.4, -0.45], [9.4, 0.65], [4.6, 0.65]],
-        OLIVE,
+        GUNMETAL,
     );
     rings(&mut p.gun, 0.0, [5.4, 9.0], 0.9, 0.68, POLYMER);
     // Folded bipod.
@@ -125,7 +127,7 @@ fn g3sg1(p: &mut Parts) -> Layout {
     p.gun.tube(0.0, 0.35, 15.6, 16.8, 0.32, STEEL);
     front_sight(&mut p.gun, 11.6, [0.35, 1.8]);
     scope(&mut p.gun, [-1.8, 4.4], 2.0, 0.36, 1.05);
-    pistol_grip(&mut p.gun, OLIVE);
+    pistol_grip(&mut p.gun, GUNMETAL);
     poly(
         &mut p.gun,
         0.45,
@@ -137,7 +139,7 @@ fn g3sg1(p: &mut Parts) -> Layout {
             [-6.4, 0.6],
             [-4.4, 0.85],
         ],
-        OLIVE,
+        GUNMETAL,
     );
     slab(&mut p.gun, 0.34, [-5.2, -3.4], [0.75, 1.1], POLYMER);
     pins(&mut p.gun, 0.52, &[[-2.2, 0.0], [0.3, -0.1], [3.8, 0.2]]);

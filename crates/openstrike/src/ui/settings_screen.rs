@@ -35,8 +35,9 @@
 
 use openstrike_core::fixed::FixedStr;
 use openstrike_core::settings::{
-    Action, CrosshairStyle, Key, Settings, MAX_CROSSHAIR_SIZE, MAX_SENSITIVITY, MAX_VOLUME,
-    MIN_CROSSHAIR_SIZE, MIN_PORT, MIN_SENSITIVITY, RESOLUTIONS,
+    Action, CrosshairStyle, Key, Settings, MAX_CROSSHAIR_SIZE, MAX_FOV, MAX_SENSITIVITY,
+    MAX_VOLUME, MAX_WEAPON_FOV, MIN_CROSSHAIR_SIZE, MIN_FOV, MIN_PORT, MIN_SENSITIVITY,
+    MIN_WEAPON_FOV, RESOLUTIONS,
 };
 
 use openstrike::renderer::draw2d::{rect_quad, Draw2d, Quad};
@@ -87,7 +88,7 @@ pub const CROSSHAIR_COLORS: [[u8; 3]; 4] = [
 /// Tabs of the settings screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsTab {
-    /// Resolution, fullscreen and vsync.
+    /// Resolution, fullscreen, vsync and the two fields of view.
     Video,
     /// Master and effects volume.
     Audio,
@@ -131,7 +132,8 @@ impl SettingsTab {
         match self {
             Self::Audio => 2,
             Self::Keys => Action::COUNT,
-            Self::Video | Self::Mouse | Self::Crosshair | Self::Network => 3,
+            Self::Video => 5,
+            Self::Mouse | Self::Crosshair | Self::Network => 3,
         }
     }
 
@@ -153,7 +155,7 @@ impl SettingsTab {
 #[must_use]
 pub fn row_label(tab: SettingsTab, index: usize) -> &'static str {
     match tab {
-        SettingsTab::Video => ["Resolution", "Fullscreen", "VSync"]
+        SettingsTab::Video => ["Resolution", "Fullscreen", "VSync", "FOV", "Weapon FOV"]
             .get(index)
             .copied()
             .unwrap_or(""),
@@ -216,6 +218,8 @@ pub fn value_text<'out>(
         (SettingsTab::Video, 2) => {
             let _ = out.push_str(on_off(settings.vsync));
         }
+        (SettingsTab::Video, 3) => push_u32(out, u32::from(settings.fov)),
+        (SettingsTab::Video, 4) => push_u32(out, u32::from(settings.weapon_fov)),
         (SettingsTab::Audio, 0) => {
             push_u32(out, u32::from(settings.master_volume));
             let _ = out.push_char('%');
@@ -570,6 +574,13 @@ impl SettingsScreen {
             }
             (SettingsTab::Video, 1) => settings.fullscreen = !settings.fullscreen,
             (SettingsTab::Video, 2) => settings.vsync = !settings.vsync,
+            (SettingsTab::Video, 3) => {
+                settings.fov = step_degrees(settings.fov, forward, MIN_FOV, MAX_FOV);
+            }
+            (SettingsTab::Video, 4) => {
+                settings.weapon_fov =
+                    step_degrees(settings.weapon_fov, forward, MIN_WEAPON_FOV, MAX_WEAPON_FOV);
+            }
             (SettingsTab::Audio, 0) => {
                 settings.master_volume = step_volume(settings.master_volume, forward);
             }
@@ -759,6 +770,10 @@ fn main_menu_rect(width: u32, height: u32) -> Quad {
 fn set_slider(settings: &mut Settings, tab: SettingsTab, index: usize, fraction: f32) {
     let volume = ((fraction * f32::from(MAX_VOLUME) / 5.0).round() * 5.0) as u8;
     match (tab, index) {
+        (SettingsTab::Video, 3) => settings.fov = degrees_at(fraction, MIN_FOV, MAX_FOV),
+        (SettingsTab::Video, 4) => {
+            settings.weapon_fov = degrees_at(fraction, MIN_WEAPON_FOV, MAX_WEAPON_FOV);
+        }
         (SettingsTab::Audio, 0) => settings.master_volume = volume,
         (SettingsTab::Audio, 1) => settings.effects_volume = volume,
         (SettingsTab::Mouse, 0) => {
@@ -773,6 +788,10 @@ fn set_slider(settings: &mut Settings, tab: SettingsTab, index: usize, fraction:
 /// Filled fraction of the rows that are shown as a slider.
 fn slider(settings: &Settings, tab: SettingsTab, index: usize) -> Option<f32> {
     match (tab, index) {
+        (SettingsTab::Video, 3) => Some(filled(settings.fov, MIN_FOV, MAX_FOV)),
+        (SettingsTab::Video, 4) => {
+            Some(filled(settings.weapon_fov, MIN_WEAPON_FOV, MAX_WEAPON_FOV))
+        }
         (SettingsTab::Audio, 0) => Some(f32::from(settings.master_volume) / f32::from(MAX_VOLUME)),
         (SettingsTab::Audio, 1) => Some(f32::from(settings.effects_volume) / f32::from(MAX_VOLUME)),
         (SettingsTab::Mouse, 0) => {
@@ -780,6 +799,27 @@ fn slider(settings: &Settings, tab: SettingsTab, index: usize) -> Option<f32> {
         }
         _ => None,
     }
+}
+
+/// One degree more or less, inside `low..=high`.
+fn step_degrees(value: u8, forward: bool, low: u8, high: u8) -> u8 {
+    let next = if forward {
+        value.saturating_add(1)
+    } else {
+        value.saturating_sub(1)
+    };
+    next.clamp(low, high)
+}
+
+/// The angle at `fraction` of the slider of `low..=high`.
+#[allow(clippy::cast_sign_loss)] // the fraction is clamped to 0..=1
+fn degrees_at(fraction: f32, low: u8, high: u8) -> u8 {
+    low + (fraction.clamp(0.0, 1.0) * f32::from(high - low)).round() as u8
+}
+
+/// How much of the slider of `low..=high` an angle fills.
+fn filled(value: u8, low: u8, high: u8) -> f32 {
+    f32::from(value.clamp(low, high) - low) / f32::from(high - low)
 }
 
 /// Live preview of the crosshair below the rows of its tab.

@@ -259,8 +259,9 @@ impl Mesh {
     /// them and creased by `folds` (a fraction of the radius).
     #[allow(clippy::manual_midpoint)] // the usual Catmull-Rom form
     pub fn sweep(&mut self, rings: &[(V3, f32)], paint: Paint, folds: f32) {
-        const STEPS: u16 = 9;
-        const AROUND: u16 = 20;
+        // Enough for a smooth silhouette at the size an arm has on screen.
+        const STEPS: u16 = 4;
+        const AROUND: u16 = 14;
         let last = rings.len().saturating_sub(1);
         if last == 0 {
             return;

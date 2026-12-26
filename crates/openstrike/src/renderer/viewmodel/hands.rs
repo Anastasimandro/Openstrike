@@ -24,23 +24,23 @@ use super::mesh::{Mesh, Paint, V3};
 use super::sdf::{Bone, Shape};
 
 const GLOVE: Paint = Paint {
-    rgb: [0.25, 0.175, 0.095],
-    kind: 2.0,
+    rgb: [0.105, 0.098, 0.092],
+    kind: 3.0,
 };
 const HEM: Paint = Paint {
-    rgb: [0.33, 0.24, 0.135],
+    rgb: [0.15, 0.135, 0.12],
     kind: 2.0,
 };
 const STRAP: Paint = Paint {
-    rgb: [0.16, 0.11, 0.065],
+    rgb: [0.055, 0.052, 0.050],
     kind: 3.0,
 };
 const PAD: Paint = Paint {
-    rgb: [0.15, 0.105, 0.06],
+    rgb: [0.050, 0.047, 0.045],
     kind: 3.0,
 };
 const SKIN: Paint = Paint {
-    rgb: [0.62, 0.43, 0.31],
+    rgb: [0.60, 0.41, 0.31],
     kind: 2.5,
 };
 
@@ -75,6 +75,43 @@ impl Hand {
         self as usize
     }
 }
+
+/// Wrist, elbow and shoulder of each arm.
+const GRIP_ARM: [V3; 3] = [[1.0, -2.5, -3.05], [3.4, -5.0, -5.4], [7.0, -10.0, -7.5]];
+const SUPPORT_ARM: [V3; 3] = [[-1.15, -1.32, -1.8], [-2.7, -4.2, -4.3], [-4.8, -10.0, -6.8]];
+const CUP_ARM: [V3; 3] = [
+    [-1.25, -2.55, -2.65],
+    [-3.8, -5.0, -4.8],
+    [-7.0, -10.0, -7.0],
+];
+const KNIFE_ARM: [V3; 3] = [[0.95, -0.6, -2.9], [3.3, -3.5, -5.0], [7.0, -7.0, -10.0]];
+/// The right arm of the two that hold the bomb; the left one mirrors it.
+const BOMB_ARM: [V3; 3] = [[2.95, -1.05, -0.65], [4.3, -3.4, -2.4], [6.0, -8.0, -4.0]];
+
+/// Past the shoulder, so that no lens reaches the cut end of an arm.
+fn beyond(elbow: V3, shoulder: V3) -> V3 {
+    core::array::from_fn(|i| shoulder[i] + (shoulder[i] - elbow[i]) * 1.4)
+}
+
+/// Where the arm meshes of `hand` end, and how thick they are there.
+#[must_use]
+pub fn arm_ends(hand: Hand) -> ([V3; 2], f32) {
+    let end = |[_, elbow, shoulder]: [V3; 3]| beyond(elbow, shoulder);
+    let both = |arm| [end(arm); 2];
+    let ends = match hand {
+        Hand::Grip => both(GRIP_ARM),
+        Hand::Support => both(SUPPORT_ARM),
+        Hand::Cup => both(CUP_ARM),
+        Hand::Knife => both(KNIFE_ARM),
+        Hand::Bomb => {
+            let [x, y, z] = end(BOMB_ARM);
+            [[x, y, z], [-x, y, z]]
+        }
+    };
+    (ends, END_RADIUS)
+}
+
+const END_RADIUS: f32 = 1.3;
 
 fn bone(a: V3, b: V3, ra: f32, rb: f32, paint: Paint) -> Bone {
     joint_bone(0, [a, b], ra, rb, paint)
@@ -117,18 +154,19 @@ fn digit(joints: [V3; 4], r: f32, cover: f32) -> Vec<Bone> {
 /// The glove cuff with its strap and the bare forearm that leaves the screen.
 fn arm(mesh: &mut Mesh, wrist: V3, elbow: V3, shoulder: V3) {
     let along = |t: f32| -> V3 { core::array::from_fn(|i| wrist[i] + (elbow[i] - wrist[i]) * t) };
-    mesh.sweep(&[(along(-0.04), 0.62), (along(0.17), 0.66)], GLOVE, 0.015);
-    mesh.sweep(&[(along(0.035), 0.69), (along(0.105), 0.7)], STRAP, 0.0);
-    mesh.sweep(&[(along(0.165), 0.68), (along(0.19), 0.68)], HEM, 0.0);
+    mesh.sweep(&[(along(-0.04), 0.66), (along(0.43), 0.82)], GLOVE, 0.015);
+    mesh.sweep(&[(along(0.1), 0.74), (along(0.21), 0.77)], STRAP, 0.0);
+    mesh.sweep(&[(along(0.42), 0.85), (along(0.45), 0.85)], HEM, 0.0);
     let far = core::array::from_fn(|i| f32::midpoint(elbow[i], shoulder[i]));
     mesh.sweep(
         &[
-            (along(0.1), 0.58),
-            (along(0.4), 0.7),
+            (along(0.36), 0.7),
+            (along(0.55), 0.8),
             (along(0.75), 0.96),
             (elbow, 1.08),
             (far, 1.2),
             (shoulder, 1.28),
+            (beyond(elbow, shoulder), END_RADIUS),
         ],
         SKIN,
         0.0,
@@ -190,12 +228,8 @@ fn grip(mesh: &mut Mesh) -> Skeleton {
     ));
     shape.mesh_into(mesh);
     let skeleton = shape.skeleton();
-    arm(
-        mesh,
-        [1.0, -2.5, -3.05],
-        [3.4, -5.0, -5.4],
-        [7.0, -10.0, -7.5],
-    );
+    let [wrist, elbow, shoulder] = GRIP_ARM;
+    arm(mesh, wrist, elbow, shoulder);
     skeleton
 }
 
@@ -240,12 +274,8 @@ fn support(mesh: &mut Mesh) -> Skeleton {
     ));
     shape.mesh_into(mesh);
     let skeleton = shape.skeleton();
-    arm(
-        mesh,
-        [-1.15, -1.32, -1.8],
-        [-3.6, -3.5, -4.4],
-        [-7.0, -8.0, -7.0],
-    );
+    let [wrist, elbow, shoulder] = SUPPORT_ARM;
+    arm(mesh, wrist, elbow, shoulder);
     skeleton
 }
 
@@ -284,12 +314,8 @@ fn cup(mesh: &mut Mesh) -> Skeleton {
     ));
     shape.mesh_into(mesh);
     let skeleton = shape.skeleton();
-    arm(
-        mesh,
-        [-1.25, -2.55, -2.65],
-        [-3.8, -5.0, -4.8],
-        [-7.0, -10.0, -7.0],
-    );
+    let [wrist, elbow, shoulder] = CUP_ARM;
+    arm(mesh, wrist, elbow, shoulder);
     skeleton
 }
 
@@ -326,12 +352,8 @@ fn fist(mesh: &mut Mesh) -> Skeleton {
     ));
     shape.mesh_into(mesh);
     let skeleton = shape.skeleton();
-    arm(
-        mesh,
-        [0.95, -0.6, -2.9],
-        [3.3, -3.5, -5.0],
-        [7.0, -9.0, -6.0],
-    );
+    let [wrist, elbow, shoulder] = KNIFE_ARM;
+    arm(mesh, wrist, elbow, shoulder);
     skeleton
 }
 
@@ -381,12 +403,8 @@ fn bomb(mesh: &mut Mesh) {
             0.45,
         ));
         shape.mesh_into(mesh);
-        arm(
-            mesh,
-            [x(2.95), -1.05, -0.65],
-            [x(4.3), -3.4, -2.4],
-            [x(6.0), -8.0, -4.0],
-        );
+        let [wrist, elbow, shoulder] = BOMB_ARM.map(|[a, y, z]| [x(a), y, z]);
+        arm(mesh, wrist, elbow, shoulder);
     }
 }
 

@@ -50,7 +50,7 @@ use openstrike_core::md2::{select_animation, Md2Error, Md2Model, MD2_MAX_TRIANGL
 
 use crate::platform::gl;
 use crate::renderer::remote::placeholder_rect;
-use crate::renderer::{Camera, Renderer, FAR_Z, FOV_DEG, NEAR_Z};
+use crate::renderer::{perspective_4_3, Camera, Renderer, FAR_Z, NEAR_Z};
 
 /// Floats per expanded vertex: position (3) and flat normal (3).
 pub const MODEL_VERTEX_FLOATS: usize = 6;
@@ -406,7 +406,7 @@ impl Md2Renderer {
         } else {
             width as f32 / height as f32
         };
-        let projection = Mat4::perspective(FOV_DEG, aspect, NEAR_Z, FAR_Z);
+        let projection = perspective_4_3(camera.fov_deg, aspect, NEAR_Z, FAR_Z);
         let model_calls = self.draw_models(&view, &projection, instances);
         let placeholder_calls = self.draw_placeholders(renderer, camera, instances, width, height);
         self.draw_calls = model_calls.saturating_add(placeholder_calls);

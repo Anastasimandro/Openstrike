@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## [0.0.75] — 2026-12-26
+- Field of view is a setting (Video menu): game 70–110 (default 90, measured across 4:3 as in CS, narrower than before: about 106 gives the old view) and weapon 54–68 (default 54).
+- First-person framing, gloves, materials and several weapons (knife, C4, AK, M4, USP, Glock, P90, AWP) brought closer to CS:S with our own models; arms never show their cut end at any field of view.
+- Weapon drawing is indexed with packed vertices: about 2.5 MB instead of 15 MB and roughly 2.5 times faster in software rendering; guide 3.10.47.
+
 ## [0.0.74] — 2026-12-26
 - Fingers are animated (skinned on the GPU): grab, slap and charging-handle poses on reload, shell loading, trigger pull and closing on the grip when drawn.
 - Every weapon has its own model; bare forearms and brown fingerless gloves, a small procedural texture (worn metal, wood, suede, skin) and worn metal edges; guide 3.10.46.

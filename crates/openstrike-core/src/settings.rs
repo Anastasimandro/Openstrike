@@ -91,6 +91,25 @@ pub const MIN_SENSITIVITY: f32 = 0.01;
 /// Largest accepted mouse sensitivity in degrees per pixel.
 pub const MAX_SENSITIVITY: f32 = 1.0;
 
+/// Default field of view of the world: degrees across a 4:3 screen, as in the
+/// reference games. Wider screens see more to the sides.
+pub const DEFAULT_FOV: u8 = 90;
+
+/// Smallest accepted field of view of the world.
+pub const MIN_FOV: u8 = 70;
+
+/// Largest accepted field of view of the world.
+pub const MAX_FOV: u8 = 110;
+
+/// Default field of view of the first-person weapon, on the same 4:3 measure.
+pub const DEFAULT_WEAPON_FOV: u8 = 54;
+
+/// Smallest accepted field of view of the weapon.
+pub const MIN_WEAPON_FOV: u8 = 54;
+
+/// Largest accepted field of view of the weapon.
+pub const MAX_WEAPON_FOV: u8 = 68;
+
 /// Default crosshair size in pixels.
 pub const DEFAULT_CROSSHAIR_SIZE: u8 = 4;
 
@@ -374,6 +393,10 @@ pub struct Settings {
     pub fullscreen: bool,
     /// Vertical sync requested.
     pub vsync: bool,
+    /// Field of view of the world, in degrees across a 4:3 screen.
+    pub fov: u8,
+    /// Field of view of the first-person weapon, on the same measure.
+    pub weapon_fov: u8,
     /// Master volume 0..=100.
     pub master_volume: u8,
     /// Effects volume 0..=100.
@@ -413,6 +436,8 @@ impl Default for Settings {
             height: DEFAULT_HEIGHT,
             fullscreen: false,
             vsync: true,
+            fov: DEFAULT_FOV,
+            weapon_fov: DEFAULT_WEAPON_FOV,
             master_volume: DEFAULT_MASTER_VOLUME,
             effects_volume: DEFAULT_EFFECTS_VOLUME,
             sensitivity: DEFAULT_SENSITIVITY,
@@ -446,6 +471,12 @@ impl Settings {
         {
             self.width = DEFAULT_WIDTH;
             self.height = DEFAULT_HEIGHT;
+        }
+        if !(MIN_FOV..=MAX_FOV).contains(&self.fov) {
+            self.fov = DEFAULT_FOV;
+        }
+        if !(MIN_WEAPON_FOV..=MAX_WEAPON_FOV).contains(&self.weapon_fov) {
+            self.weapon_fov = DEFAULT_WEAPON_FOV;
         }
         if self.master_volume > MAX_VOLUME {
             self.master_volume = DEFAULT_MASTER_VOLUME;
@@ -528,6 +559,8 @@ impl Settings {
         let _ = writeln!(out, "video_height={}", self.height);
         let _ = writeln!(out, "fullscreen={}", self.fullscreen);
         let _ = writeln!(out, "vsync={}", self.vsync);
+        let _ = writeln!(out, "fov={}", self.fov);
+        let _ = writeln!(out, "weapon_fov={}", self.weapon_fov);
         let _ = writeln!(out, "master_volume={}", self.master_volume);
         let _ = writeln!(out, "effects_volume={}", self.effects_volume);
         let _ = writeln!(out, "mouse_sensitivity={}", self.sensitivity);
@@ -606,6 +639,16 @@ impl Settings {
             "vsync" => {
                 if let Some(parsed) = parse_bool(value) {
                     self.vsync = parsed;
+                }
+            }
+            "fov" => {
+                if let Ok(parsed) = value.parse::<u8>() {
+                    self.fov = parsed;
+                }
+            }
+            "weapon_fov" => {
+                if let Ok(parsed) = value.parse::<u8>() {
+                    self.weapon_fov = parsed;
                 }
             }
             "master_volume" => {
@@ -752,6 +795,17 @@ mod tests {
         let mut text = String::new();
         defaults.serialize(&mut text);
         assert_eq!(Settings::parse(&text), defaults);
+    }
+
+    #[test]
+    fn the_fields_of_view_are_kept_inside_their_ranges() {
+        let chosen = Settings::parse("fov=110\nweapon_fov=68\n");
+        assert_eq!((chosen.fov, chosen.weapon_fov), (MAX_FOV, MAX_WEAPON_FOV));
+        let broken = Settings::parse("fov=200\nweapon_fov=10\n");
+        assert_eq!(
+            (broken.fov, broken.weapon_fov),
+            (DEFAULT_FOV, DEFAULT_WEAPON_FOV)
+        );
     }
 
     #[test]

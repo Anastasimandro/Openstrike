@@ -2,6 +2,9 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.47] — 2026-12-26
+- `sistemas/01`, `sistemas/07`, `03_CODIGO_MAP`: field-of-view settings and packed, indexed first-person models (repo `0.0.75`).
+
 ## [3.10.46] — 2026-12-26
 - `sistemas/01`: finger skinning, detail texture and one model per weapon (repo `0.0.74`).
 

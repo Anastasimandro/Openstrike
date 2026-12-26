@@ -22,9 +22,15 @@ use openstrike_core::weapons::WeaponId;
 use crate::renderer::viewmodel::mesh::Paint;
 
 use super::parts::{pins, poly, rings, slab, trigger};
-use super::{Layout, Parts, BLUED, BRASS, CHROME, ORANGE, POLYMER, STEEL, TAN};
+use super::{Layout, Parts, BLUED, BRASS, CHROME, GUNMETAL, ORANGE, POLYMER, STEEL};
 
 /// Grip frame shared by all of them: the hand is built around it.
+/// The brushed finish of the Desert Eagle.
+const SILVER: Paint = Paint {
+    rgb: [0.27, 0.275, 0.285],
+    kind: 0.0,
+};
+
 fn frame(p: &mut Parts, front: f32, paint: Paint) {
     poly(
         &mut p.gun,
@@ -156,6 +162,13 @@ fn glock(p: &mut Parts) -> Layout {
     frame(p, 4.4, POLYMER);
     slab(&mut p.bolt, 0.47, [-1.55, 4.35], [0.15, 1.12], BLUED);
     slide_details(p, 0.47, 1.12, 4.35);
+    // The bare steel of the chamber, on the side the player sees.
+    p.bolt.profile(
+        -0.48,
+        0.02,
+        &[[0.7, 0.72], [2.0, 0.72], [2.0, 1.1], [0.7, 1.1]],
+        CHROME,
+    );
     // Squared guard front and the accessory groove under the dust cover.
     slab(&mut p.gun, 0.12, [0.95, 1.3], [-1.4, -0.4], POLYMER);
     slab(&mut p.gun, 0.46, [1.7, 3.4], [-0.3, -0.12], BLUED);
@@ -176,7 +189,7 @@ fn usp(p: &mut Parts) -> Layout {
             [3.9, 1.18],
             [-1.5, 1.18],
         ],
-        BLUED,
+        SILVER,
     );
     slide_details(p, 0.48, 1.18, 4.3);
     // Exposed hammer and the long suppressor.
@@ -226,7 +239,7 @@ fn p250(p: &mut Parts) -> Layout {
 }
 
 fn five_seven(p: &mut Parts) -> Layout {
-    frame(p, 4.8, TAN);
+    frame(p, 4.8, GUNMETAL);
     poly(
         &mut p.bolt,
         0.4,
@@ -272,26 +285,26 @@ fn tec9(p: &mut Parts) -> Layout {
 
 fn deagle(p: &mut Parts) -> Layout {
     frame(p, 5.4, BLUED);
-    slab(&mut p.bolt, 0.52, [-1.65, 3.0], [0.15, 0.85], CHROME);
+    slab(&mut p.bolt, 0.52, [-1.65, 3.0], [0.15, 0.85], SILVER);
     poly(
         &mut p.bolt,
         0.34,
         &[[-1.3, 0.85], [3.0, 0.85], [2.6, 1.42], [-1.0, 1.42]],
-        CHROME,
+        SILVER,
     );
     // The fixed triangular barrel with its rail.
-    slab(&mut p.gun, 0.5, [3.0, 5.6], [0.15, 0.8], CHROME);
+    slab(&mut p.gun, 0.5, [3.0, 5.6], [0.15, 0.8], SILVER);
     poly(
         &mut p.gun,
         0.28,
         &[[3.0, 0.8], [5.6, 0.8], [5.3, 1.42], [3.0, 1.42]],
-        CHROME,
+        SILVER,
     );
     rings(&mut p.gun, 1.38, [3.2, 4.9], 0.4, 0.14, STEEL);
     slide_details(p, 0.52, 1.42, 3.0);
     slab(&mut p.gun, 0.07, [5.0, 5.4], [1.4, 1.75], BLUED);
     p.gun
-        .chain(&[[0.0, 0.3, -1.65], [0.0, 0.75, -1.85]], 0.13, 0.1, CHROME);
+        .chain(&[[0.0, 0.3, -1.65], [0.0, 0.75, -1.85]], 0.13, 0.1, SILVER);
     p.gun.tube(0.0, 0.62, 5.58, 5.63, 0.27, BLUED);
     slab(&mut p.gun, 0.02, [-1.0, -0.8], [1.4, 1.5], ORANGE);
     slab(&mut p.gun, 0.03, [1.7, 1.9], [0.7, 0.8], BRASS);

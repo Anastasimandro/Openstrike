@@ -56,7 +56,8 @@ use core::fmt;
 use std::mem::offset_of;
 
 use openstrike_core::map::{Map, MapVertex};
-use openstrike_core::math::{Mat4, Vec3};
+use openstrike_core::math::{cos_deg, sin_deg, Mat4, Vec3};
+use openstrike_core::settings::DEFAULT_FOV as DEFAULT_WORLD_FOV;
 
 use crate::platform::gl;
 use batch::{Batch, BatchSet};
@@ -67,8 +68,9 @@ use textures::Textures;
 /// Maximum number of simultaneous materials, re-exported for the renderer.
 pub const MAX_MATERIALS: usize = textures::MAX_MATERIALS;
 
-/// Vertical field of view of the fixed projection (`perspective(90, …)`).
-pub const FOV_DEG: f32 = 90.0;
+/// Field of view of the world until the player picks another: degrees across a
+/// 4:3 screen. Wider screens keep the height and see more to the sides.
+pub const DEFAULT_FOV: f32 = DEFAULT_WORLD_FOV as f32;
 
 /// Near plane of the fixed projection.
 pub const NEAR_Z: f32 = 4.0;
@@ -108,9 +110,19 @@ pub struct Camera {
     pub yaw_deg: f32,
     /// Pitch in degrees.
     pub pitch_deg: f32,
+    /// Field of view, in degrees across a 4:3 screen.
+    pub fov_deg: f32,
 }
 
 impl Camera {
+    /// The same camera with another field of view.
+    #[inline]
+    #[must_use]
+    pub const fn with_fov(mut self, fov_deg: f32) -> Self {
+        self.fov_deg = fov_deg;
+        self
+    }
+
     /// Builds a camera from a position and two angles in degrees.
     #[inline]
     #[must_use]
@@ -119,6 +131,7 @@ impl Camera {
             pos,
             yaw_deg,
             pitch_deg,
+            fov_deg: DEFAULT_FOV,
         }
     }
 
@@ -200,7 +213,6 @@ pub struct Renderer {
     /// Drawable size in pixels, used by the viewport of every frame.
     size: (u32, u32),
     locations: Locations,
-    projection: Mat4,
     textures: Textures,
     /// TTF interface text (`7a-1`); disabled, never fatal, when the font is gone.
     text: Text,
@@ -251,7 +263,6 @@ impl Renderer {
             vertex_count: 0,
             size: (width.max(1), height.max(1)),
             locations,
-            projection: projection(width, height),
             textures,
             text,
             text_large,
@@ -302,7 +313,9 @@ impl Renderer {
         gl::reset_draw_calls();
         gl::use_program(self.program);
         gl::set_matrix(self.locations.view, &camera.view().m);
-        gl::set_matrix(self.locations.projection, &self.projection.m);
+        // The player may change the field of view at any time.
+        let lens = projection(self.size.0, self.size.1, camera.fov_deg);
+        gl::set_matrix(self.locations.projection, &lens.m);
         gl::set_int(self.locations.diffuse, 0);
 
         gl::bind_array_buffer(self.buffer);
@@ -488,7 +501,6 @@ impl Renderer {
     /// resolution change creates and leaks no GL resource.
     pub fn resize(&mut self, width: u32, height: u32) {
         self.size = (width.max(1), height.max(1));
-        self.projection = projection(self.size.0, self.size.1);
     }
 }
 
@@ -523,9 +535,27 @@ fn aspect_ratio(width: u32, height: u32) -> f32 {
     width as f32 / height as f32
 }
 
+/// Focal length, in half screen heights, of a field of `fov_deg` degrees
+/// across a 4:3 screen.
+#[must_use]
+pub fn focal(fov_deg: f32) -> f32 {
+    let half = fov_deg.clamp(10.0, 170.0) * 0.5;
+    4.0 / 3.0 * cos_deg(half) / sin_deg(half)
+}
+
+/// Perspective with that field of view on a screen of `aspect`.
+#[must_use]
+pub fn perspective_4_3(fov_deg: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
+    let mut m = Mat4::perspective(90.0, aspect, near, far);
+    let f = focal(fov_deg);
+    m.m[0] = f / aspect;
+    m.m[5] = f;
+    m
+}
+
 /// Perspective projection of the world frame for a drawable size.
-fn projection(width: u32, height: u32) -> Mat4 {
-    Mat4::perspective(FOV_DEG, aspect_ratio(width, height), NEAR_Z, FAR_Z)
+fn projection(width: u32, height: u32, fov_deg: f32) -> Mat4 {
+    perspective_4_3(fov_deg, aspect_ratio(width, height), NEAR_Z, FAR_Z)
 }
 
 #[cfg(test)]
@@ -549,17 +579,23 @@ mod tests {
 
     #[test]
     fn the_projection_follows_the_resolution() {
-        // `11`: the fixed 1280x720 projection is a function of the chosen
-        // resolution. Both presets are compared with the explicit perspective
-        // of their own aspect ratio.
-        let hd = projection(1280, 720);
-        let xga = projection(1024, 768);
+        // `11`: the projection is a function of the chosen resolution and of
+        // the chosen field of view.
+        let hd = projection(1280, 720, DEFAULT_FOV);
+        let xga = projection(1024, 768, DEFAULT_FOV);
         assert_ne!(
             hd, xga,
             "a different resolution gives a different projection"
         );
-        assert_eq!(hd, Mat4::perspective(FOV_DEG, 16.0 / 9.0, NEAR_Z, FAR_Z));
-        assert_eq!(xga, Mat4::perspective(FOV_DEG, 4.0 / 3.0, NEAR_Z, FAR_Z));
-        assert!(projection(0, 0).m.iter().all(|value| value.is_finite()));
+        // The height is the same on both; the wider screen sees more.
+        assert!((hd.m[5] - xga.m[5]).abs() < 1e-6);
+        assert!(hd.m[0] < xga.m[0]);
+        // 90 degrees across a 4:3 screen: the side edge is at 45 degrees.
+        assert!((xga.m[0] - 1.0).abs() < 1e-4);
+        assert!(projection(1280, 720, 110.0).m[5] < hd.m[5]);
+        assert!(projection(0, 0, DEFAULT_FOV)
+            .m
+            .iter()
+            .all(|value| value.is_finite()));
     }
 }

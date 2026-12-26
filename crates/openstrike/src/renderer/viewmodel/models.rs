@@ -36,19 +36,27 @@ const fn paint(rgb: [f32; 3], kind: f32) -> Paint {
     Paint { rgb, kind }
 }
 
-const STEEL: Paint = paint([0.17, 0.175, 0.18], 0.0);
-const BLUED: Paint = paint([0.085, 0.09, 0.098], 0.0);
-const CHROME: Paint = paint([0.62, 0.61, 0.58], 0.0);
-const WOOD: Paint = paint([0.36, 0.19, 0.085], 1.0);
+/// `tan(56/2) / tan(41.83/2)`.
+const DEPTH: f32 = 1.391;
+
+const STEEL: Paint = paint([0.125, 0.13, 0.137], 0.0);
+const BLUED: Paint = paint([0.062, 0.068, 0.08], 0.0);
+const CHROME: Paint = paint([0.40, 0.40, 0.41], 0.0);
+const WOOD: Paint = paint([0.36, 0.18, 0.07], 1.0);
 const POLYMER: Paint = paint([0.11, 0.11, 0.11], 3.0);
-const OLIVE: Paint = paint([0.27, 0.32, 0.17], 3.0);
-const TAN: Paint = paint([0.46, 0.38, 0.25], 3.0);
+const OLIVE: Paint = paint([0.165, 0.185, 0.125], 3.0);
+const TAN: Paint = paint([0.38, 0.32, 0.22], 3.0);
+/// The dark grey-blue of most furniture in the reference games.
+const GUNMETAL: Paint = paint([0.12, 0.13, 0.15], 3.0);
 const SHELL: Paint = paint([0.62, 0.08, 0.05], 3.0);
 const BRASS: Paint = paint([0.55, 0.40, 0.15], 0.0);
-const LENS: Paint = paint([0.15, 0.40, 0.55], 0.0);
+const LENS: Paint = paint([0.035, 0.08, 0.12], 0.0);
 const LED: Paint = paint([1.0, 0.18, 0.08], 4.0);
 const ORANGE: Paint = paint([1.0, 0.55, 0.10], 4.0);
 
+const BLADE: Paint = paint([0.075, 0.09, 0.12], 0.0);
+const KEY: Paint = paint([0.55, 0.52, 0.43], 3.0);
+const BOARD: Paint = paint([0.05, 0.22, 0.09], 3.0);
 const AMBER: Paint = paint([0.24, 0.15, 0.06], 3.0);
 
 /// Where the points of one weapon are, as its builder reports them.
@@ -113,6 +121,17 @@ fn knife(m: &mut Mesh) {
             [5.2, 0.75],
             [0.7, 0.75],
         ],
+        BLADE,
+    );
+    m.chain(
+        &[
+            [0.0, -0.47, 0.8],
+            [0.0, -0.55, 5.6],
+            [0.0, 0.0, 7.0],
+            [0.0, 0.93, 7.98],
+        ],
+        0.05,
+        0.05,
         CHROME,
     );
     m.profile(
@@ -131,34 +150,42 @@ fn knife(m: &mut Mesh) {
     m.tube(0.0, 0.1, -3.0, -2.6, 0.5, BLUED);
 }
 
+/// A block of the bomb: `x` centre, half width, `z` and `y` spans.
+fn block(m: &mut Mesh, x: f32, half: f32, [z0, z1]: [f32; 2], [y0, y1]: [f32; 2], paint: Paint) {
+    m.profile(x, half, &[[z0, y0], [z1, y0], [z1, y1], [z0, y1]], paint);
+}
+
 fn bomb(m: &mut Mesh) {
-    m.profile(
-        0.0,
-        2.2,
-        &[[-0.6, -0.8], [3.0, -0.8], [3.0, 0.5], [-0.6, 0.5]],
-        TAN,
-    );
-    for x in [-1.2, 0.0, 1.2] {
-        m.tube(x, 0.7, -0.4, 2.8, 0.45, OLIVE);
+    // Canvas satchel with the charges at its far end.
+    block(m, 0.0, 2.2, [-0.6, 3.0], [-0.8, 0.5], TAN);
+    for x in [0.55, 1.45] {
+        m.tube(x, 0.75, -0.2, 2.8, 0.4, OLIVE);
     }
-    m.profile(
-        -0.7,
-        0.8,
-        &[[0.0, 1.0], [2.0, 1.0], [2.0, 1.3], [0.0, 1.3]],
-        POLYMER,
-    );
-    m.profile(
-        -0.7,
-        0.55,
-        &[[1.3, 1.3], [1.8, 1.3], [1.8, 1.36], [1.3, 1.36]],
-        LENS,
-    );
-    m.tube(1.0, 1.25, 1.3, 1.6, 0.18, LED);
+    // Keypad unit with its screen.
+    block(m, -0.85, 1.05, [-0.5, 2.6], [0.5, 0.85], GUNMETAL);
+    block(m, -0.85, 0.8, [1.45, 2.4], [0.85, 0.92], BLUED);
+    block(m, -0.85, 0.65, [1.6, 2.25], [0.92, 0.94], LENS);
+    for x in [-1.45, -0.85, -0.25] {
+        for z in [-0.3, 0.1, 0.5, 0.9] {
+            block(m, x, 0.21, [z, z + 0.27], [0.85, 1.0], KEY);
+        }
+    }
+    // Circuit board, ribbon, light and wires.
+    block(m, 1.05, 0.75, [-0.45, 0.9], [0.5, 0.62], BOARD);
+    block(m, 0.7, 0.2, [-0.2, 0.3], [0.62, 0.8], BLUED);
+    block(m, 0.2, 0.35, [0.15, 0.7], [0.6, 0.68], STEEL);
+    m.tube(1.55, 0.75, 0.3, 0.55, 0.13, LED);
     m.chain(
-        &[[0.0, 1.1, 2.2], [0.8, 1.6, 1.4], [1.2, 1.1, 0.4]],
-        0.07,
-        0.07,
+        &[[1.0, 0.7, -0.3], [0.9, 1.35, 0.6], [1.2, 1.2, 1.6]],
+        0.06,
+        0.06,
         LED,
+    );
+    m.chain(
+        &[[0.1, 0.6, 0.8], [0.3, 1.05, 1.7], [0.5, 0.9, 2.5]],
+        0.05,
+        0.05,
+        ORANGE,
     );
 }
 
@@ -183,7 +210,7 @@ pub fn build(weapon: WeaponId) -> Model {
     };
     let category = weapon_data(weapon).category;
     let (layout, mut anchor) = match category {
-        WeaponCategory::Pistol => (pistols::build(&mut p, weapon), [2.5, -2.3, 8.8]),
+        WeaponCategory::Pistol => (pistols::build(&mut p, weapon), [2.5, -3.2, 8.8]),
         WeaponCategory::Smg => (smgs::build(&mut p, weapon), [3.3, -2.9, 10.0]),
         WeaponCategory::Rifle => match weapon {
             WeaponId::Awp | WeaponId::Ssg08 | WeaponId::G3sg1 | WeaponId::Scar20 => {
@@ -195,11 +222,11 @@ pub fn build(weapon: WeaponId) -> Model {
         WeaponCategory::Lmg => (heavy::lmg(&mut p, weapon), [3.8, -3.5, 11.2]),
         WeaponCategory::Knife => {
             knife(&mut p.gun);
-            (none, [3.2, -2.8, 9.4])
+            (none, [3.3, -2.8, 9.4])
         }
         WeaponCategory::Bomb => {
             bomb(&mut p.gun);
-            (none, [0.6, -3.4, 10.0])
+            (none, [-0.6, -2.5, 10.0])
         }
     };
     let (trigger, free) = match category {
@@ -208,6 +235,9 @@ pub fn build(weapon: WeaponId) -> Model {
         WeaponCategory::Bomb => (Hand::Bomb, None),
         _ => (Hand::Grip, Some(Hand::Support)),
     };
+    // The distances above were set for a 56 degree lens; the narrower one of
+    // the reference needs the weapon further away to show it the same size.
+    anchor[2] *= DEPTH;
     // Guns sit high enough to show the hands.
     if free.is_some() {
         anchor[1] += 0.45;

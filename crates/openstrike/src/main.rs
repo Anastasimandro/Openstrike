@@ -952,7 +952,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     // current one. Without it the picture moves in 64 Hz steps
                     // and judders on any other refresh rate.
                     let eye = interpolate(previous_eye, current_eye, clock.alpha());
-                    let camera = Camera::new(eye, look.yaw, look.pitch);
+                    let camera =
+                        Camera::new(eye, look.yaw, look.pitch).with_fov(f32::from(settings.fov));
+                    view_model.set_fov(settings.weapon_fov);
                     renderer.draw_frame(&camera, clock.alpha());
                     if net_host.is_some() || net_client.is_some() {
                         let mut placeholders =

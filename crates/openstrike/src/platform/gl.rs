@@ -421,6 +421,99 @@ fn create_buffer(size: usize, pointer: *const c_void, usage: u32) -> Result<u32,
     Ok(buffer)
 }
 
+/// Creates a `GL_STATIC_DRAW` vertex buffer over packed bytes.
+pub fn create_byte_buffer(data: &[u8]) -> Result<u32, GlError> {
+    create_static_buffer(data.len(), data.as_ptr().cast::<c_void>())
+}
+
+/// Creates a `GL_STATIC_DRAW` buffer of 16-bit indices.
+pub fn create_index_buffer(data: &[u16]) -> Result<u32, GlError> {
+    let buffer = create_byte_buffer(&[])?;
+    let size = isize::try_from(size_of_val(data)).map_err(|_| GlError::ObjectCreate)?;
+    // SAFETY: `buffer` is a live buffer name and `data` is readable for `size`
+    // bytes during the call.
+    unsafe {
+        gl::BindBuffer(gl::ELEMENT_ARRAY_BUFFER, buffer);
+        gl::BufferData(
+            gl::ELEMENT_ARRAY_BUFFER,
+            size,
+            data.as_ptr().cast::<c_void>(),
+            gl::STATIC_DRAW,
+        );
+        gl::BindBuffer(gl::ELEMENT_ARRAY_BUFFER, 0);
+    }
+    check_error("create_index_buffer");
+    Ok(buffer)
+}
+
+/// Binds an index buffer; `0` unbinds the current one.
+pub fn bind_index_buffer(buffer: u32) {
+    // SAFETY: `buffer` is 0 or a name created by this module.
+    unsafe { gl::BindBuffer(gl::ELEMENT_ARRAY_BUFFER, buffer) };
+}
+
+/// How the bytes of a packed vertex attribute are read.
+#[derive(Clone, Copy, Debug)]
+pub enum Component {
+    /// Whole numbers in two bytes.
+    Short,
+    /// `-1..1` in one signed byte.
+    UnitByte,
+    /// `0..1` in one byte.
+    UnitUnsignedByte,
+    /// `0..255` in one byte.
+    UnsignedByte,
+}
+
+/// Points attribute `location` at a packed field of the bound vertex buffer.
+pub fn enable_packed_vertex_attribute(
+    location: i32,
+    components: i32,
+    component: Component,
+    stride_bytes: usize,
+    offset_bytes: usize,
+) {
+    let Ok(index) = u32::try_from(location) else {
+        return;
+    };
+    let (kind, normalised) = match component {
+        Component::Short => (gl::SHORT, gl::FALSE),
+        Component::UnitByte => (gl::BYTE, gl::TRUE),
+        Component::UnitUnsignedByte => (gl::UNSIGNED_BYTE, gl::TRUE),
+        Component::UnsignedByte => (gl::UNSIGNED_BYTE, gl::FALSE),
+    };
+    let stride = i32::try_from(stride_bytes).unwrap_or(0);
+    // SAFETY: a vertex buffer is bound; the caller's layout keeps every field
+    // inside one vertex of `stride` bytes, and its indices stay in the buffer.
+    unsafe {
+        gl::VertexAttribPointer(
+            index,
+            components,
+            kind,
+            normalised,
+            stride,
+            offset_bytes as *const c_void,
+        );
+        gl::EnableVertexAttribArray(index);
+    }
+}
+
+/// Draws `count` indices of the bound index buffer, from the index `first`.
+pub fn draw_elements(first: usize, count: i32) {
+    // SAFETY: the bound index buffer holds `[first, first + count)` and every
+    // index names a vertex of the bound attribute arrays; both are built
+    // together from the same meshes.
+    unsafe {
+        gl::DrawElements(
+            gl::TRIANGLES,
+            count,
+            gl::UNSIGNED_SHORT,
+            (first * size_of::<u16>()) as *const c_void,
+        );
+    }
+    DRAW_CALLS.fetch_add(1, Ordering::Relaxed);
+}
+
 /// Replaces the contents of an existing static vertex buffer.
 pub fn upload_vertices(buffer: u32, vertices: &[MapVertex]) -> Result<(), GlError> {
     let size = size_of_val(vertices);
@@ -655,6 +748,15 @@ pub fn set_matrices(location: i32, matrices: &[[f32; 16]]) {
     // SAFETY: `matrices` is `count` contiguous 16-float matrices and
     // `location` is the first element of an array of at least that size.
     unsafe { gl::UniformMatrix4fv(location, count, gl::FALSE, matrices.as_ptr().cast::<f32>()) };
+}
+
+/// Sets a `float` uniform of the program in use.
+pub fn set_float(location: i32, value: f32) {
+    if location < 0 {
+        return;
+    }
+    // SAFETY: `location` came from `uniform_location` on the program in use.
+    unsafe { gl::Uniform1f(location, value) };
 }
 
 /// Uploads an integer to a `sampler2D`/`int` uniform.
