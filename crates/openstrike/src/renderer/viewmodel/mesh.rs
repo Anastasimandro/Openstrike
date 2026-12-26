@@ -43,17 +43,18 @@ pub struct Paint {
     pub kind: f32,
 }
 
-type V3 = [f32; 3];
+/// A point or a direction, `(x right, y up, z ahead)`.
+pub type V3 = [f32; 3];
 
-fn add(a: V3, b: V3) -> V3 {
+pub(super) fn add(a: V3, b: V3) -> V3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
-fn sub(a: V3, b: V3) -> V3 {
+pub(super) fn sub(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-fn scale(a: V3, k: f32) -> V3 {
+pub(super) fn scale(a: V3, k: f32) -> V3 {
     [a[0] * k, a[1] * k, a[2] * k]
 }
 
@@ -69,7 +70,7 @@ fn cross(a: V3, b: V3) -> V3 {
     ]
 }
 
-fn unit(a: V3) -> V3 {
+pub(super) fn unit(a: V3) -> V3 {
     let length = Vec3::new(a[0], a[1], a[2]).length();
     if length > 1e-6 {
         scale(a, 1.0 / length)
@@ -93,11 +94,17 @@ impl Mesh {
     }
 
     /// Adds a triangle, wound so that it faces the side of its normals.
-    fn triangle(&mut self, mut p: [V3; 3], mut n: [V3; 3], paint: Paint) {
+    fn triangle(&mut self, p: [V3; 3], n: [V3; 3], paint: Paint) {
+        self.painted(p, n, [paint; 3]);
+    }
+
+    /// The same with a colour per corner.
+    pub fn painted(&mut self, mut p: [V3; 3], mut n: [V3; 3], mut paint: [Paint; 3]) {
         let face = cross(sub(p[1], p[0]), sub(p[2], p[0]));
         if dot(face, add(add(n[0], n[1]), n[2])) < 0.0 {
             p.swap(1, 2);
             n.swap(1, 2);
+            paint.swap(1, 2);
         }
         // Mirroring `z` flips the winding, so the last two swap once more.
         for i in [0, 2, 1] {
@@ -108,10 +115,10 @@ impl Mesh {
                 n[i][0],
                 n[i][1],
                 -n[i][2],
-                paint.rgb[0],
-                paint.rgb[1],
-                paint.rgb[2],
-                paint.kind,
+                paint[i].rgb[0],
+                paint[i].rgb[1],
+                paint[i].rgb[2],
+                paint[i].kind,
             ]);
         }
     }
@@ -217,6 +224,84 @@ impl Mesh {
             self.quad([a0, a1, b1, b0], [m, n, n, m], paint);
             self.triangle([a, a0, a1], [scale(axis, -1.0); 3], paint);
             self.triangle([b, b0, b1], [axis; 3], paint);
+        }
+    }
+
+    /// A smooth sleeve through `rings` of `(centre, radius)`, curved between
+    /// them and creased by `folds` (a fraction of the radius).
+    #[allow(clippy::manual_midpoint)] // the usual Catmull-Rom form
+    pub fn sweep(&mut self, rings: &[(V3, f32)], paint: Paint, folds: f32) {
+        const STEPS: u16 = 9;
+        const AROUND: u16 = 20;
+        let last = rings.len().saturating_sub(1);
+        if last == 0 {
+            return;
+        }
+        // Catmull-Rom through the centres, linear radius.
+        let mut path: Vec<(V3, f32)> = Vec::new();
+        for i in 0..last {
+            let c = |k: usize| rings[k.min(last)].0;
+            let (p0, p1, p2, p3) = (c(i.saturating_sub(1)), c(i), c(i + 1), c(i + 2));
+            for s in 0..STEPS {
+                let t = f32::from(s) / f32::from(STEPS);
+                let centre = core::array::from_fn(|a| {
+                    let slope = p2[a] - p0[a];
+                    let bend = 2.0 * p0[a] - 5.0 * p1[a] + 4.0 * p2[a] - p3[a];
+                    let twist = 3.0 * p1[a] - p0[a] - 3.0 * p2[a] + p3[a];
+                    0.5 * (2.0 * p1[a] + t * (slope + t * (bend + t * twist)))
+                });
+                path.push((centre, rings[i].1 + (rings[i + 1].1 - rings[i].1) * t));
+            }
+        }
+        path.push(rings[last]);
+        let count = path.len();
+        let axis = |i: usize| {
+            unit(sub(
+                path[(i + 1).min(count - 1)].0,
+                path[i.saturating_sub(1)].0,
+            ))
+        };
+        let mut side = [1.0, 0.0, 0.0];
+        let mut previous: Vec<(V3, V3)> = Vec::new();
+        for (i, &(centre, radius)) in path.iter().enumerate() {
+            let a = axis(i);
+            // Carry the frame along so the rings do not twist.
+            side = unit(sub(side, scale(a, dot(side, a))));
+            let up = cross(a, side);
+            let ring: Vec<(V3, V3)> = (0..=AROUND)
+                .map(|k| {
+                    let turn = f32::from(k % AROUND) * 360.0 / f32::from(AROUND);
+                    let spoke = add(
+                        scale(side, openstrike_core::math::cos_deg(turn)),
+                        scale(up, openstrike_core::math::sin_deg(turn)),
+                    );
+                    // Creases that run round the arm and wander a little.
+                    let at = f32::from(u16::try_from(i).unwrap_or(0));
+                    let wave = at * 61.0 + openstrike_core::math::sin_deg(turn * 2.0) * 55.0;
+                    let r = radius * (1.0 + folds * openstrike_core::math::sin_deg(wave % 360.0));
+                    let slope = openstrike_core::math::cos_deg(wave % 360.0) * folds * 6.0;
+                    (
+                        add(centre, scale(spoke, r)),
+                        unit(sub(spoke, scale(a, slope))),
+                    )
+                })
+                .collect();
+            if i > 0 {
+                for k in 0..usize::from(AROUND) {
+                    self.quad(
+                        [previous[k].0, previous[k + 1].0, ring[k + 1].0, ring[k].0],
+                        [previous[k].1, previous[k + 1].1, ring[k + 1].1, ring[k].1],
+                        paint,
+                    );
+                }
+            }
+            if i == 0 || i == count - 1 {
+                let out = if i == 0 { scale(a, -1.0) } else { a };
+                for pair in ring.windows(2) {
+                    self.triangle([centre, pair[0].0, pair[1].0], [out; 3], paint);
+                }
+            }
+            previous = ring;
         }
     }
 

@@ -23,17 +23,16 @@
 
 use openstrike_core::weapons::{weapon_data, WeaponCategory, WeaponId};
 
+use super::hands::Hand;
 use super::mesh::{Mesh, Paint};
 
 /// The pieces of a model that move on their own.
 #[derive(Debug, Default)]
 pub struct Parts {
-    /// The weapon and the trigger hand.
+    /// The weapon.
     pub gun: Mesh,
     /// Magazine, or the shell of a shotgun.
     pub mag: Mesh,
-    /// The free hand and its arm.
-    pub hand: Mesh,
     /// Slide, charging handle, bolt or pump.
     pub bolt: Mesh,
 }
@@ -49,9 +48,6 @@ const WOOD: Paint = paint([0.48, 0.23, 0.08], 1.0);
 const POLYMER: Paint = paint([0.11, 0.11, 0.11], 3.0);
 const OLIVE: Paint = paint([0.27, 0.32, 0.17], 3.0);
 const TAN: Paint = paint([0.46, 0.38, 0.25], 3.0);
-const GLOVE: Paint = paint([0.13, 0.11, 0.10], 2.0);
-const SKIN: Paint = paint([0.66, 0.45, 0.33], 2.0);
-const SLEEVE: Paint = paint([0.30, 0.29, 0.19], 2.0);
 const SHELL: Paint = paint([0.62, 0.08, 0.05], 3.0);
 const BRASS: Paint = paint([0.80, 0.60, 0.22], 0.0);
 const LENS: Paint = paint([0.15, 0.40, 0.55], 0.0);
@@ -67,6 +63,12 @@ pub struct Model {
     pub anchor: [f32; 3],
     /// Tip of the barrel, relative to the origin; `z <= 0` for no barrel.
     pub muzzle: [f32; 3],
+    /// The hand that holds the weapon, and the free one.
+    pub trigger: Hand,
+    /// The free hand, if the weapon leaves one.
+    pub free: Option<Hand>,
+    /// Where the free hand's mesh sits, relative to the origin.
+    pub support: [f32; 3],
     /// Where the free hand rests and where it goes for the magazine and the
     /// bolt, relative to the origin.
     pub grip: [f32; 3],
@@ -74,105 +76,6 @@ pub struct Model {
     pub well: [f32; 3],
     /// The charging handle.
     pub handle: [f32; 3],
-}
-
-/// The hand on the pistol grip and its arm, shared by every gun.
-fn trigger_hand(m: &mut Mesh) {
-    // Palm behind and right of the grip.
-    m.chain(&[[0.55, -0.9, -1.7], [0.6, -2.2, -2.2]], 0.55, 0.6, GLOVE);
-    // Three fingers round the front strap.
-    for y in [-1.25, -1.8, -2.35] {
-        m.chain(
-            &[
-                [0.7, y, -1.6],
-                [0.45, y - 0.1, -0.55],
-                [-0.4, y - 0.15, -0.6],
-            ],
-            0.29,
-            0.24,
-            GLOVE,
-        );
-        m.chain(
-            &[[-0.4, y - 0.15, -0.6], [-0.7, y - 0.15, -0.95]],
-            0.22,
-            0.19,
-            SKIN,
-        );
-    }
-    // Trigger finger and thumb.
-    m.chain(
-        &[[0.7, -0.75, -1.6], [0.6, -0.65, -0.2], [0.15, -0.75, 0.35]],
-        0.28,
-        0.2,
-        SKIN,
-    );
-    m.chain(
-        &[[0.1, -0.7, -2.2], [-0.6, -0.55, -1.4], [-0.65, -0.35, -0.3]],
-        0.36,
-        0.25,
-        GLOVE,
-    );
-    m.chain(&[[0.65, -1.8, -2.4], [1.1, -2.6, -3.3]], 0.62, 0.68, SKIN);
-    m.chain(
-        &[[1.0, -2.45, -3.1], [3.6, -5.2, -5.6], [7.0, -10.0, -7.5]],
-        0.82,
-        1.5,
-        SLEEVE,
-    );
-}
-
-/// The supporting hand under a handguard centred at `(y, z)`.
-fn support_hand(m: &mut Mesh, y: f32, z: f32) {
-    m.chain(
-        &[[-0.55, y - 0.75, z - 1.1], [-0.15, y - 0.75, z + 0.6]],
-        0.55,
-        0.5,
-        GLOVE,
-    );
-    for step in [-0.7, -0.1, 0.5, 1.1] {
-        m.chain(
-            &[
-                [-0.4, y - 0.85, z + step],
-                [0.65, y - 0.45, z + step],
-                [0.75, y + 0.4, z + step],
-            ],
-            0.28,
-            0.22,
-            GLOVE,
-        );
-        m.chain(
-            &[[0.75, y + 0.4, z + step], [0.45, y + 0.75, z + step]],
-            0.2,
-            0.18,
-            SKIN,
-        );
-    }
-    m.chain(
-        &[
-            [-0.7, y - 0.6, z - 1.0],
-            [-0.85, y + 0.1, z - 0.1],
-            [-0.7, y + 0.35, z + 0.8],
-        ],
-        0.32,
-        0.22,
-        SKIN,
-    );
-    m.chain(
-        &[[-0.6, y - 0.9, z - 1.2], [-1.3, y - 1.4, z - 2.0]],
-        0.6,
-        0.66,
-        SKIN,
-    );
-    m.chain(
-        &[
-            [-1.2, y - 1.35, z - 1.85],
-            [-3.8, y - 3.6, z - 4.6],
-            [-7.0, y - 8.0, z - 7.0],
-        ],
-        0.8,
-        1.45,
-        SLEEVE,
-    );
 }
 
 fn trigger_guard(m: &mut Mesh) {
@@ -852,29 +755,6 @@ fn knife(m: &mut Mesh) {
     );
     m.tube(0.0, 0.1, -2.6, 0.25, 0.42, POLYMER);
     m.tube(0.0, 0.1, -3.0, -2.6, 0.5, BLUED);
-    // Fist round the handle and its arm.
-    for z in [-2.0, -1.35, -0.7, -0.1] {
-        m.chain(
-            &[
-                [0.55, 0.25, z],
-                [0.25, -0.6, z],
-                [-0.45, -0.35, z],
-                [-0.5, 0.35, z],
-            ],
-            0.31,
-            0.25,
-            GLOVE,
-        );
-    }
-    m.chain(&[[0.6, 0.2, -2.1], [0.6, 0.35, -0.3]], 0.5, 0.45, GLOVE);
-    m.chain(&[[0.1, 0.55, -1.7], [-0.25, 0.65, -0.3]], 0.3, 0.2, GLOVE);
-    m.chain(&[[0.6, -0.1, -2.2], [1.1, -0.8, -3.4]], 0.6, 0.66, SKIN);
-    m.chain(
-        &[[1.0, -0.7, -3.2], [3.4, -3.6, -5.0], [7.0, -9.0, -6.0]],
-        0.82,
-        1.5,
-        SLEEVE,
-    );
 }
 
 fn bomb(m: &mut Mesh) {
@@ -906,24 +786,6 @@ fn bomb(m: &mut Mesh) {
         0.07,
         LED,
     );
-    for side in [-1.0, 1.0] {
-        m.chain(
-            &[[side * 2.6, -0.2, 1.8], [side * 2.5, -0.9, 0.2]],
-            0.55,
-            0.6,
-            GLOVE,
-        );
-        m.chain(
-            &[
-                [side * 2.6, -0.8, 0.3],
-                [side * 4.0, -3.0, -2.0],
-                [side * 6.0, -8.0, -4.0],
-            ],
-            0.75,
-            1.4,
-            SLEEVE,
-        );
-    }
 }
 
 /// The brass case every gun throws out, centred on the origin.
@@ -939,34 +801,16 @@ pub fn casing() -> Mesh {
 #[must_use]
 pub fn build(weapon: WeaponId) -> Model {
     let mut p = Parts::default();
-    let (mut muzzle, anchor) = match weapon_data(weapon).category {
+    let mut support = [0.0; 3];
+    let (mut muzzle, mut anchor) = match weapon_data(weapon).category {
         WeaponCategory::Pistol => {
             pistol(&mut p, weapon);
-            trigger_hand(&mut p.gun);
-            // The second hand cups the first.
-            for y in [-1.7, -2.3] {
-                p.hand.chain(
-                    &[[-0.7, y - 0.2, -1.8], [-0.55, y, -0.4], [0.35, y, -0.2]],
-                    0.3,
-                    0.24,
-                    GLOVE,
-                );
-            }
-            p.hand
-                .chain(&[[-0.7, -2.0, -1.8], [-1.6, -3.0, -3.0]], 0.6, 0.66, SKIN);
-            p.hand.chain(
-                &[[-1.5, -2.9, -2.9], [-4.0, -5.4, -5.0], [-7.0, -10.0, -7.0]],
-                0.8,
-                1.45,
-                SLEEVE,
-            );
             let tip = if weapon == WeaponId::Deagle { 5.8 } else { 4.9 };
             ([0.0, 0.62, tip], [2.5, -2.3, 8.8])
         }
         WeaponCategory::Smg => {
             smg(&mut p, weapon);
-            trigger_hand(&mut p.gun);
-            support_hand(&mut p.hand, -0.2, 4.4);
+            support = [0.0, -0.2, 4.4];
             ([0.0, 0.45, 8.4], [3.3, -2.9, 10.0])
         }
         WeaponCategory::Rifle => match weapon {
@@ -979,14 +823,12 @@ pub fn build(weapon: WeaponId) -> Model {
                         OLIVE
                     },
                 );
-                trigger_hand(&mut p.gun);
-                support_hand(&mut p.hand, -0.1, 5.6);
+                support = [0.0, -0.1, 5.6];
                 ([0.0, 0.55, 18.0], [3.6, -3.5, 11.2])
             }
             WeaponId::Ak47 | WeaponId::Galil => {
                 ak(&mut p, weapon == WeaponId::Galil);
-                trigger_hand(&mut p.gun);
-                support_hand(&mut p.hand, -0.1, 6.6);
+                support = [0.0, -0.1, 6.6];
                 ([0.0, 0.3, 15.5], [3.5, -3.15, 10.8])
             }
             _ => {
@@ -996,21 +838,18 @@ pub fn build(weapon: WeaponId) -> Model {
                     _ => POLYMER,
                 };
                 m4(&mut p, body);
-                trigger_hand(&mut p.gun);
-                support_hand(&mut p.hand, 0.1, 6.4);
+                support = [0.0, 0.1, 6.4];
                 ([0.0, 0.25, 14.5], [3.5, -3.15, 10.8])
             }
         },
         WeaponCategory::Shotgun => {
             shotgun(&mut p, weapon);
-            trigger_hand(&mut p.gun);
-            support_hand(&mut p.hand, -0.1, 6.4);
+            support = [0.0, -0.1, 6.4];
             ([0.0, 0.6, 13.6], [3.5, -3.15, 10.8])
         }
         WeaponCategory::Lmg => {
             lmg(&mut p);
-            trigger_hand(&mut p.gun);
-            support_hand(&mut p.hand, -0.15, 6.0);
+            support = [0.0, -0.15, 6.0];
             ([0.0, 0.55, 15.4], [3.8, -3.5, 11.2])
         }
         WeaponCategory::Knife => {
@@ -1033,6 +872,16 @@ pub fn build(weapon: WeaponId) -> Model {
         );
         muzzle[2] += 3.2;
     }
+    let (trigger, free) = match weapon_data(weapon).category {
+        WeaponCategory::Pistol => (Hand::Grip, Some(Hand::Cup)),
+        WeaponCategory::Knife => (Hand::Knife, None),
+        WeaponCategory::Bomb => (Hand::Bomb, None),
+        _ => (Hand::Grip, Some(Hand::Support)),
+    };
+    // Guns sit high enough to show the hands.
+    if free.is_some() {
+        anchor[1] += 0.45;
+    }
     let (grip, well, handle) = match weapon_data(weapon).category {
         WeaponCategory::Pistol => ([-0.7, -2.2, -1.0], [0.0, -2.0, -1.4], [-1.1, 0.7, 1.4]),
         WeaponCategory::Smg if weapon == WeaponId::P90 => {
@@ -1047,6 +896,9 @@ pub fn build(weapon: WeaponId) -> Model {
         parts: p,
         anchor,
         muzzle,
+        trigger,
+        free,
+        support,
         grip,
         well,
         handle,

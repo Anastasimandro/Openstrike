@@ -2,6 +2,9 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.45] — 2026-12-26
+- `sistemas/01`: smooth first-person hands and their budget (repo `0.0.73`).
+
 ## [3.10.44] — 2026-12-25
 - `sistemas/01`: first-person weapons (repo `0.0.72`).
 

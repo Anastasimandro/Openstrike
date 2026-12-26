@@ -17,9 +17,9 @@
 //! First-person weapon, muzzle flash and tracer.
 //!
 //! The weapons and hands are own models (`D-26`) built once at load from
-//! [`models`], lit per pixel by one small GLSL 1.20 program. Drawing costs one
-//! static buffer and one draw call (two with the flash), no texture, no model
-//! file and no allocation per frame.
+//! [`models`] and [`hands`], lit per pixel by one small GLSL 1.20 program.
+//! Everything lives in one static buffer; a frame costs a handful of draw
+//! calls, no texture, no model file and no allocation.
 
 // Screen coordinates are far below 2^24, and no FMA (`04_REFERENCIA_C99.md` §6).
 #![allow(clippy::cast_precision_loss, clippy::suboptimal_flops)]
@@ -27,8 +27,10 @@
 // Keyframe times read best with one letter.
 #![allow(clippy::many_single_char_names)]
 
+pub mod hands;
 pub mod mesh;
 pub mod models;
+pub mod sdf;
 
 use openstrike_core::math::{cos_deg, sin_deg, Mat4};
 use openstrike_core::weapons::{weapon_data, WeaponCategory, WeaponId};
@@ -36,7 +38,8 @@ use openstrike_core::weapons::{weapon_data, WeaponCategory, WeaponId};
 use crate::platform::gl;
 use crate::renderer::draw2d::Quad;
 use crate::renderer::Renderer;
-use mesh::VERTEX_FLOATS;
+use hands::Hand;
+use mesh::{Mesh, VERTEX_FLOATS};
 
 /// Ticks the muzzle flash lasts.
 const FLASH_TICKS: u8 = 3;
@@ -88,12 +91,21 @@ void main() {
     } else if (kind < 1.5) {
         float ring = sin((v_local.y * 7.0 + sin(v_local.z * 1.3 + v_local.x * 3.0) * 1.6) * 2.0);
         base *= 0.86 + 0.20 * ring * ring + 0.08 * grain;
+    } else if (kind < 2.25) {
+        float weave = hash(floor(v_local * 38.0));
+        base *= 0.90 + 0.12 * weave + 0.08 * grain;
+    } else if (kind < 2.75) {
+        base *= 0.96 + 0.08 * hash(floor(v_local * 14.0));
     } else if (kind < 3.5) {
         base *= 0.92 + 0.16 * grain;
     }
     float diffuse = max(dot(n, key), 0.0);
     vec3 ambient = mix(vec3(0.34, 0.31, 0.30), vec3(0.52, 0.55, 0.62), n.y * 0.5 + 0.5);
     vec3 color = base * (ambient + vec3(1.0, 0.92, 0.80) * diffuse * 0.85);
+    // Light bleeds a little red through skin into its shadows.
+    if (kind > 2.25 && kind < 2.75) {
+        color += base * vec3(0.22, 0.05, 0.02) * (1.0 - diffuse);
+    }
     vec3 h = normalize(key + v);
     float gloss = kind < 0.5 ? 0.55 : (kind < 1.5 ? 0.18 : 0.06);
     color += vec3(1.0, 0.93, 0.85) * pow(max(dot(n, h), 0.0), kind < 0.5 ? 28.0 : 12.0) * gloss;
@@ -104,15 +116,14 @@ void main() {
 }
 ";
 
-/// Gun, magazine, free hand, bolt and casing.
-const PIECES: usize = 5;
+/// Gun, magazine, free hand, bolt, casing and trigger hand.
+const PIECES: usize = 6;
 
 /// One weapon already in video memory.
 #[derive(Debug)]
 struct Loaded {
     weapon: WeaponId,
-    buffer: u32,
-    /// `(first, count)` of gun, magazine, free hand, bolt and casing.
+    /// `(first, count)` of each piece in the shared buffer.
     pieces: [(i32, i32); PIECES],
     rig: Rig,
 }
@@ -122,6 +133,7 @@ struct Loaded {
 struct Rig {
     anchor: [f32; 3],
     muzzle: [f32; 3],
+    support: [f32; 3],
     grip: [f32; 3],
     well: [f32; 3],
     handle: [f32; 3],
@@ -132,6 +144,7 @@ impl Rig {
         Self {
             anchor: model.anchor,
             muzzle: model.muzzle,
+            support: model.support,
             grip: model.grip,
             well: model.well,
             handle: model.handle,
@@ -139,43 +152,53 @@ impl Rig {
     }
 }
 
-/// The program and the static buffers of every model.
+/// The program and the static buffer of every model.
 #[derive(Debug)]
 struct Gpu {
     program: u32,
     projection: i32,
     model: i32,
     attributes: [i32; 3],
+    buffer: u32,
     loaded: Vec<Loaded>,
 }
 
 impl Gpu {
     fn new() -> Result<Self, gl::GlError> {
         let program = gl::program_from_sources(VERTEX_SOURCE, FRAGMENT_SOURCE)?;
+        let mut data = Vec::new();
+        let mut add = |mesh: &Mesh| {
+            let range = (
+                i32::try_from(data.len() / VERTEX_FLOATS).unwrap_or(0),
+                i32::try_from(mesh.vertices()).unwrap_or(0),
+            );
+            data.extend_from_slice(&mesh.data);
+            range
+        };
+        // The hands once, for every weapon to share.
+        let hands = Hand::ALL.map(|hand| add(&hands::build(hand)));
+        let casing = add(&models::casing());
         let mut loaded = Vec::with_capacity(WeaponId::COUNT);
         for weapon in WeaponId::ALL {
             let model = models::build(weapon);
-            let casing = models::casing();
             let parts = &model.parts;
-            let mut data = Vec::new();
-            let mut pieces = [(0, 0); PIECES];
-            let meshes = [&parts.gun, &parts.mag, &parts.hand, &parts.bolt, &casing];
-            for (piece, mesh) in pieces.iter_mut().zip(meshes) {
-                *piece = (
-                    i32::try_from(data.len() / VERTEX_FLOATS).unwrap_or(0),
-                    i32::try_from(mesh.vertices()).unwrap_or(0),
-                );
-                data.extend_from_slice(&mesh.data);
-            }
+            let pieces = [
+                add(&parts.gun),
+                add(&parts.mag),
+                model.free.map_or((0, 0), |hand| hands[hand.index()]),
+                add(&parts.bolt),
+                casing,
+                hands[model.trigger.index()],
+            ];
             // Load time, not a frame.
             #[allow(clippy::disallowed_methods)]
             loaded.push(Loaded {
                 weapon,
-                buffer: gl::create_float_buffer(&data)?,
                 pieces,
                 rig: Rig::of(&model),
             });
         }
+        let buffer = gl::create_float_buffer(&data)?;
         Ok(Self {
             program,
             projection: gl::uniform_location(program, c"u_proj"),
@@ -185,6 +208,7 @@ impl Gpu {
                 gl::attribute_location(program, c"a_normal"),
                 gl::attribute_location(program, c"a_paint"),
             ],
+            buffer,
             loaded,
         })
     }
@@ -194,7 +218,7 @@ impl Gpu {
         gl::configure_3d_state();
         gl::use_program(self.program);
         gl::set_matrix(self.projection, projection);
-        gl::bind_array_buffer(item.buffer);
+        gl::bind_array_buffer(self.buffer);
         let stride = VERTEX_FLOATS * size_of::<f32>();
         for (location, (size, first)) in self.attributes.iter().zip([(3, 0), (3, 3), (4, 6)]) {
             gl::enable_interleaved_vertex_attribute(
@@ -221,9 +245,7 @@ impl Gpu {
 
 impl Drop for Gpu {
     fn drop(&mut self) {
-        for item in &self.loaded {
-            gl::delete_buffer(item.buffer);
-        }
+        gl::delete_buffer(self.buffer);
         gl::delete_program(self.program);
     }
 }
@@ -260,14 +282,15 @@ fn placement(position: [f32; 3], pitch: f32, yaw: f32, roll: f32) -> [f32; 16] {
 const DRAW_TICKS: f32 = 38.0;
 /// Ticks a thrown case stays on screen.
 const CASE_TICKS: u8 = 22;
-/// Most transforms of one frame: the four pieces and the cases.
-const MAX_ITEMS: usize = 8;
+/// Most transforms of one frame: the five pieces and the cases.
+const MAX_ITEMS: usize = 9;
 
 const GUN: usize = 0;
 const MAG: usize = 1;
 const HAND: usize = 2;
 const BOLT: usize = 3;
 const CASING: usize = 4;
+const TRIGGER: usize = 5;
 
 /// The pieces of one frame with their transforms.
 #[derive(Debug)]
@@ -541,7 +564,8 @@ impl ViewModel {
         if show_mag {
             scene.push(MAG, moved(&base, mag));
         }
-        scene.push(HAND, moved(&base, hand));
+        scene.push(TRIGGER, base);
+        scene.push(HAND, moved(&base, mix(&[(hand, 1.0), (rig.support, 1.0)])));
         scene.push(BOLT, moved(&base, [0.0, 0.0, bolt]));
         for &age in &self.cases {
             // A pump or bolt gun throws its case when it is worked.
@@ -732,13 +756,18 @@ mod tests {
 
     #[test]
     fn every_weapon_builds_a_sound_mesh_within_budget() {
+        let hands = Hand::ALL.map(hands::build);
         for weapon in WeaponId::ALL {
-            let parts = models::build(weapon).parts;
-            let meshes = [&parts.gun, &parts.mag, &parts.hand, &parts.bolt];
+            let model = models::build(weapon);
+            let parts = &model.parts;
+            let trigger = &hands[model.trigger.index()];
+            let free = model.free.map(|hand| &hands[hand.index()]);
+            let mut meshes = Vec::from([&parts.gun, &parts.mag, &parts.bolt, trigger]);
+            meshes.extend(free);
             let count: usize = meshes.iter().map(|m| m.vertices()).sum();
             assert!(count > 100 && count.is_multiple_of(3), "{weapon:?} {count}");
-            // Cheap for the 310M: under 8 000 triangles.
-            assert!(count < 24_000, "{weapon:?} {count}");
+            // Cheap for the 310M: under 20 000 triangles, in static memory.
+            assert!(count < 60_000, "{weapon:?} {count}");
             assert!(meshes.iter().all(|m| m.data.iter().all(|v| v.is_finite())));
         }
     }

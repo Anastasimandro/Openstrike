@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.73] — 2026-12-26
+- First-person hands remade: one smooth surface with separate jointed fingers, palm and thumb, baked ambient occlusion, stitched fingerless gloves, wrist straps and creased sleeves; guns sit a little higher so the hands show; guide 3.10.45.
+
 ## [0.0.72] — 2026-12-25
 - First-person weapons and hands (own models, CS:S-like), muzzle flash, tracer, cases, recoil, sway, draw and magazine reload animations, auto-reload when empty; guide 3.10.44.
 - Fixed: offline fire rate was not limited without a practice target.

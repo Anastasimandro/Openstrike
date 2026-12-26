@@ -126,11 +126,15 @@ filtering only if measurements on the 310M allow it (V-12).
 ### First-person weapons
 
 - `renderer/viewmodel` (repo `0.0.72`): own models (`D-26`) generated in code at
-  load from side profiles and tubes; one static buffer per weapon.
+  load from side profiles and tubes, in one static buffer shared by all weapons.
+- Hands (repo `0.0.73`): tapered bones meshed once with surface nets (`sdf.rs`,
+  `hands.rs`), digits kept apart, ambient occlusion baked into vertex colours.
+  Five hand meshes serve every weapon.
 - One inline GLSL 1.20 program (per-pixel light, procedural grain), depth
   cleared before drawing so the weapon never sinks into walls.
-- One draw call, plus one 2D batch for the muzzle flash and tracer; under 6 000
-  triangles per weapon; no texture, no file, no per-frame allocation.
+- A few draw calls (one per moving piece), plus one 2D batch for the muzzle
+  flash and tracer; under 20 000 triangles per weapon with its hands; no
+  texture, no file, no per-frame allocation. Not yet measured on the 310M.
 
 ---
 
