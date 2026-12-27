@@ -18,6 +18,8 @@
 
 use openstrike_core::weapons::WeaponId;
 
+use crate::renderer::viewmodel::paintmap::Mark;
+
 use super::parts::{front_sight, pins, pistol_grip, poly, rail, rings, slab, trigger, wire_stock};
 use super::{Layout, Parts, AMBER, BLUED, CHROME, LENS, OLIVE, POLYMER, STEEL};
 
@@ -64,6 +66,24 @@ fn mp5(p: &mut Parts) -> Layout {
         POLYMER,
     );
     front_sight(&mut p.gun, 6.0, [1.2, 2.0]);
+    p.gun.marks.extend_from_slice(&[
+        Mark::Groove([-2.7, 0.42], [3.4, 0.42]),
+        Mark::Groove([-2.7, -0.12], [0.2, -0.12]),
+        Mark::Recess([0.9, 0.55], [2.2, 0.85]),
+        Mark::Groove([3.9, -0.15], [6.3, -0.1]),
+        Mark::Groove([3.9, -0.42], [6.3, -0.36]),
+        Mark::Cuts {
+            z: 4.2,
+            step: 0.45,
+            count: 5,
+            y: [0.05, 0.35],
+            lean: 0.0,
+        },
+    ]);
+    p.mag.marks.extend_from_slice(&[
+        Mark::Groove([1.6, -0.8], [2.5, -3.9]),
+        Mark::Screw([2.45, -3.7], 0.12),
+    ]);
     p.gun
         .limb([0.0, 1.3, -2.1], [0.0, 1.3, -1.7], 0.22, 0.22, BLUED);
     pistol_grip(&mut p.gun, POLYMER);

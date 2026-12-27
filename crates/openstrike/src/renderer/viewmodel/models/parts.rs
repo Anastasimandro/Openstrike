@@ -18,6 +18,7 @@
 //! and up.
 
 use crate::renderer::viewmodel::mesh::{Mesh, Paint};
+use crate::renderer::viewmodel::paintmap::Mark;
 
 use super::{BLUED, LENS, STEEL};
 
@@ -33,6 +34,8 @@ pub fn poly(m: &mut Mesh, half: f32, outline: &[[f32; 2]], paint: Paint) {
 
 /// The pistol grip of the long guns, where the trigger hand sits.
 pub fn pistol_grip(m: &mut Mesh, paint: Paint) {
+    m.marks
+        .extend_from_slice(&[Mark::Stipple([-1.95, -2.6], [-1.2, -0.9])]);
     poly(
         m,
         0.37,
@@ -161,6 +164,7 @@ pub fn wire_stock(m: &mut Mesh, [z0, z1]: [f32; 2], [top, bottom]: [f32; 2], pai
 /// Screw heads and pins on the left side of a receiver of half width `half`.
 pub fn pins(m: &mut Mesh, half: f32, points: &[[f32; 2]]) {
     for &[z, y] in points {
+        m.marks.extend_from_slice(&[Mark::Screw([z, y], 0.17)]);
         m.limb([-half - 0.06, y, z], [-half + 0.02, y, z], 0.1, 0.11, STEEL);
     }
 }

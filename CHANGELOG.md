@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## [0.0.76] — 2026-12-27
+- First-person weapons with more relief: rounded edges, reflecting metal and painted detail (shadows between parts, lit edges, grooves, ports, screws), made at load from our own shapes.
+- New knife: two-tone blade with saw back, ribbed handle and lanyard ring.
+- About 4 MB more video memory and a slightly costlier frame and load; guide 3.10.48.
+
 ## [0.0.75] — 2026-12-26
 - Field of view is a setting (Video menu): game 70–110 (default 90, measured across 4:3 as in CS, narrower than before: about 106 gives the old view) and weapon 54–68 (default 54).
 - First-person framing, gloves, materials and several weapons (knife, C4, AK, M4, USP, Glock, P90, AWP) brought closer to CS:S with our own models; arms never show their cut end at any field of view.

@@ -19,6 +19,8 @@
 
 use openstrike_core::weapons::WeaponId;
 
+use crate::renderer::viewmodel::paintmap::Mark;
+
 use crate::renderer::viewmodel::mesh::Paint;
 
 use super::parts::{pins, poly, rings, slab, trigger};
@@ -96,6 +98,22 @@ fn grip_magazine(p: &mut Parts, extra: f32) {
 
 /// Serrations and the two rear sights on a slide ending at `top`.
 fn slide_details(p: &mut Parts, half: f32, top: f32, front: f32) {
+    // Forward serrations, the port, the seam over the frame and its pins.
+    p.bolt.marks.extend_from_slice(&[
+        Mark::Cuts {
+            z: front - 1.2,
+            step: 0.24,
+            count: 4,
+            y: [0.3, top - 0.15],
+            lean: 0.12,
+        },
+        Mark::Recess([1.0, top - 0.42], [2.5, top - 0.02]),
+        Mark::Groove([-1.5, 0.22], [front, 0.22]),
+        Mark::Screw([0.2, -0.05], 0.13),
+        Mark::Screw([1.55, -0.1], 0.1),
+        Mark::Groove([0.45, -0.08], [1.05, -0.2]),
+        Mark::Stipple([-1.55, -2.5], [-0.75, -0.7]),
+    ]);
     for z in [-1.25, -0.95, -0.65, -0.35] {
         poly(
             &mut p.bolt,

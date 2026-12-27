@@ -27,6 +27,8 @@
 
 use openstrike_core::math::Vec3;
 
+use super::paintmap::{Mark, Stencil};
+
 /// Floats per vertex: position, normal, colour, material, and the two bones
 /// it follows with the weight of the first.
 pub const VERTEX_FLOATS: usize = 12;
@@ -35,7 +37,7 @@ const RIGID: [f32; 2] = [0.0, 1.0];
 /// Sides of a tube or a limb.
 const SIDES: u16 = 14;
 /// Width of the bevel of a profile.
-const BEVEL: f32 = 0.09;
+const BEVEL: f32 = 0.15;
 
 /// Colour and surface of a shape.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -88,7 +90,7 @@ fn worn(paint: Paint) -> Paint {
         return paint;
     }
     Paint {
-        rgb: paint.rgb.map(|c| c * 1.7 + 0.05),
+        rgb: paint.rgb.map(|c| c * 1.5 + 0.04),
         kind: paint.kind,
     }
 }
@@ -98,6 +100,10 @@ fn worn(paint: Paint) -> Paint {
 pub struct Mesh {
     /// Interleaved vertices, [`VERTEX_FLOATS`] each.
     pub data: Vec<f32>,
+    /// Side outlines, for the painted map of the weapon.
+    pub stencils: Vec<Stencil>,
+    /// Detail to paint on the side.
+    pub marks: Vec<Mark>,
 }
 
 impl Mesh {
@@ -159,6 +165,10 @@ impl Mesh {
     /// Extrudes the side outline `points` of `(z, y)` to `half` each side of
     /// `x`, with bevelled edges.
     pub fn profile(&mut self, x: f32, half: f32, points: &[[f32; 2]], paint: Paint) {
+        self.stencils.push(Stencil {
+            outer: x - half,
+            outline: points.to_vec(),
+        });
         let count = points.len();
         let area: f32 = (0..count)
             .map(|i| {
@@ -174,7 +184,7 @@ impl Mesh {
             let length = Vec3::new(dz, dy, 0.0).length().max(1e-6);
             [turn * dy / length, -turn * dz / length]
         };
-        let bevel = BEVEL.min(half * 0.6);
+        let bevel = BEVEL.min(half * 0.5);
         let inset: Vec<[f32; 2]> = (0..count)
             .map(|i| {
                 let (a, b) = (edge((i + count - 1) % count), edge(i));
@@ -196,7 +206,8 @@ impl Mesh {
             for i in 0..count {
                 let j = (i + 1) % count;
                 let e = edge(i);
-                let n = unit([side, e[1], e[0]]);
+                let face = unit([side, e[1] * 0.25, e[0] * 0.25]);
+                let rim = unit([side * 0.25, e[1], e[0]]);
                 self.quad(
                     [
                         [cap, inset[i][1], inset[i][0]],
@@ -204,7 +215,7 @@ impl Mesh {
                         [shoulder, points[j][1], points[j][0]],
                         [shoulder, points[i][1], points[i][0]],
                     ],
-                    [n; 4],
+                    [face, face, rim, rim],
                     worn(paint),
                 );
             }
@@ -336,6 +347,11 @@ impl Mesh {
 
     /// A round part along the barrel, from `z0` to `z1`.
     pub fn tube(&mut self, x: f32, y: f32, z0: f32, z1: f32, radius: f32, paint: Paint) {
+        let (low, high) = (y - radius, y + radius);
+        self.stencils.push(Stencil {
+            outer: x - radius,
+            outline: vec![[z0, low], [z1, low], [z1, high], [z0, high]],
+        });
         self.limb([x, y, z0], [x, y, z1], radius, radius, paint);
     }
 

@@ -32,6 +32,7 @@ pub mod hands;
 pub mod mesh;
 pub mod models;
 pub mod pack;
+pub mod paintmap;
 pub mod sdf;
 pub mod texture;
 
@@ -94,6 +95,8 @@ void main() {
 // metal, grained wood, suede and skin.
 const FRAGMENT_SOURCE: &str = "#version 120
 uniform sampler2D u_detail;
+uniform sampler2D u_paint;
+uniform float u_painted;
 varying vec3 v_normal;
 varying vec3 v_local;
 varying vec3 v_face;
@@ -132,6 +135,12 @@ void main() {
         base *= 0.85 + 0.3 * d.a;
         gloss = 0.14;
     }
+    // The painted side of the weapon: shadows, seams, lit edges and cuts.
+    float side = u_painted * clamp((f.x - 0.35) * 2.5, 0.0, 1.0);
+    vec2 map = (vec2(-v_local.z, v_local.y) - vec2(-8.0, -7.0)) / vec2(24.0, 12.0);
+    float painted = mix(1.0, texture2D(u_paint, clamp(map, 0.0, 1.0)).r * 1.992, side);
+    base *= painted;
+    gloss *= painted;
     float facing = dot(n, key);
     float diffuse = max(facing, 0.0);
     vec3 sky = mix(vec3(0.36, 0.30, 0.25), vec3(0.50, 0.54, 0.62), n.y * 0.5 + 0.5);
@@ -141,8 +150,16 @@ void main() {
     }
     vec3 h = normalize(key + v);
     color += vec3(1.0, 0.93, 0.82) * pow(max(dot(n, h), 0.0), power) * gloss * 0.6;
+    if (kind < 0.5) {
+        // Metal mirrors a bright sky over a dim ground, split at the horizon.
+        float up = reflect(-v, n).y;
+        float sheen = smoothstep(-0.05, 0.55, up) * 0.11 + smoothstep(0.5, 0.95, up) * 0.1;
+        color += vec3(0.72, 0.8, 0.95) * sheen * gloss;
+    }
     float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
     color += (kind < 0.5 ? vec3(0.16, 0.18, 0.22) : base * 0.4) * rim;
+    // A multiplied highlight vanishes on black, so the lit edges also add.
+    color += vec3(0.55, 0.57, 0.6) * max(painted - 1.12, 0.0) * 0.22;
     if (kind > 3.5) { color = v_paint.rgb; }
     gl_FragColor = vec4(color, 1.0);
 }
@@ -160,6 +177,8 @@ struct Loaded {
     /// Each piece in the shared buffers.
     pieces: [Range; PIECES],
     rig: Rig,
+    /// Its painted side, on the second texture unit.
+    paint: u32,
 }
 
 /// The points of a model the animations move around.
@@ -197,6 +216,7 @@ struct Gpu {
     buffer: u32,
     indices: u32,
     detail: u32,
+    painted: i32,
     skeletons: [Skeleton; Hand::ALL.len()],
     loaded: Vec<Loaded>,
 }
@@ -232,7 +252,22 @@ impl Gpu {
             ];
             // Load time, not a frame.
             #[allow(clippy::disallowed_methods)]
+            let (stencils, marks) = [&parts.gun, &parts.mag, &parts.bolt].iter().fold(
+                (Vec::new(), Vec::new()),
+                |(mut stencils, mut marks), mesh| {
+                    stencils.extend_from_slice(&mesh.stencils);
+                    marks.extend_from_slice(&mesh.marks);
+                    (stencils, marks)
+                },
+            );
+            let paint = gl::create_luminance_texture(
+                u32::try_from(paintmap::WIDTH).unwrap_or(0),
+                u32::try_from(paintmap::HEIGHT).unwrap_or(0),
+                &paintmap::paint(&stencils, &marks),
+            )?;
+            #[allow(clippy::disallowed_methods)]
             loaded.push(Loaded {
+                paint,
                 weapon,
                 trigger: model.trigger,
                 free: model.free,
@@ -245,6 +280,7 @@ impl Gpu {
         let detail = gl::create_smooth_texture(texture::SIZE, texture::SIZE, &texture::detail())?;
         gl::use_program(program);
         gl::set_int(gl::uniform_location(program, c"u_detail"), 0);
+        gl::set_int(gl::uniform_location(program, c"u_paint"), 1);
         gl::set_float(
             gl::uniform_location(program, c"u_step"),
             1.0 / POSITION_STEPS,
@@ -254,6 +290,7 @@ impl Gpu {
             program,
             bones: gl::uniform_location(program, c"u_bones"),
             detail,
+            painted: gl::uniform_location(program, c"u_painted"),
             skeletons,
             projection: gl::uniform_location(program, c"u_proj"),
             model: gl::uniform_location(program, c"u_model"),
@@ -275,6 +312,7 @@ impl Gpu {
         gl::use_program(self.program);
         gl::set_matrix(self.projection, projection);
         gl::bind_array_buffer(self.buffer);
+        gl::bind_texture(1, item.paint);
         gl::bind_texture(0, self.detail);
         // Guns follow the root bone, which every pose leaves still.
         gl::set_matrices(self.bones, &[IDENTITY; BONES]);
@@ -292,6 +330,8 @@ impl Gpu {
                     gl::set_matrices(self.bones, &bones);
                 }
                 gl::set_matrix(self.model, &matrix);
+                let own = matches!(piece, GUN | MAG | BOLT);
+                gl::set_float(self.painted, if own { 1.0 } else { 0.0 });
                 self.point_at(range.base);
                 gl::draw_elements(range.first, range.count);
             }
@@ -330,6 +370,9 @@ impl Drop for Gpu {
         gl::delete_buffer(self.buffer);
         gl::delete_buffer(self.indices);
         gl::delete_texture(self.detail);
+        for item in &self.loaded {
+            gl::delete_texture(item.paint);
+        }
         gl::delete_program(self.program);
     }
 }

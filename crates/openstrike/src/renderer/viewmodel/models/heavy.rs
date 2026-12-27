@@ -18,6 +18,8 @@
 
 use openstrike_core::weapons::WeaponId;
 
+use crate::renderer::viewmodel::paintmap::Mark;
+
 use super::parts::{
     front_sight, pins, pistol_grip, poly, rail, rings, scope, slab, trigger, wire_stock,
 };
@@ -196,6 +198,13 @@ fn scar20(p: &mut Parts) -> Layout {
 
 /// Builds one of the sniper rifles.
 pub fn sniper(p: &mut Parts, weapon: WeaponId) -> Layout {
+    p.gun.marks.extend_from_slice(&[
+        Mark::Groove([-2.6, 0.3], [4.0, 0.3]),
+        Mark::Recess([0.6, 0.42], [2.4, 0.72]),
+        Mark::Groove([4.4, -0.2], [7.6, -0.1]),
+        Mark::Screw([-4.6, -0.3], 0.16),
+        Mark::Screw([3.4, -0.1], 0.16),
+    ]);
     match weapon {
         WeaponId::Ssg08 => ssg08(p),
         WeaponId::G3sg1 => g3sg1(p),
@@ -334,6 +343,12 @@ fn sawed_off(p: &mut Parts) -> Layout {
 
 /// Builds one of the shotguns.
 pub fn shotgun(p: &mut Parts, weapon: WeaponId) -> Layout {
+    p.gun.marks.extend_from_slice(&[
+        Mark::Recess([0.4, 0.1], [2.6, 0.55]),
+        Mark::Groove([-2.4, -0.15], [3.4, -0.15]),
+        Mark::Screw([-1.6, 0.25], 0.15),
+        Mark::Screw([3.0, 0.2], 0.15),
+    ]);
     match weapon {
         WeaponId::Xm1014 => xm1014(p),
         WeaponId::Mag7 => mag7(p),
@@ -448,6 +463,19 @@ fn negev(p: &mut Parts) -> Layout {
 
 /// Builds one of the machine guns.
 pub fn lmg(p: &mut Parts, weapon: WeaponId) -> Layout {
+    p.gun.marks.extend_from_slice(&[
+        Mark::Groove([-2.6, 0.55], [4.4, 0.55]),
+        Mark::Recess([0.2, -0.05], [2.8, 0.35]),
+        Mark::Screw([-1.9, 0.1], 0.17),
+        Mark::Screw([3.6, 0.1], 0.17),
+        Mark::Cuts {
+            z: 5.2,
+            step: 0.55,
+            count: 6,
+            y: [-0.1, 0.4],
+            lean: 0.15,
+        },
+    ]);
     if weapon == WeaponId::Negev {
         negev(p)
     } else {

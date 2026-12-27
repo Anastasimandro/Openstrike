@@ -18,6 +18,8 @@
 
 use openstrike_core::weapons::WeaponId;
 
+use crate::renderer::viewmodel::paintmap::Mark;
+
 use super::parts::{
     front_sight, pins, pistol_grip, poly, rail, rings, scope, slab, trigger, wire_stock,
 };
@@ -146,6 +148,22 @@ fn ak47(p: &mut Parts) -> Layout {
     p.gun.tube(0.0, -0.05, 8.6, 14.0, 0.07, STEEL);
     banana(p);
     pistol_grip(&mut p.gun, WOOD);
+    p.gun.marks.extend_from_slice(&[
+        // Stamped receiver: the dimple over the magazine and its seams.
+        Mark::Recess([0.9, 0.2], [2.5, 0.46]),
+        Mark::Groove([-2.9, 0.62], [4.5, 0.62]),
+        Mark::Groove([-2.9, -0.22], [-0.6, -0.22]),
+        // Vent slot and grain line of the handguard.
+        Mark::Recess([5.6, 0.0], [7.8, 0.22]),
+        Mark::Groove([4.9, -0.28], [8.4, -0.16]),
+        Mark::Screw([8.1, 0.15], 0.12),
+        Mark::Screw([-3.4, -0.1], 0.12),
+    ]);
+    p.mag.marks.extend_from_slice(&[
+        Mark::Groove([1.75, -0.8], [2.6, -2.7]),
+        Mark::Groove([2.35, -0.8], [3.3, -2.8]),
+        Mark::Groove([2.75, -2.9], [4.1, -4.4]),
+    ]);
     poly(
         &mut p.gun,
         0.3,
@@ -224,6 +242,25 @@ fn m4_body(p: &mut Parts) {
         ],
         BLUED,
     );
+    p.gun.marks.extend_from_slice(&[
+        // Upper and lower receiver, dust cover and the magazine well.
+        Mark::Groove([-2.7, 0.12], [4.1, 0.12]),
+        Mark::Recess([-0.2, 0.3], [1.9, 0.68]),
+        Mark::Groove([1.35, -0.75], [3.2, -0.75]),
+        Mark::Groove([1.3, -0.1], [1.3, -0.8]),
+        Mark::Screw([0.95, -0.22], 0.16),
+        Mark::Cuts {
+            z: -5.9,
+            step: 0.28,
+            count: 4,
+            y: [-0.9, 0.3],
+            lean: 0.1,
+        },
+    ]);
+    p.mag.marks.extend_from_slice(&[
+        Mark::Groove([1.85, -1.1], [2.45, -4.3]),
+        Mark::Groove([2.5, -1.1], [3.1, -4.2]),
+    ]);
     // Forward assist, case deflector and takedown pins.
     p.gun
         .limb([0.45, 0.5, -1.5], [0.9, 0.55, -1.9], 0.16, 0.19, STEEL);

@@ -623,6 +623,68 @@ fn sampled_texture(
     Ok(texture)
 }
 
+/// `GL_LUMINANCE`, which the bindings of the core profile leave out.
+const LUMINANCE: u32 = 0x1909;
+
+/// Uploads one single-channel texture, linear and clamped at its edges.
+pub fn create_luminance_texture(width: u32, height: u32, texels: &[u8]) -> Result<u32, GlError> {
+    let width = i32::try_from(width).map_err(|_| GlError::ObjectCreate)?;
+    let height = i32::try_from(height).map_err(|_| GlError::ObjectCreate)?;
+    let expected = usize::try_from(width)
+        .ok()
+        .and_then(|w| usize::try_from(height).ok().map(|h| w * h));
+    if expected != Some(texels.len()) {
+        return Err(GlError::ObjectCreate);
+    }
+    let mut texture: u32 = 0;
+    // SAFETY: `texture` is a valid out-pointer for one `GLuint`.
+    unsafe { gl::GenTextures(1, ptr::from_mut(&mut texture)) };
+    if texture == 0 {
+        return Err(GlError::ObjectCreate);
+    }
+    LIVE_TEXTURES.fetch_add(1, Ordering::Relaxed);
+    bind_texture(0, texture);
+    // SAFETY: the texture is bound to unit 0; `texels` holds `width * height`
+    // bytes, checked above, and rows of one byte need no padding.
+    unsafe {
+        gl::PixelStorei(gl::UNPACK_ALIGNMENT, 1);
+        gl::TexParameteri(
+            gl::TEXTURE_2D,
+            gl::TEXTURE_MIN_FILTER,
+            gl::LINEAR.cast_signed(),
+        );
+        gl::TexParameteri(
+            gl::TEXTURE_2D,
+            gl::TEXTURE_MAG_FILTER,
+            gl::LINEAR.cast_signed(),
+        );
+        gl::TexParameteri(
+            gl::TEXTURE_2D,
+            gl::TEXTURE_WRAP_S,
+            gl::CLAMP_TO_EDGE.cast_signed(),
+        );
+        gl::TexParameteri(
+            gl::TEXTURE_2D,
+            gl::TEXTURE_WRAP_T,
+            gl::CLAMP_TO_EDGE.cast_signed(),
+        );
+        gl::TexImage2D(
+            gl::TEXTURE_2D,
+            0,
+            LUMINANCE.cast_signed(),
+            width,
+            height,
+            0,
+            LUMINANCE,
+            gl::UNSIGNED_BYTE,
+            texels.as_ptr().cast::<c_void>(),
+        );
+        gl::PixelStorei(gl::UNPACK_ALIGNMENT, 4);
+    }
+    check_error("create_luminance_texture");
+    Ok(texture)
+}
+
 /// Binds `texture` to a texture unit for the next draw.
 pub fn bind_texture(unit: u32, texture: u32) {
     // SAFETY: `GL_TEXTURE0 + unit` is a valid texture unit as long as the

@@ -146,6 +146,11 @@ filtering only if measurements on the 310M allow it (V-12).
 - Look and framing follow CS:S as a visual reference only; every model is our
   own and nothing from the original game is in the repo (`D-26`).
 
+- Since repo `0.0.76`: rounded bevels, a sky reflection on metal and, per
+  weapon, one 512×256 single-channel side map painted at load from its own
+  shapes (`paintmap.rs`): contact shadows, seams, lit edges, grooves, ports,
+  screws and serrations. About 4 MB of video memory for all weapons.
+
 ### Fields of view (repo `0.0.75`)
 
 - Both are player settings (Video tab), in degrees across a 4:3 screen as in

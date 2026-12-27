@@ -31,6 +31,7 @@ use openstrike_core::weapons::{weapon_data, WeaponCategory, WeaponId};
 
 use super::hands::Hand;
 use super::mesh::{Mesh, Paint};
+use super::paintmap::Mark;
 
 const fn paint(rgb: [f32; 3], kind: f32) -> Paint {
     Paint { rgb, kind }
@@ -39,15 +40,15 @@ const fn paint(rgb: [f32; 3], kind: f32) -> Paint {
 /// `tan(56/2) / tan(41.83/2)`.
 const DEPTH: f32 = 1.391;
 
-const STEEL: Paint = paint([0.125, 0.13, 0.137], 0.0);
-const BLUED: Paint = paint([0.062, 0.068, 0.08], 0.0);
+const STEEL: Paint = paint([0.19, 0.195, 0.2], 0.0);
+const BLUED: Paint = paint([0.095, 0.1, 0.112], 0.0);
 const CHROME: Paint = paint([0.40, 0.40, 0.41], 0.0);
 const WOOD: Paint = paint([0.36, 0.18, 0.07], 1.0);
-const POLYMER: Paint = paint([0.11, 0.11, 0.11], 3.0);
+const POLYMER: Paint = paint([0.13, 0.128, 0.122], 3.0);
 const OLIVE: Paint = paint([0.165, 0.185, 0.125], 3.0);
 const TAN: Paint = paint([0.38, 0.32, 0.22], 3.0);
 /// The dark grey-blue of most furniture in the reference games.
-const GUNMETAL: Paint = paint([0.12, 0.13, 0.15], 3.0);
+const GUNMETAL: Paint = paint([0.155, 0.165, 0.18], 3.0);
 const SHELL: Paint = paint([0.62, 0.08, 0.05], 3.0);
 const BRASS: Paint = paint([0.55, 0.40, 0.15], 0.0);
 const LENS: Paint = paint([0.035, 0.08, 0.12], 0.0);
@@ -108,46 +109,68 @@ pub struct Model {
 }
 
 fn knife(m: &mut Mesh) {
-    // Clip-point blade, fuller, guard and wrapped handle.
+    // Own field knife: drop point, a bright ground edge under a dark flat, a
+    // saw back, a lanyard ring and a ribbed handle.
     m.profile(
         0.0,
         0.11,
         &[
-            [0.7, -0.45],
-            [5.6, -0.55],
-            [7.0, 0.0],
-            [8.0, 0.95],
-            [5.9, 0.62],
-            [5.2, 0.75],
+            [0.7, -0.12],
+            [6.0, -0.2],
+            [7.9, 0.35],
+            [6.9, 0.7],
+            [5.6, 0.75],
             [0.7, 0.75],
         ],
         BLADE,
     );
-    m.chain(
-        &[
-            [0.0, -0.47, 0.8],
-            [0.0, -0.55, 5.6],
-            [0.0, 0.0, 7.0],
-            [0.0, 0.93, 7.98],
-        ],
-        0.05,
-        0.05,
-        CHROME,
-    );
     m.profile(
         0.0,
-        0.14,
-        &[[1.2, 0.28], [5.0, 0.28], [4.8, 0.48], [1.2, 0.48]],
-        STEEL,
+        0.07,
+        &[
+            [0.7, -0.55],
+            [5.5, -0.62],
+            [7.0, -0.25],
+            [7.9, 0.35],
+            [6.0, -0.2],
+            [0.7, -0.12],
+        ],
+        CHROME,
     );
+    for z in [1.4, 1.9, 2.4, 2.9, 3.4] {
+        m.profile(
+            0.0,
+            0.09,
+            &[[z, 0.74], [z + 0.45, 0.74], [z + 0.08, 0.99]],
+            BLADE,
+        );
+    }
+    m.marks.extend_from_slice(&[
+        Mark::Groove([1.1, 0.42], [5.4, 0.42]),
+        Mark::Screw([1.3, 0.15], 0.16),
+    ]);
     m.profile(
         0.0,
         0.3,
         &[[0.25, -0.85], [0.75, -0.85], [0.75, 1.0], [0.25, 1.0]],
-        BLUED,
+        STEEL,
     );
-    m.tube(0.0, 0.1, -2.6, 0.25, 0.42, POLYMER);
-    m.tube(0.0, 0.1, -3.0, -2.6, 0.5, BLUED);
+    m.tube(0.0, 0.1, -2.6, 0.25, 0.4, POLYMER);
+    for z in [-2.2, -1.65, -1.1, -0.55] {
+        m.tube(0.0, 0.1, z, z + 0.22, 0.46, OLIVE);
+    }
+    m.tube(0.0, 0.1, -3.0, -2.6, 0.5, STEEL);
+    m.chain(
+        &[
+            [0.0, -0.2, -3.0],
+            [0.0, -0.45, -3.45],
+            [0.0, 0.35, -3.45],
+            [0.0, 0.3, -3.0],
+        ],
+        0.07,
+        0.07,
+        STEEL,
+    );
 }
 
 /// A block of the bomb: `x` centre, half width, `z` and `y` spans.
