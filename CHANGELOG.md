@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## [0.0.77] — 2026-12-28
+- LAN lag compensation: the host judges a client shot against where that client saw the others (up to 250 ms back); guide 3.10.49.
+
 ## [0.0.76] — 2026-12-27
 - First-person weapons with more relief: rounded edges, reflecting metal and painted detail (shadows between parts, lit edges, grooves, ports, screws), made at load from our own shapes.
 - New knife: two-tone blade with saw back, ribbed handle and lanyard ring.
