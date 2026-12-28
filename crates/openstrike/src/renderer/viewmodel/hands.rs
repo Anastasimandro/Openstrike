@@ -30,30 +30,33 @@ use super::sdf::{Bone, Shape};
 
 /// Bare skin: the reference games hold their viewmodels with bare hands and
 /// bare forearms, and the shader gives this kind a warm shadow (`kind` `2.5`).
+/// Matched to their rendered arm, `R251 G208 B156`, which is lighter and
+/// far less saturated than a naive skin tone.
 const SKIN: Paint = Paint {
-    rgb: [0.63, 0.44, 0.34],
+    rgb: [0.72, 0.63, 0.46],
     kind: 2.5,
 };
 /// The shade across the knuckles and the creases between the phalanges.
 const KNUCKLE: Paint = Paint {
-    rgb: [0.55, 0.37, 0.28],
+    rgb: [0.63, 0.54, 0.39],
     kind: 2.5,
 };
 /// The black leather of the fingerless glove, from the knuckles down over
 /// the wrist and the lower forearm. The reference games' hands are gloved
-/// and their forearms bare, which reads far better than a bare hand.
+/// and their forearms bare, which reads far better than a bare hand. Light
+/// enough that the creases and the form survive the near-black.
 const GLOVE: Paint = Paint {
-    rgb: [0.055, 0.055, 0.060],
+    rgb: [0.078, 0.078, 0.085],
     kind: 1.0,
 };
-/// The knuckles and seams of that glove, standing proud of the leather.
+/// The knuckles, seams and straps of that glove, standing proud of it.
 const GLOVE_SEAM: Paint = Paint {
-    rgb: [0.105, 0.105, 0.115],
+    rgb: [0.135, 0.135, 0.148],
     kind: 1.0,
 };
 /// The turned edge where the glove ends on the forearm.
 const CUFF: Paint = Paint {
-    rgb: [0.115, 0.115, 0.125],
+    rgb: [0.145, 0.145, 0.158],
     kind: 1.0,
 };
 
@@ -189,7 +192,14 @@ fn arm(mesh: &mut Mesh, wrist: V3, elbow: V3, shoulder: V3) {
             (along(0.44), 0.93),
         ],
         GLOVE,
-        0.05,
+        0.085,
+    );
+    // A strap across the wrist, standing proud of the leather under it, so
+    // the glove reads as something made rather than painted on.
+    mesh.sweep(
+        &[(along(0.10), 0.745), (along(0.17), 0.795)],
+        GLOVE_SEAM,
+        0.02,
     );
     // Its turned cuff, standing proud of the bare skin it ends.
     mesh.sweep(&[(along(0.41), 0.97), (along(0.52), 0.98)], CUFF, 0.02);
