@@ -80,10 +80,12 @@ const AK_LAYOUT: Layout = Layout {
 
 fn ak47(p: &mut Parts) -> Layout {
     slab(&mut p.gun, 0.5, [-3.0, 4.6], [-0.45, 0.72], STEEL);
-    // Rounded dust cover with its stamped ribs and the rear latch.
-    p.gun.tube(0.0, 0.7, -2.6, 3.0, 0.49, STEEL);
+    // Rounded dust cover with its stamped ribs and the rear latch. Its crown
+    // sits low: the reference's cover is a shallow shell over the receiver,
+    // not a pipe laid on it.
+    p.gun.tube(0.0, 0.58, -2.6, 3.0, 0.49, STEEL);
     for z in [-1.9, 1.9] {
-        p.gun.tube(0.0, 0.7, z, z + 0.14, 0.52, STEEL);
+        p.gun.tube(0.0, 0.58, z, z + 0.14, 0.52, STEEL);
     }
     slab(&mut p.gun, 0.24, [-2.9, -2.5], [0.75, 1.18], BLUED);
     for y in [0.86, 0.98, 1.1] {
@@ -196,7 +198,9 @@ fn ak47(p: &mut Parts) -> Layout {
     );
     // Steel butt plate over the end of the stock.
     slab(&mut p.gun, 0.33, [-7.9, -7.78], [-1.65, -0.4], STEEL);
-    slab(&mut p.gun, 0.44, [-3.25, -2.95], [-0.7, 0.9], STEEL);
+    // Dark band where the stock meets the receiver; in steel it read as a
+    // bright plate bolted to the side of the gun.
+    slab(&mut p.gun, 0.44, [-3.25, -2.95], [-0.7, 0.9], BLUED);
     trigger(&mut p.gun);
     ak_handle(p);
     AK_LAYOUT

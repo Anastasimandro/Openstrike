@@ -43,7 +43,10 @@ const DEPTH: f32 = 1.391;
 const STEEL: Paint = paint([0.19, 0.195, 0.2], 0.0);
 const BLUED: Paint = paint([0.095, 0.1, 0.112], 0.0);
 const CHROME: Paint = paint([0.40, 0.40, 0.41], 0.0);
-const WOOD: Paint = paint([0.36, 0.18, 0.07], 1.0);
+/// The laminate wood of the furniture, matched to the reference games'
+/// rendered value (their wood reads `R118 G70 B38` on screen, ours read
+/// `R153 G86 B51` at this base, so it comes down by about a fifth).
+const WOOD: Paint = paint([0.28, 0.145, 0.052], 1.0);
 const POLYMER: Paint = paint([0.13, 0.128, 0.122], 3.0);
 const OLIVE: Paint = paint([0.165, 0.185, 0.125], 3.0);
 const TAN: Paint = paint([0.38, 0.32, 0.22], 3.0);
