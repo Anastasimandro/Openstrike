@@ -54,6 +54,8 @@ const FLASH_TICKS: u8 = 3;
 const TRACER_TICKS: u8 = 5;
 /// Ticks of the knife swing and of the recoil recovery.
 const KICK_TICKS: u8 = 9;
+/// Ticks the viewmodel stays down after the player lands from a jump.
+const LAND_TICKS: u8 = 20;
 /// Where the reference games hold the weapon: the whole view shifted right and
 /// down, in clip units of a 4:3 screen. Wider screens keep the same distance
 /// in pixels per screen height.
@@ -494,6 +496,10 @@ pub struct ViewModel {
     /// Ticks left of the running reload, and its length.
     reload_left: u32,
     reload_total: u32,
+    /// Ticks left of the dip the viewmodel takes when the player lands.
+    dip: u8,
+    /// Whether the player was in the air at the previous tick.
+    airborne: bool,
     /// Walk cycle in degrees and how strong it is.
     phase: f32,
     sway: f32,
@@ -523,14 +529,16 @@ impl ViewModel {
     }
 
     /// Advances one 64 Hz tick. `reload_left` is the ticks left of a running
-    /// reload (`0` for none), `speed` the horizontal speed of the player and
-    /// `look` its yaw and pitch in degrees.
+    /// reload (`0` for none), `speed` the horizontal speed of the player,
+    /// `look` its yaw and pitch in degrees, and `airborne` whether it has left
+    /// the ground.
     pub fn tick(
         &mut self,
         weapon: Option<WeaponId>,
         reload_left: u32,
         speed: f32,
         look: (f32, f32),
+        airborne: bool,
     ) {
         if weapon != self.weapon {
             self.weapon = weapon;
@@ -541,6 +549,12 @@ impl ViewModel {
             self.tracer = 0;
             self.reload_total = 0;
         }
+        // Touching down after a jump drops the viewmodel and springs it back.
+        if self.airborne && !airborne {
+            self.dip = LAND_TICKS;
+        }
+        self.airborne = airborne;
+        self.dip = self.dip.saturating_sub(1);
         self.age = self.age.saturating_add(1);
         self.since_shot = self.since_shot.saturating_add(1);
         self.kick = self.kick.saturating_sub(1);
@@ -779,6 +793,14 @@ impl ViewModel {
             }
         }
 
+        // Landing: the viewmodel falls with the player, noses down with the
+        // jolt and eases back up.
+        let land = f32::from(self.dip) / f32::from(LAND_TICKS);
+        let drop = land * land;
+        position[1] -= 1.8 * drop;
+        pitch -= 9.0 * drop;
+        roll += 3.0 * drop;
+
         let base = placement(position, pitch, yaw, roll);
         let mut scene = Scene {
             items: [(GUN, base); MAX_ITEMS],
@@ -968,7 +990,7 @@ mod tests {
     fn held(weapon: WeaponId) -> ViewModel {
         let mut view = ViewModel::default();
         for _ in 0..90 {
-            view.tick(Some(weapon), 0, 0.0, STILL);
+            view.tick(Some(weapon), 0, 0.0, STILL, false);
         }
         view
     }
@@ -1005,7 +1027,7 @@ mod tests {
         let mut view = held(weapon);
         let rest = place(&view, weapon, MAG);
         for left in (44..=100).rev() {
-            view.tick(Some(weapon), left, 0.0, STILL);
+            view.tick(Some(weapon), left, 0.0, STILL, false);
         }
         let (gun, mag) = (place(&view, weapon, GUN), place(&view, weapon, MAG));
         let (gun, mag) = (gun.expect("gun"), mag.expect("magazine"));
@@ -1014,7 +1036,7 @@ mod tests {
             "the magazine is well below the gun"
         );
         for left in (0..44).rev() {
-            view.tick(Some(weapon), left, 0.0, STILL);
+            view.tick(Some(weapon), left, 0.0, STILL, false);
         }
         let after = place(&view, weapon, MAG).expect("magazine");
         assert!((after[13] - rest.expect("magazine")[13]).abs() < 0.1);
@@ -1062,7 +1084,7 @@ mod tests {
                 } else {
                     0
                 };
-                view.tick(Some(weapon), reload, 250.0, (0.0, 0.0));
+                view.tick(Some(weapon), reload, 250.0, (0.0, 0.0), false);
                 if tick == 300 {
                     view.shoot();
                 }
@@ -1097,14 +1119,14 @@ mod tests {
         let mut view = held(weapon);
         let rest = view.poses(weapon);
         view.shoot();
-        view.tick(Some(weapon), 0, 0.0, STILL);
-        view.tick(Some(weapon), 0, 0.0, STILL);
+        view.tick(Some(weapon), 0, 0.0, STILL, false);
+        view.tick(Some(weapon), 0, 0.0, STILL, false);
         assert!(
             view.poses(weapon)[0][3] > rest[0][3] + 10.0,
             "trigger pulled"
         );
         for left in (90..=100).rev() {
-            view.tick(Some(weapon), left, 0.0, STILL);
+            view.tick(Some(weapon), left, 0.0, STILL, false);
         }
         assert!(view.poses(weapon)[1][0] < rest[1][0] - 20.0, "hand opened");
     }
@@ -1112,10 +1134,30 @@ mod tests {
     #[test]
     fn drawing_starts_below_and_ends_at_rest() {
         let mut view = ViewModel::default();
-        view.tick(Some(WeaponId::Glock), 0, 0.0, STILL);
+        view.tick(Some(WeaponId::Glock), 0, 0.0, STILL, false);
         let start = place(&view, WeaponId::Glock, GUN).expect("gun")[13];
         let rest = place(&held(WeaponId::Glock), WeaponId::Glock, GUN).expect("gun")[13];
         assert!(start < rest - 3.0);
+    }
+
+    #[test]
+    fn landing_drops_the_viewmodel_and_it_settles_back() {
+        let weapon = WeaponId::Ak47;
+        let mut view = held(weapon);
+        let rest = place(&view, weapon, GUN).expect("gun")[13];
+        // One tick in the air, then the floor takes the weight.
+        view.tick(Some(weapon), 0, 0.0, STILL, true);
+        view.tick(Some(weapon), 0, 0.0, STILL, false);
+        let down = place(&view, weapon, GUN).expect("gun");
+        assert!(down[13] < rest - 1.0, "{down:?} vs {rest}");
+        // `-sin(pitch)` is the second entry of the third column: the muzzle
+        // noses down with the jolt instead of staying level.
+        assert!(down[9] > 0.05, "{down:?} did not nose down");
+        for _ in 0..LAND_TICKS {
+            view.tick(Some(weapon), 0, 0.0, STILL, false);
+        }
+        let settled = place(&view, weapon, GUN).expect("gun")[13];
+        assert!((settled - rest).abs() < 0.15, "{settled} vs {rest}");
     }
 
     #[test]
@@ -1123,7 +1165,7 @@ mod tests {
         for (weapon, fires) in [(WeaponId::Ak47, true), (WeaponId::Knife, false)] {
             let mut view = held(weapon);
             view.shoot();
-            view.tick(Some(weapon), 0, 0.0, STILL);
+            view.tick(Some(weapon), 0, 0.0, STILL, false);
             assert_eq!(view.flash > 0, fires);
             assert_eq!(place(&view, weapon, CASING).is_some(), fires);
         }

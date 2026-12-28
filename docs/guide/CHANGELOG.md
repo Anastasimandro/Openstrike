@@ -2,6 +2,9 @@
 
 Format: `## [version] — date` and one bullet per change. The top entry must equal
 the content of `VERSION` (`10_VERSIONES.md` §7).
+## [3.10.50] — 2026-12-28
+- `sistemas/01`: bare first-person hands with a jacket sleeve and the landing dip (repo `0.0.78`).
+
 ## [3.10.49] — 2026-12-28
 - Lag compensation (repo `0.0.77`): `shot::PositionTrail` and `rewind_ticks`; replaces D-25 (F-04 done).
 

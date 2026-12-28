@@ -783,7 +783,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     if let Some(kill) = host.take_local_hit() {
                         hud_state.hit_marker.mark(kill);
                     }
-                    let speed = host.local_player().as_ref().map_or(0.0, horizontal_speed);
+                    let player = host.local_player();
+                    let speed = player.as_ref().map_or(0.0, horizontal_speed);
+                    let airborne = player.as_ref().is_some_and(|p| !p.on_ground);
                     hud_state.tick(speed, input.fire_held);
                     if let Some(hands) = host.local_inventory() {
                         view_model.tick(
@@ -791,6 +793,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             hands.reload_ticks_left(),
                             speed,
                             (look.yaw, look.pitch),
+                            airborne,
                         );
                     }
                 }
@@ -821,7 +824,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     client.tick(&simulation.map, &simulation.broadphase, TICK_US, sample);
                     input.clear_jump_edge();
                     client.write_local_hud(&mut hud_state);
-                    let speed = horizontal_speed(&client.local_player());
+                    let player = client.local_player();
+                    let speed = horizontal_speed(&player);
+                    let airborne = !player.on_ground;
                     hud_state.tick(speed, input.fire_held);
                     let hands = client.local_inventory();
                     view_model.tick(
@@ -829,6 +834,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         hands.reload_ticks_left(),
                         speed,
                         (look.yaw, look.pitch),
+                        airborne,
                     );
                 }
             } else {
@@ -903,6 +909,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         inventory.reload_ticks_left(),
                         simulation.horizontal_speed(),
                         (look.yaw, look.pitch),
+                        !simulation.player.on_ground,
                     );
                 }
             }

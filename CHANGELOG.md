@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [0.0.78] — 2026-12-28
+- First-person hands: bare skin from the fingertips to a turned cuff with a jacket sleeve over the forearm and shaded knuckles (our own shapes); guide 3.10.50.
+- Landing dip: touching down from a jump drops the viewmodel, noses it down and springs it back.
+
 ## [0.0.77] — 2026-12-28
 - LAN lag compensation: the host judges a client shot against where that client saw the others (up to 250 ms back); guide 3.10.49.
 

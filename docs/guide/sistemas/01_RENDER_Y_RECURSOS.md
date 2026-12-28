@@ -151,6 +151,10 @@ filtering only if measurements on the 310M allow it (V-12).
   shapes (`paintmap.rs`): contact shadows, seams, lit edges, grooves, ports,
   screws and serrations. About 4 MB of video memory for all weapons.
 
+- Since repo `0.0.78`: bare hands — skin from the fingertips to a turned cuff,
+  shaded knuckles, jacket sleeve over the forearm — and the landing dip: a
+  jump's touchdown drops the viewmodel, noses it down and springs it back.
+
 ### Fields of view (repo `0.0.75`)
 
 - Both are player settings (Video tab), in degrees across a 4:3 screen as in
