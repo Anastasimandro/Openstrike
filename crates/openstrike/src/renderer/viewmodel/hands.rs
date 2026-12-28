@@ -173,25 +173,40 @@ fn digit(joints: [V3; 4], r: f32, swell: f32) -> Vec<Bone> {
 }
 
 /// The glove over the wrist, its turned cuff, and the bare forearm above.
+///
+/// The profile follows the arm rather than tapering as a cone: pinched where
+/// the hand ends, swelling to a cuff across the forearm, then the bare arm
+/// with its belly under the cuff and a pinch at the elbow.
 fn arm(mesh: &mut Mesh, wrist: V3, elbow: V3, shoulder: V3) {
     let along = |t: f32| -> V3 { core::array::from_fn(|i| wrist[i] + (elbow[i] - wrist[i]) * t) };
-    // The glove, over the wrist and the lower forearm.
-    mesh.sweep(&[(along(-0.12), 0.6), (along(0.3), 0.72)], GLOVE, 0.0);
-    // Its turned cuff, standing proud of the bare skin it ends.
-    mesh.sweep(&[(along(0.26), 0.77), (along(0.4), 0.78)], CUFF, 0.012);
-    let far = core::array::from_fn(|i| f32::midpoint(elbow[i], shoulder[i]));
-    // Bare forearm from under the cuff, loose, and off the edge of the screen.
+    // The gauntlet: narrow over the wrist, widening to its cuff, creased
+    // like leather rather than swept as a pipe.
     mesh.sweep(
         &[
-            (along(0.37), 0.72),
-            (along(0.6), 0.86),
-            (elbow, 1.0),
-            (far, 1.12),
-            (shoulder, 1.2),
+            (along(-0.16), 0.56),
+            (along(0.06), 0.70),
+            (along(0.28), 0.86),
+            (along(0.44), 0.93),
+        ],
+        GLOVE,
+        0.05,
+    );
+    // Its turned cuff, standing proud of the bare skin it ends.
+    mesh.sweep(&[(along(0.41), 0.97), (along(0.52), 0.98)], CUFF, 0.02);
+    let far = core::array::from_fn(|i| f32::midpoint(elbow[i], shoulder[i]));
+    // Bare forearm: the swell under the cuff, a pinch at the elbow, then the
+    // upper arm and off the edge of the screen.
+    mesh.sweep(
+        &[
+            (along(0.49), 0.92),
+            (along(0.72), 1.06),
+            (elbow, 1.02),
+            (far, 1.16),
+            (shoulder, 1.28),
             (beyond(elbow, shoulder), END_RADIUS),
         ],
         SKIN,
-        0.0,
+        0.014,
     );
 }
 
