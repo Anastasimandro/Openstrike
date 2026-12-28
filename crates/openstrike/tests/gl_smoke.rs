@@ -57,11 +57,14 @@ use openstrike::renderer::{
     radar::{self, KillFeedLayout, RadarLayout},
     text,
     textures::{FALLBACK_INDEX, FALLBACK_SIZE},
+    viewmodel::ViewModel,
     Camera, Renderer, DRAW_CALL_BUDGET, TEST_ROOM_DRAW_CALL_BUDGET,
 };
 use openstrike_core::hud_state::{HudState, HUD_FLASH_TICKS};
 use openstrike_core::map::Map;
 use openstrike_core::math::Vec3;
+use openstrike_core::settings::DEFAULT_WEAPON_FOV;
+use openstrike_core::weapons::WeaponId;
 
 #[global_allocator]
 static ALLOCATOR: counting_alloc::CountingAlloc = counting_alloc::CountingAlloc;
@@ -444,6 +447,39 @@ fn the_test_room_draws_without_leaks_or_allocations() {
         "steady placeholder fallback frames made {allocations} heap allocation(s)"
     );
     drop(md2_renderer);
+
+    // ---- 7a-0: viewmodel ---------------------------------------------------
+    // The weapon of the build report: the AK-47 with its hands, drawn over the
+    // map through the lens the game gives it. The screenshot below is what the
+    // player sees, so a model change is visible in the CI artifact.
+    let before_weapon = gl::read_rgba_pixels(width, height).expect("readback before the viewmodel");
+    let mut view_model = ViewModel::default();
+    view_model
+        .load()
+        .expect("the viewmodel must upload every weapon and hand");
+    view_model.set_fov(DEFAULT_WEAPON_FOV);
+    for _ in 0..120 {
+        view_model.tick(Some(WeaponId::Ak47), 0, 0.0, (0.0, 0.0), false);
+    }
+    view_model.draw(&mut renderer);
+    let with_weapon = gl::read_rgba_pixels(width, height).expect("readback after the viewmodel");
+    let painted = changed_pixels(
+        &before_weapon,
+        &with_weapon,
+        width,
+        height,
+        0,
+        0,
+        width,
+        height,
+    );
+    let area = usize::try_from(width).unwrap_or(0) * usize::try_from(height).unwrap_or(0);
+    eprintln!("gl-smoke: the viewmodel changed {painted} of {area} pixel(s)");
+    assert!(
+        painted > area / 20,
+        "the viewmodel painted {painted} of {area} pixel(s)"
+    );
+    drop(view_model);
 
     // ---- 7a-1: TTF text ---------------------------------------------------
     let line = "OpenStrike 0123";

@@ -103,10 +103,25 @@ fn ak47(p: &mut Parts) -> Layout {
         STEEL,
     );
     slab(&mut p.gun, 0.12, [3.1, 3.35], [1.45, 1.68], BLUED);
-    // Magazine well lines, selector and pins.
+    // Magazine well lines, the selector lever on the side the player sees,
+    // and the pins of the receiver.
     slab(&mut p.gun, 0.52, [-0.4, 3.6], [0.1, 0.17], BLUED);
+    p.gun.profile(
+        -0.53,
+        0.045,
+        &[
+            [-2.6, 0.62],
+            [-0.4, 0.26],
+            [-0.15, 0.2],
+            [-0.1, -0.05],
+            [-0.45, -0.1],
+            [-0.6, 0.02],
+            [-2.55, 0.38],
+        ],
+        BLUED,
+    );
     p.gun
-        .chain(&[[0.56, 0.3, -1.6], [0.58, -0.1, 0.6]], 0.08, 0.1, BLUED);
+        .limb([-0.63, 0.5, -2.5], [-0.56, 0.5, -2.5], 0.09, 0.1, STEEL);
     pins(
         &mut p.gun,
         0.5,
@@ -117,12 +132,12 @@ fn ak47(p: &mut Parts) -> Layout {
         &mut p.gun,
         0.56,
         &[
-            [4.7, -0.55],
+            [4.5, -0.55],
             [6.0, -0.68],
             [7.2, -0.45],
             [8.6, -0.35],
             [8.6, 0.45],
-            [4.7, 0.5],
+            [4.5, 0.5],
         ],
         WOOD,
     );
@@ -168,16 +183,20 @@ fn ak47(p: &mut Parts) -> Layout {
         &mut p.gun,
         0.3,
         &[
-            [-3.0, 0.55],
-            [-3.0, -0.35],
-            [-3.7, -0.55],
-            [-5.3, -1.45],
-            [-5.55, -0.35],
-            [-4.2, 0.3],
+            [-3.0, 0.6],
+            [-3.0, -0.5],
+            [-4.4, -1.0],
+            [-7.0, -1.8],
+            [-7.8, -1.7],
+            [-7.8, -0.35],
+            [-6.9, 0.0],
+            [-4.6, 0.45],
         ],
         WOOD,
     );
-    slab(&mut p.gun, 0.44, [-3.25, -2.95], [-0.45, 0.7], STEEL);
+    // Steel butt plate over the end of the stock.
+    slab(&mut p.gun, 0.33, [-7.9, -7.78], [-1.65, -0.4], STEEL);
+    slab(&mut p.gun, 0.44, [-3.25, -2.95], [-0.7, 0.9], STEEL);
     trigger(&mut p.gun);
     ak_handle(p);
     AK_LAYOUT
