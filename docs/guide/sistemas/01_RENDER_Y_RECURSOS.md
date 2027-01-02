@@ -127,9 +127,13 @@ filtering only if measurements on the 310M allow it (V-12).
 
 - `renderer/viewmodel` (repo `0.0.72`): own models (`D-26`) generated in code at
   load from side profiles and tubes, in one static buffer shared by all weapons.
-- Hands (repo `0.0.73`): tapered bones meshed once with surface nets (`sdf.rs`,
-  `hands.rs`), digits kept apart, ambient occlusion baked into vertex colours.
-  Five hand meshes serve every weapon.
+- Hands (repo `0.0.80`, replaces the surface nets of `0.0.73`): one closed cage
+  of quads per hand (`handcage.rs`), rounded by one Catmull-Clark step at load;
+  the game draws the cage laid onto that shape, about 2,000 triangles a hand. A
+  painted atlas (`handpaint.rs`) gives glove, seams, skin and nails. Finger, palm
+  and thumb sizes are measured on the reference (`handdims.rs`); weapon widths and
+  heights too (`weapondims.rs`). Only measurements: no mesh or texture of the
+  reference. Five hand meshes serve every weapon.
 - Finger skinning (repo `0.0.74`, `anim.rs`): each hand has a root and three
   bones per digit; vertices blend two of them in the vertex shader. Poses are
   one curl angle per digit, so a frame sends 16 matrices per hand.

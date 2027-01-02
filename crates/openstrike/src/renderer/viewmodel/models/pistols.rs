@@ -23,7 +23,7 @@ use crate::renderer::viewmodel::paintmap::Mark;
 
 use crate::renderer::viewmodel::mesh::Paint;
 
-use super::parts::{pins, poly, rings, slab, trigger};
+use super::parts::{pins, poly, rings, slab};
 use super::{Layout, Parts, BLUED, BRASS, CHROME, GUNMETAL, ORANGE, POLYMER, STEEL};
 
 /// Grip frame shared by all of them: the hand is built around it.
@@ -34,28 +34,38 @@ const SILVER: Paint = Paint {
 };
 
 fn frame(p: &mut Parts, front: f32, paint: Paint) {
+    // Dust cover, squared off under the muzzle end.
     poly(
         &mut p.gun,
         0.42,
         &[
             [-1.6, -0.45],
-            [front - 0.9, -0.45],
-            [front - 0.4, -0.15],
-            [front - 0.4, 0.15],
+            [front - 0.3, -0.45],
+            [front - 0.15, -0.25],
+            [front - 0.15, 0.15],
             [-1.6, 0.15],
         ],
         paint,
     );
+    // Grip with the beavertail over the hand and the curved back strap.
     poly(
         &mut p.gun,
         0.41,
         &[
-            [-1.7, -0.4],
-            [-0.2, -0.4],
-            [-0.75, -1.7],
-            [-1.1, -3.1],
-            [-2.55, -2.9],
-            [-1.9, -1.2],
+            [-0.05, -0.4],
+            [-0.2, -1.15],
+            [-0.42, -1.45],
+            [-0.8, -2.7],
+            [-0.98, -3.15],
+            [-2.6, -2.95],
+            [-2.32, -2.1],
+            [-1.95, -1.25],
+            [-1.75, -0.75],
+            [-1.9, -0.5],
+            [-2.32, -0.36],
+            [-2.35, -0.2],
+            [-1.6, 0.15],
+            [-1.5, -0.4],
         ],
         paint,
     );
@@ -63,11 +73,45 @@ fn frame(p: &mut Parts, front: f32, paint: Paint) {
     poly(
         &mut p.gun,
         0.45,
-        &[[-1.55, -0.9], [-0.75, -0.9], [-1.45, -2.75], [-2.2, -2.65]],
+        &[[-1.5, -0.85], [-0.62, -0.95], [-1.25, -2.8], [-2.25, -2.65]],
         POLYMER,
     );
     pins(&mut p.gun, 0.42, &[[-0.6, -0.2], [1.4, -0.2]]);
-    trigger(&mut p.gun);
+    // The rounded trigger guard and the curved blade.
+    poly(
+        &mut p.gun,
+        0.14,
+        &[
+            [1.72, -0.4],
+            [1.56, -0.65],
+            [1.42, -1.18],
+            [1.22, -1.31],
+            [0.45, -1.33],
+            [-0.2, -1.24],
+            [-0.45, -1.02],
+            [-0.05, -1.03],
+            [0.12, -1.15],
+            [1.18, -1.16],
+            [1.29, -1.02],
+            [1.4, -0.62],
+            [1.38, -0.4],
+        ],
+        paint,
+    );
+    poly(
+        &mut p.gun,
+        0.09,
+        &[
+            [0.36, -0.4],
+            [0.24, -0.7],
+            [0.3, -0.92],
+            [0.48, -1.04],
+            [0.16, -0.98],
+            [-0.02, -0.72],
+            [0.05, -0.4],
+        ],
+        STEEL,
+    );
 }
 
 /// Magazine in the grip with its floor plate.
@@ -139,15 +183,17 @@ fn slide_details(p: &mut Parts, half: f32, top: f32, front: f32) {
         ],
         STEEL,
     );
-    for x in [-0.25, 0.25] {
+    // One low rear sight block with its notch.
+    slab(&mut p.bolt, 0.34, [-1.36, -0.82], [top, top + 0.12], BLUED);
+    for x in [-0.21, 0.21] {
         p.bolt.profile(
             x,
-            0.09,
+            0.13,
             &[
-                [-1.3, top],
-                [-0.8, top],
-                [-0.9, top + 0.27],
-                [-1.3, top + 0.27],
+                [-1.34, top + 0.1],
+                [-0.86, top + 0.1],
+                [-0.98, top + 0.27],
+                [-1.34, top + 0.27],
             ],
             BLUED,
         );
@@ -187,35 +233,33 @@ fn glock(p: &mut Parts) -> Layout {
         &[[0.7, 0.72], [2.0, 0.72], [2.0, 1.1], [0.7, 1.1]],
         CHROME,
     );
-    // Squared guard front and the accessory groove under the dust cover.
-    slab(&mut p.gun, 0.12, [0.95, 1.3], [-1.4, -0.4], POLYMER);
-    slab(&mut p.gun, 0.46, [1.7, 3.4], [-0.3, -0.12], BLUED);
+    // The accessory groove under the dust cover.
+    slab(&mut p.gun, 0.46, [2.0, 3.6], [-0.3, -0.12], BLUED);
     barrel(p, 0.62, [4.2, 4.55], 0.23);
     grip_magazine(p, 0.0);
     layout(4.55, 0.62)
 }
 
 fn usp(p: &mut Parts) -> Layout {
-    frame(p, 4.4, POLYMER);
+    frame(p, 3.65, POLYMER);
     poly(
         &mut p.bolt,
-        0.48,
+        0.42,
         &[
-            [-1.5, 0.15],
-            [4.3, 0.15],
-            [4.3, 0.75],
-            [3.9, 1.18],
-            [-1.5, 1.18],
+            [-1.75, 0.15],
+            [3.6, 0.15],
+            [3.6, 0.8],
+            [3.3, 1.18],
+            [-1.6, 1.18],
         ],
         SILVER,
     );
-    slide_details(p, 0.48, 1.18, 4.3);
-    // Exposed hammer and the long suppressor.
+    slide_details(p, 0.42, 1.18, 3.6);
+    // Exposed hammer and the long, smooth suppressor.
     p.gun
-        .chain(&[[0.0, 0.25, -1.5], [0.0, 0.62, -1.68]], 0.11, 0.08, STEEL);
-    p.gun.tube(0.0, 0.62, 4.2, 4.8, 0.24, STEEL);
-    p.gun.tube(0.0, 0.62, 4.8, 9.0, 0.52, BLUED);
-    rings(&mut p.gun, 0.62, [4.9, 5.6], 0.3, 0.55, STEEL);
+        .chain(&[[0.0, 0.25, -1.7], [0.0, 0.85, -2.05]], 0.13, 0.09, STEEL);
+    p.gun.tube(0.0, 0.62, 3.5, 4.1, 0.22, STEEL);
+    p.gun.tube(0.0, 0.62, 4.05, 9.0, 0.48, BLUED);
     p.gun.tube(0.0, 0.62, 8.98, 9.04, 0.2, STEEL);
     grip_magazine(p, 0.0);
     layout(9.0, 0.62)
@@ -318,7 +362,6 @@ fn deagle(p: &mut Parts) -> Layout {
         &[[3.0, 0.8], [5.6, 0.8], [5.3, 1.42], [3.0, 1.42]],
         SILVER,
     );
-    rings(&mut p.gun, 1.38, [3.2, 4.9], 0.4, 0.14, STEEL);
     slide_details(p, 0.52, 1.42, 3.0);
     slab(&mut p.gun, 0.07, [5.0, 5.4], [1.4, 1.75], BLUED);
     p.gun

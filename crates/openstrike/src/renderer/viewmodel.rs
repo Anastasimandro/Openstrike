@@ -28,13 +28,16 @@
 #![allow(clippy::many_single_char_names)]
 
 pub mod anim;
+pub mod handcage;
+pub mod handdims;
+pub mod handpaint;
 pub mod hands;
 pub mod mesh;
 pub mod models;
 pub mod pack;
 pub mod paintmap;
-pub mod sdf;
 pub mod texture;
+pub mod weapondims;
 
 use openstrike_core::math::{cos_deg, sin_deg};
 use openstrike_core::settings::{MAX_WEAPON_FOV, MIN_WEAPON_FOV};
@@ -59,7 +62,7 @@ const LAND_TICKS: u8 = 20;
 /// Where the reference games hold the weapon: the whole view shifted right and
 /// down, in clip units of a 4:3 screen. Wider screens keep the same distance
 /// in pixels per screen height.
-const LENS_SHIFT: [f32; 2] = [0.24, -0.20];
+const LENS_SHIFT: [f32; 2] = [0.20, -0.06];
 
 const VERTEX_SOURCE: &str = "#version 120
 uniform mat4 u_proj;
@@ -68,7 +71,8 @@ uniform mat4 u_bones[16];
 attribute vec3 a_pos;
 attribute vec3 a_normal;
 attribute vec4 a_paint;
-attribute vec2 a_skin;
+attribute vec4 a_skin;
+varying vec2 v_uv;
 uniform float u_step;
 varying vec3 v_normal;
 varying vec3 v_local;
@@ -89,6 +93,7 @@ void main() {
     vec3 bent = mat3(skin[0].xyz, skin[1].xyz, skin[2].xyz) * a_normal;
     v_normal = mat3(u_model[0].xyz, u_model[1].xyz, u_model[2].xyz) * bent;
     v_paint = vec4(a_paint.rgb, a_paint.a * 4.0);
+    v_uv = a_skin.zw / 256.0;
     gl_Position = u_proj * eye;
 }
 ";
@@ -99,6 +104,8 @@ const FRAGMENT_SOURCE: &str = "#version 120
 uniform sampler2D u_detail;
 uniform sampler2D u_paint;
 uniform float u_painted;
+uniform float u_hand;
+varying vec2 v_uv;
 varying vec3 v_normal;
 varying vec3 v_local;
 varying vec3 v_face;
@@ -117,16 +124,26 @@ void main() {
     float power = 10.0;
     if (kind < 0.5) {
         base *= 0.62 + 0.76 * d.r;
-        base += d.g * 0.22;
-        gloss = 0.25 + 0.7 * d.r;
+        base += d.g * 0.07;
+        // Finish chipped to bare steel in ragged, scattered patches.
+        vec4 patch = texture2D(u_detail, uv * 0.13 + 0.37);
+        float chip = smoothstep(0.64, 0.72, patch.r) * smoothstep(0.50, 0.70, d.a)
+            * step(v_paint.b, v_paint.r * 1.5);
+        base = mix(base, vec3(0.24, 0.24, 0.23), chip * 0.4);
+        gloss = 0.16 + 0.4 * d.r;
         power = 34.0;
     } else if (kind < 1.5) {
-        base *= (0.72 + 0.48 * d.b) * (0.8 + 0.4 * d.r);
-        gloss = 0.3;
+        // Tight dark grain and open pores under a worn varnish.
+        float grain = texture2D(u_detail, uv * vec2(0.19, 0.62)).b;
+        float fleck = texture2D(u_detail, uv * vec2(0.45, 1.3)).a;
+        base *= (0.48 + 0.95 * grain) * (0.82 + 0.36 * d.r) * (0.72 + 0.56 * fleck);
+        gloss = 0.22;
         power = 22.0;
     } else if (kind < 2.25) {
         base *= (0.7 + 0.6 * d.r) * (0.78 + 0.44 * d.a);
-        base += d.g * 0.06;
+        base += d.g * 0.09;
+        gloss = 0.2;
+        power = 12.0;
     } else if (kind < 2.75) {
         vec4 wide = texture2D(u_detail, uv * 0.09);
         base *= 0.86 + 0.28 * wide.r;
@@ -136,6 +153,13 @@ void main() {
     } else if (kind < 3.5) {
         base *= 0.85 + 0.3 * d.a;
         gloss = 0.14;
+    }
+    // The hands wear their own painted atlas, bound where guns keep their map.
+    if (u_hand > 0.5) {
+        vec4 t = texture2D(u_paint, v_uv);
+        base = t.rgb * v_paint.rgb;
+        gloss = t.a * 0.6;
+        power = 16.0;
     }
     // The painted side of the weapon: shadows, seams, lit edges and cuts.
     float side = u_painted * clamp((f.x - 0.35) * 2.5, 0.0, 1.0);
@@ -155,11 +179,11 @@ void main() {
     if (kind < 0.5) {
         // Metal mirrors a bright sky over a dim ground, split at the horizon.
         float up = reflect(-v, n).y;
-        float sheen = smoothstep(-0.05, 0.55, up) * 0.11 + smoothstep(0.5, 0.95, up) * 0.1;
-        color += vec3(0.72, 0.8, 0.95) * sheen * gloss;
+        float sheen = smoothstep(-0.05, 0.55, up) * 0.07 + smoothstep(0.5, 0.95, up) * 0.07;
+        color += vec3(0.78, 0.8, 0.85) * sheen * gloss;
     }
     float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-    color += (kind < 0.5 ? vec3(0.16, 0.18, 0.22) : base * 0.4) * rim;
+    color += (kind < 0.5 ? vec3(0.11, 0.115, 0.13) : base * 0.4) * rim;
     // A multiplied highlight vanishes on black, so the lit edges also add.
     color += vec3(0.55, 0.57, 0.6) * max(painted - 1.12, 0.0) * 0.22;
     if (kind > 3.5) { color = v_paint.rgb; }
@@ -218,6 +242,9 @@ struct Gpu {
     buffer: u32,
     indices: u32,
     detail: u32,
+    /// The painted atlas of the hands.
+    atlas: u32,
+    hand: i32,
     painted: i32,
     skeletons: [Skeleton; Hand::ALL.len()],
     loaded: Vec<Loaded>,
@@ -280,6 +307,8 @@ impl Gpu {
         let buffer = gl::create_byte_buffer(&packed.vertices)?;
         let indices = gl::create_index_buffer(&packed.indices)?;
         let detail = gl::create_smooth_texture(texture::SIZE, texture::SIZE, &texture::detail())?;
+        let atlas =
+            gl::create_smooth_texture(handpaint::SIZE, handpaint::SIZE, &handpaint::atlas())?;
         gl::use_program(program);
         gl::set_int(gl::uniform_location(program, c"u_detail"), 0);
         gl::set_int(gl::uniform_location(program, c"u_paint"), 1);
@@ -292,6 +321,8 @@ impl Gpu {
             program,
             bones: gl::uniform_location(program, c"u_bones"),
             detail,
+            atlas,
+            hand: gl::uniform_location(program, c"u_hand"),
             painted: gl::uniform_location(program, c"u_painted"),
             skeletons,
             projection: gl::uniform_location(program, c"u_proj"),
@@ -334,6 +365,9 @@ impl Gpu {
                 gl::set_matrix(self.model, &matrix);
                 let own = matches!(piece, GUN | MAG | BOLT);
                 gl::set_float(self.painted, if own { 1.0 } else { 0.0 });
+                let flesh = matches!(piece, TRIGGER | HAND);
+                gl::set_float(self.hand, if flesh { 1.0 } else { 0.0 });
+                gl::bind_texture(1, if flesh { self.atlas } else { item.paint });
                 self.point_at(range.base);
                 gl::draw_elements(range.first, range.count);
             }
@@ -353,7 +387,7 @@ impl Gpu {
             (3, Component::Short, 0),
             (3, Component::UnitByte, 8),
             (4, Component::UnitUnsignedByte, 12),
-            (2, Component::UnsignedByte, 16),
+            (4, Component::UnsignedByte, 16),
         ];
         for (location, (size, component, offset)) in self.attributes.iter().zip(fields) {
             gl::enable_packed_vertex_attribute(
@@ -372,6 +406,7 @@ impl Drop for Gpu {
         gl::delete_buffer(self.buffer);
         gl::delete_buffer(self.indices);
         gl::delete_texture(self.detail);
+        gl::delete_texture(self.atlas);
         for item in &self.loaded {
             gl::delete_texture(item.paint);
         }
@@ -617,8 +652,6 @@ impl ViewModel {
         let mut free = [breath; 5];
         let knife = weapon == WeaponId::Knife;
         let category = weapon_data(weapon).category;
-        let pistol = category == WeaponCategory::Pistol;
-        let thumb = if pistol { 3 } else { 4 };
 
         // Fingers close onto the weapon one after another as it is drawn.
         let drawn = f32::from(self.age) / DRAW_TICKS;
@@ -671,7 +704,7 @@ impl ViewModel {
             *curl += if digit < 2 { 28.0 } else { -28.0 } * rack;
         }
         // The thumb is the last digit of the hand.
-        free[thumb] += 14.0 * window(t, 0.18, 0.24, 0.58, 0.64);
+        free[4] += 14.0 * window(t, 0.18, 0.24, 0.58, 0.64);
         [trigger, free]
     }
 

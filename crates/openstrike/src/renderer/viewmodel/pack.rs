@@ -26,7 +26,7 @@ use std::collections::HashMap;
 use super::mesh::{Mesh, VERTEX_FLOATS};
 
 /// Bytes of one packed vertex: position (`i16` x3 and padding), normal
-/// (`i8` x3), paint (`u8` x4) and skin (`u8` x2 and padding).
+/// (`i8` x3), paint (`u8` x4), skin (`u8` x2) and atlas place (`u8` x2).
 pub const STRIDE: usize = 20;
 /// Steps of the packed position in one model unit, so it reaches `±32`.
 pub const POSITION_STEPS: f32 = 1024.0;
@@ -63,6 +63,9 @@ fn encode(v: &[f32]) -> [u8; STRIDE] {
     out[15] = (v[9] * 255.0 / 4.0).round() as u8;
     out[16] = v[10].round() as u8;
     out[17] = (v[11] * 255.0).round() as u8;
+    // Steps of a 256th, so that the corners of the atlas squares are exact.
+    out[18] = (v[12] * 256.0).round().min(255.0) as u8;
+    out[19] = (v[13] * 256.0).round().min(255.0) as u8;
     out
 }
 

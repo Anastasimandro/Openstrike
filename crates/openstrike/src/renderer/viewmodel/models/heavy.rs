@@ -24,7 +24,8 @@ use super::parts::{
     front_sight, pins, pistol_grip, poly, rail, rings, scope, slab, trigger, wire_stock,
 };
 use super::{
-    Layout, Parts, BLUED, BRASS, CHROME, GUNMETAL, OLIVE, ORANGE, POLYMER, SHELL, STEEL, TAN, WOOD,
+    Layout, Parts, BLUED, BRASS, CHROME, GUNMETAL, LENS, OLIVE, ORANGE, POLYMER, SHELL, STEEL, TAN,
+    WOOD,
 };
 
 /// The bolt handle of the manual snipers, on the right.
@@ -45,42 +46,134 @@ fn sniper_layout(muzzle_z: f32) -> Layout {
 }
 
 fn awp(p: &mut Parts) -> Layout {
-    // Thumbhole stock and forend.
+    // Forend and the body under the action.
     poly(
         &mut p.gun,
-        0.6,
+        0.56,
         &[
-            [-2.2, -0.45],
-            [2.0, -0.6],
-            [8.6, -0.45],
-            [9.0, 0.35],
-            [-2.2, 0.45],
+            [0.84, -0.57],
+            [0.84, -1.43],
+            [1.25, -1.05],
+            [3.4, -0.92],
+            [5.35, -0.4],
+            [11.15, -0.37],
+            [11.15, 0.41],
+            [-0.7, 0.41],
+        ],
+        OLIVE,
+    );
+    // The thumbhole stock: the two halves around the round hole, then the
+    // web running back to the deep butt.
+    poly(
+        &mut p.gun,
+        0.48,
+        &[[0.9, -0.57], [-0.7, 0.41], [-1.3, 0.41], [-1.3, -0.57]],
+        OLIVE,
+    );
+    poly(
+        &mut p.gun,
+        0.47,
+        &[
+            [-1.3, -1.12],
+            [-2.0, -1.12],
+            [-2.22, -0.62],
+            [-2.75, -0.4],
+            [-3.28, -0.62],
+            [-3.5, -1.12],
+            [-4.3, -1.12],
+            [-4.3, 0.41],
+            [-1.3, 0.41],
         ],
         OLIVE,
     );
     poly(
         &mut p.gun,
-        0.46,
+        0.47,
         &[
-            [-2.2, 0.45],
-            [-2.2, -0.45],
-            [-3.0, -0.9],
-            [-4.0, -1.0],
-            [-6.2, -1.9],
-            [-6.4, 0.2],
-            [-4.6, 0.55],
+            [-1.3, -1.12],
+            [-1.3, -1.6],
+            [-1.6, -2.85],
+            [-2.55, -3.0],
+            [-4.3, -2.25],
+            [-4.3, -1.12],
+            [-3.5, -1.12],
+            [-3.28, -1.62],
+            [-2.75, -1.85],
+            [-2.22, -1.62],
+            [-2.0, -1.12],
         ],
         OLIVE,
     );
-    slab(&mut p.gun, 0.5, [-6.75, -6.35], [-1.95, 0.25], POLYMER);
+    poly(
+        &mut p.gun,
+        0.48,
+        &[
+            [-4.3, 0.41],
+            [-5.0, 0.74],
+            [-6.6, 0.76],
+            [-6.6, -1.75],
+            [-5.2, -1.75],
+            [-4.3, -2.25],
+        ],
+        OLIVE,
+    );
+    poly(
+        &mut p.gun,
+        0.5,
+        &[
+            [-6.6, 0.76],
+            [-9.15, 0.76],
+            [-9.25, -2.75],
+            [-7.6, -2.6],
+            [-6.6, -2.6],
+        ],
+        OLIVE,
+    );
+    poly(
+        &mut p.gun,
+        0.53,
+        &[[-9.15, 0.76], [-9.32, 0.74], [-9.42, -2.77], [-9.25, -2.75]],
+        POLYMER,
+    );
     pistol_grip(&mut p.gun, OLIVE);
-    p.gun.tube(0.0, 0.65, -2.0, 4.6, 0.42, BLUED);
-    p.gun.tube(0.0, 0.55, 4.6, 16.4, 0.29, BLUED);
-    p.gun.tube(0.0, 0.55, 16.4, 18.0, 0.46, STEEL);
-    rings(&mut p.gun, 0.55, [16.6, 17.8], 0.5, 0.49, BLUED);
-    scope(&mut p.gun, [-2.4, 5.8], 2.0, 0.52, 0.9);
-    pins(&mut p.gun, 0.6, &[[-1.4, 0.0], [3.4, 0.0], [7.6, 0.0]]);
-    slab(&mut p.mag, 0.36, [1.4, 3.2], [-1.9, -0.5], BLUED);
+    // Trigger guard cut into the stock.
+    slab(&mut p.gun, 0.3, [-0.75, 0.86], [-1.43, -1.18], OLIVE);
+    // Action, top rail, the long barrel and its brake.
+    p.gun.tube(0.0, 0.66, -0.75, 5.35, 0.4, BLUED);
+    slab(&mut p.gun, 0.3, [0.7, 5.3], [0.92, 1.18], STEEL);
+    p.gun.tube(0.0, 0.64, 5.3, 16.4, 0.23, BLUED);
+    p.gun.tube(0.0, 0.64, 16.36, 18.0, 0.34, STEEL);
+    rings(&mut p.gun, 0.64, [16.6, 17.8], 0.5, 0.37, BLUED);
+    // The big scope: wide objective, thick tube, long eyepiece and turrets.
+    for z in [1.1, 3.9] {
+        slab(&mut p.gun, 0.24, [z, z + 0.5], [1.05, 1.97], STEEL);
+    }
+    p.gun.tube(0.0, 1.97, 0.76, 4.9, 0.54, BLUED);
+    p.gun
+        .limb([0.0, 1.97, 4.9], [0.0, 1.97, 5.85], 0.54, 0.96, BLUED);
+    p.gun.tube(0.0, 1.97, 5.85, 7.47, 0.98, BLUED);
+    p.gun.tube(0.0, 1.97, 7.47, 7.52, 0.78, LENS);
+    p.gun
+        .limb([0.0, 1.97, 0.76], [0.0, 1.97, 0.2], 0.54, 0.8, BLUED);
+    p.gun.tube(0.0, 1.97, -1.82, 0.2, 0.8, BLUED);
+    p.gun.tube(0.0, 1.97, -1.88, -1.82, 0.62, LENS);
+    p.gun
+        .limb([0.0, 2.4, 3.05], [0.0, 3.12, 3.05], 0.38, 0.38, BLUED);
+    p.gun
+        .limb([-0.4, 1.97, 3.05], [-1.02, 1.97, 3.05], 0.36, 0.36, BLUED);
+    // The folded bipod under the forend.
+    slab(&mut p.gun, 0.32, [11.15, 11.95], [-0.92, 0.14], BLUED);
+    for x in [-0.22, 0.22] {
+        p.gun.chain(
+            &[[x, -0.75, 11.4], [x, -1.22, 10.9], [x, -1.22, 6.0]],
+            0.08,
+            0.08,
+            STEEL,
+        );
+    }
+    slab(&mut p.gun, 0.32, [5.75, 6.2], [-1.43, -0.85], BLUED);
+    pins(&mut p.gun, 0.56, &[[-0.2, 0.0], [3.4, 0.0], [8.6, 0.0]]);
+    slab(&mut p.mag, 0.36, [1.23, 3.25], [-1.82, -0.5], BLUED);
     trigger(&mut p.gun);
     bolt_handle(p);
     sniper_layout(18.0)
